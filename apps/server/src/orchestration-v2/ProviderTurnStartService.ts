@@ -1037,7 +1037,7 @@ export const layer: Layer.Layer<
         );
       const turnAttachments = capacityContinuation ? [] : providerMessage.attachments;
       const userText = capacityContinuation
-        ? "Continue the unfinished request after the temporary capacity overload. Use the existing conversation and completed tool results. Do not repeat completed actions."
+        ? "Continue the unfinished request after the temporary provider failure. Use the existing conversation and completed tool results. Do not repeat completed actions."
         : withMessageSenderNote(
             providerMessage,
             projectComposerContextForProvider({
@@ -1671,7 +1671,7 @@ export const layer: Layer.Layer<
           return yield* loadFromProvider(Effect.fail(resumed.failure));
         }
 
-        // A capacity retry must retain this run's native tool results. The ordinary
+        // An automatic retry must retain this run's native tool results. The ordinary
         // fallback handoff covers earlier runs only, so it cannot safely replay this run.
         if (attempt.capacityRetryCount && resumed._tag === "Failure")
           return yield* loadFromProvider(Effect.fail(resumed.failure));
@@ -1836,7 +1836,7 @@ export const layer: Layer.Layer<
           signal: "capacity-conversation-lost",
           title: "Provider conversation could not be resumed",
           error: new Error(
-            "The capacity retry could not resume the original conversation. The request was not sent again.",
+            "The automatic retry could not resume the original conversation. The request was not sent again.",
           ),
         });
         return;

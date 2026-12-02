@@ -5572,12 +5572,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  it.effect("fails a stalled 429 provider retry as a usage limit and stops the Codex turn", () =>
+  it.effect.each([429, null])("stops a stalled Codex retry (%s)", (httpStatusCode) =>
     Effect.gen(function* () {
       const scenario = "codex-provider-retry-stall";
       const nativeThreadId = `native-${scenario}-thread`;
       const nativeTurnId = `native-${scenario}-turn`;
-      const retryNotice = (attempt: number) => ({
+      const details =
+        httpStatusCode === 429
+          ? "exceeded retry limit, last status: 429 Too Many Requests"
+          : "The response stream disconnected.";
+      const finalDetails = "Codex lost the response stream.";
+      const retryNotice = (attempt: number, willRetry = true) => ({
         type: "emit_inbound" as const,
         label: `error/retry-${attempt}`,
         frame: {
@@ -5585,11 +5590,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           params: {
             threadId: nativeThreadId,
             turnId: nativeTurnId,
-            willRetry: true,
+            willRetry,
             error: {
               message: `Reconnecting... ${attempt}/5`,
-              additionalDetails: "exceeded retry limit, last status: 429 Too Many Requests",
-              codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 429 } },
+              additionalDetails: willRetry ? details : finalDetails,
+              codexErrorInfo: { responseStreamDisconnected: { httpStatusCode } },
             },
           },
         },
@@ -5601,6 +5606,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           retryNotice(1),
           // A later notice in the same retry window must not push the deadline back.
           { ...retryNotice(2), afterMs: 5 * 60 * 1000 },
+          ...(httpStatusCode === null ? [retryNotice(3, false)] : []),
           {
             type: "expect_outbound",
             label: "turn/interrupt",
@@ -5653,12 +5659,13 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const terminal = harness.terminalEvents()[0];
       assert.equal(terminal?.status, "failed");
       if (terminal?.status !== "failed") return;
-      assert.equal(terminal.failure.class, "usage_limit");
-      assert.equal(terminal.failure.code, "responseStreamDisconnected");
       assert.equal(
-        terminal.failure.message,
-        "exceeded retry limit, last status: 429 Too Many Requests",
+        terminal.failure.class,
+        httpStatusCode === 429 ? "usage_limit" : "transport_error",
       );
+      assert.equal(terminal.failure.code, "responseStreamDisconnected");
+      assert.equal(terminal.failure.message, httpStatusCode === null ? finalDetails : details);
+      assert.isFalse(terminal.failure.retryable);
       assert.equal(terminal.retry?.attempt, 2);
       assert.equal(terminal.threadDisposition, "reusable");
     }).pipe(
@@ -8056,6 +8063,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       expectedCode: "subscription_sharing_workplace_individual_usage_limit_exceeded",
       expectedMessage: "workspace admin",
     },
+    {
+      name: "chatgpt-denied-grant-in-disconnected-stream",
+      code: "responseStreamDisconnected",
+      errorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
+      notification: true,
+      details: "chatpass_v2_scope_not_authorized",
+      expectedClass: "transport_error",
+      expectedCode: "chatpass_v2_scope_not_authorized",
+      expectedMessage: "does not authorize",
+      expectedRetryable: false,
+    },
     // regression: #25333 ChatGPT sharing limit prose classifies as a usage limit
     {
       name: "chatgpt-sharing-prose-retry",
@@ -8506,6 +8524,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       }
       if (scenario.name === "retry" || "willRetry" in scenario)
         assert.equal(terminal.retry?.attempt, 1);
+      if ("expectedRetryable" in scenario)
+        assert.equal(terminal.failure.retryable, scenario.expectedRetryable);
       if ("expectedCode" in scenario && "expectedMessage" in scenario) {
         assert.equal(terminal.failure.code, scenario.expectedCode);
         assert.include(terminal.failure.message, scenario.expectedMessage);

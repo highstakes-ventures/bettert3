@@ -1026,7 +1026,9 @@ export const layer: Layer.Layer<
         if (
           input.terminal.status === "failed" &&
           input.terminal.threadDisposition === "reusable" &&
-          isProviderCapacityFailure(input.terminal.failure)
+          (input.terminal.driver === "codex" && input.terminal.failure.class === "transport_error"
+            ? input.terminal.failure.retryable !== false
+            : isProviderCapacityFailure(input.terminal.failure))
         ) {
           const attemptOrdinal = input.attempt.attemptOrdinal + 1;
           const attemptId = idAllocator.derive.runAttempt({ runId: input.run.id, attemptOrdinal });

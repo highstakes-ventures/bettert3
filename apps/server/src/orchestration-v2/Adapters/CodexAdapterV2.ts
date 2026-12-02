@@ -1265,7 +1265,8 @@ function codexTerminalErrorNeedsEvidence(
 /**
  * ChatGPT sharing reports its own reason inside Codex's generic turn error, so
  * the code it names replaces Codex's, and clients pick a recovery from it. Its
- * allowance limits get the usage-limit recovery; other sharing failures keep their class.
+ * allowance limits get the usage-limit recovery. Recognized sharing errors do
+ * not count as recoverable connection failures even when carried in a stream error.
  */
 function withCodexManagedFailure(
   failure: OrchestrationV2ProviderFailure,
@@ -1279,6 +1280,7 @@ function withCodexManagedFailure(
         message: managed.message,
         code: managed.code,
         ...(managed.usageLimit ? { class: "usage_limit" } : {}),
+        ...(failure.class === "transport_error" ? { retryable: false } : {}),
       };
 }
 
@@ -6550,6 +6552,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             readonly failureMessage?: string;
             readonly failureErrorInfo?: CodexErrorInfo;
             readonly providerRetry?: ActiveCodexProviderRetry;
+            readonly stalled?: boolean;
           }): Effect.fn.Return<CodexRootTerminalEvent> {
             const terminalStatus = providerTurnStatusToTerminal(input.status);
             if (terminalStatus === "failed") {
@@ -6603,6 +6606,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ) {
                 failure = { ...failure, class: "transport_error" };
               }
+              // The watchdog may be publishing before Codex acknowledges the interrupt.
+              if (input.stalled) failure = { ...failure, retryable: false };
               return {
                 type: "turn.terminal",
                 driver: CODEX_PROVIDER,
@@ -6725,16 +6730,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         });
 
         const emitOrDeferRootTerminal = Effect.fn("CodexAdapterV2.emitOrDeferRootTerminal")(
-          function* (input: {
-            readonly context: ActiveCodexTurnContext;
-            readonly nativeTurnId: string;
-            readonly status: OrchestrationV2ProviderTurn["status"];
-            readonly completedAt: DateTime.Utc;
-            readonly failureMessage?: string;
-            readonly failureErrorInfo?: CodexErrorInfo;
-            readonly providerRetry?: ActiveCodexProviderRetry;
-            readonly goalHoldTurn?: OrchestrationV2ProviderTurn;
-          }) {
+          function* (
+            input: Parameters<typeof makeRootTerminalEvent>[0] & {
+              readonly nativeTurnId: string;
+              readonly goalHoldTurn?: OrchestrationV2ProviderTurn;
+            },
+          ) {
             const event = yield* makeRootTerminalEvent(input);
             const hasActiveDescendants = Array.from((yield* Ref.get(activeTurns)).values()).some(
               (candidate) => isContinuedRunDescendant(candidate, input.context),
@@ -7224,6 +7225,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               if (input.context.subagent === null && !input.continueRun) {
                 yield* emitOrDeferRootTerminal({
                   ...input,
+                  stalled: input.stalledRetry !== undefined,
                   ...(providerRetry === undefined ? {} : { providerRetry }),
                   ...(holdsForGoal ? { goalHoldTurn: completedTurn } : {}),
                 });

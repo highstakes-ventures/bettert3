@@ -3953,9 +3953,11 @@ it.effect.each([
   { retryCount: 6, seconds: 900, exhausted: false },
   { retryCount: 500, seconds: 900, exhausted: false },
   { retryCount: 0, seconds: 30, exhausted: true },
+  { retryCount: 0, seconds: 30, exhausted: true, disconnected: true },
+  { retryCount: 500, seconds: 900, exhausted: true, disconnected: true },
 ])(
-  "retries capacity failures after $retryCount attempts for $seconds seconds, native retries exhausted $exhausted",
-  ({ retryCount, seconds, exhausted }) =>
+  "retries a temporary provider failure after $retryCount attempts for $seconds seconds (%o)",
+  ({ retryCount, seconds, exhausted, disconnected }) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const result = yield* captureRootRunTermination({
@@ -3968,12 +3970,20 @@ it.effect.each([
             status: "failed",
             failureItemOrdinal: 101,
             ...(exhausted ? { retry: { attempt: 5, maxAttempts: 5, retryDelayMs: null } } : {}),
-            failure: {
-              class: "provider_error",
-              code: "serverOverloaded",
-              message: "At capacity",
-              retryable: true,
-            },
+            failure: disconnected
+              ? {
+                  class: "transport_error" as const,
+                  code: "other",
+                  message:
+                    "stream disconnected before completion: WebSocket protocol error: Connection reset without closing handshake",
+                  retryable: null,
+                }
+              : {
+                  class: "provider_error" as const,
+                  code: "serverOverloaded",
+                  message: "At capacity",
+                  retryable: true,
+                },
           }),
       });
       assert.equal(result.committedEffects.length, 1);
@@ -3998,8 +4008,8 @@ it.effect.each([
     }),
 );
 
-it.effect.each(["stopped", "superseded", "archived"] as const)(
-  "does not commit a capacity retry after the run is %s",
+it.effect.each(["stopped", "superseded", "archived", "stalled transport"] as const)(
+  "does not schedule a provider retry for %s",
   (scenario) =>
     Effect.gen(function* () {
       const result = yield* captureRootRunTermination({
@@ -4012,16 +4022,24 @@ it.effect.each(["stopped", "superseded", "archived"] as const)(
             ...rootTerminalEvent(ids, "failed"),
             status: "failed",
             failureItemOrdinal: 101,
-            failure: {
-              class: "provider_error",
-              code: "api_error_529",
-              message: "Overloaded",
-              retryable: true,
-            },
+            failure:
+              scenario === "stalled transport"
+                ? {
+                    class: "transport_error" as const,
+                    code: "responseStreamDisconnected",
+                    message: "The connection closed while the provider was overloaded.",
+                    retryable: false,
+                  }
+                : {
+                    class: "provider_error" as const,
+                    code: "api_error_529",
+                    message: "Overloaded",
+                    retryable: true,
+                  },
           }),
       });
       assert.deepEqual(result.committedEffects, []);
-      if (scenario === "archived")
+      if (scenario === "archived" || scenario === "stalled transport")
         assert.equal(
           result.finalEvents.findLast((event) => event.type === "run.updated")?.payload.status,
           "failed",
