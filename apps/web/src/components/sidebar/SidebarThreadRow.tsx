@@ -56,6 +56,7 @@ import {
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  GitBranchIcon,
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
@@ -349,6 +350,12 @@ function SidebarThreadTooltip({
                 : executionLocationLabel(thread.source.executionDestination)}
           </div>
         </div>
+        {thread.branch ? (
+          <div className="flex min-w-0 items-start gap-2">
+            <GitBranchIcon aria-hidden className="mt-0.5 size-3 shrink-0 stroke-muted-foreground" />
+            <div className="min-w-0 wrap-anywhere">{thread.branch}</div>
+          </div>
+        ) : null}
         {branchMismatch ? (
           <div className="flex min-w-0 items-start gap-2 text-warning">
             <CircleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0 stroke-current" />
@@ -1278,9 +1285,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       </span>
     ) : null;
   const diff = latestRunDiff(thread);
-  // Only the trailing icons would remain, so the row moves them to the title line instead.
   const metaLineEmpty =
-    !showsWorktree &&
     !showsScratchMachine &&
     prBadge === null &&
     issueBadge === null &&
@@ -1288,7 +1293,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     runningTerminalIds.length === 0;
   const metaLine = metaLineEmpty ? null : (
     <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-secondary-label text-xs">
-      {showsWorktree ? <ThreadWorktreeIndicator thread={checkoutThread} /> : null}
       {showsScratchMachine ? (
         <>
           <EnvironmentMachineIcon
@@ -1310,27 +1314,20 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <span className="text-diff-deletion-foreground">−{formatDiffCount(diff.deletions)}</span>
         </span>
       ) : null}
-      <span
-        aria-hidden
-        className="pointer-events-none ml-auto inline-flex shrink-0 items-center gap-1"
-      >
-        {remoteMachineIcon}
+    </div>
+  );
+  const titleLineIcons = (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      {remoteMachineIcon}
+      <span aria-hidden className="inline-flex">
         <SidebarProviderStack
           thread={thread}
           providerEntryByInstanceId={props.providerEntryByInstanceId}
         />
       </span>
-    </div>
-  );
-  const titleLineIcons = metaLineEmpty ? (
-    <span aria-hidden className="inline-flex shrink-0 items-center gap-1">
-      {remoteMachineIcon}
-      <SidebarProviderStack
-        thread={thread}
-        providerEntryByInstanceId={props.providerEntryByInstanceId}
-      />
+      {showsWorktree ? <ThreadWorktreeIndicator thread={checkoutThread} /> : null}
     </span>
-  ) : null;
+  );
 
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";

@@ -798,7 +798,7 @@ export function ThreadTerminalStatusButton({
 export function ThreadWorktreeIndicator({
   thread,
 }: {
-  thread: Pick<SidebarThreadSummary, "id" | "worktreePath">;
+  thread: Pick<SidebarThreadSummary, "id" | "branch" | "worktreePath">;
 }) {
   const gt = useGT();
   const worktreePath = thread.worktreePath?.trim();
@@ -807,7 +807,9 @@ export function ThreadWorktreeIndicator({
   }
 
   const displayPath = formatWorktreePathForDisplay(worktreePath);
-  const tooltip = gt("Worktree: {path}", { path: displayPath });
+  const tooltip = thread.branch
+    ? gt("Worktree: {path} ({branch})", { path: displayPath, branch: thread.branch })
+    : gt("Worktree: {path}", { path: displayPath });
 
   return (
     <Tooltip>
