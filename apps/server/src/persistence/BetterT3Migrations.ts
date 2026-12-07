@@ -6,6 +6,7 @@ import WorkflowThreadLookup from "./BetterT3Migrations/003_WorkflowThreadLookup.
 import EmailReviewLookup from "./BetterT3Migrations/004_EmailReviewLookup.ts";
 
 import EmailReviewInlineOutput from "./BetterT3Migrations/005_EmailReviewInlineOutput.ts";
+import AutomaticChatExpiryLookup from "./BetterT3Migrations/006_AutomaticChatExpiryLookup.ts";
 
 export const BETTERT3_MIGRATIONS_TABLE = "bettert3_sql_migrations";
 
@@ -15,6 +16,7 @@ const entries = [
   [3, "WorkflowThreadLookup", WorkflowThreadLookup],
   [4, "EmailReviewLookup", EmailReviewLookup],
   [5, "EmailReviewInlineOutput", EmailReviewInlineOutput],
+  [6, "AutomaticChatExpiryLookup", AutomaticChatExpiryLookup],
 ] as const;
 
 export const betterT3MigrationManifest = entries.map(([id, name]) => [id, name] as const);

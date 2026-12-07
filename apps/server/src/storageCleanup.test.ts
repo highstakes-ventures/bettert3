@@ -4,6 +4,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -21,6 +22,7 @@ import * as Sqlite from "./persistence/Sqlite.ts";
 import { checkpointRefForScopeOrdinal } from "./orchestration-v2/CheckpointService.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
+  ScheduledTaskError,
   type WorktreeKeepWhen,
   type StorageCleanupSettings,
   type TerminalMetadataStreamEvent,
@@ -29,6 +31,8 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
+import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
+import * as ChatExpiryReservations from "./mation/ChatExpiryReservations.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -335,6 +339,10 @@ const cleanupFixture = (
     worktreeOnDelete: true,
   },
   sqlOverride?: SqlClient.SqlClient,
+  expiryTest?: {
+    readonly reservations: NonNullable<ChatExpiryReservations.ChatExpiryReservations["Service"]>;
+    readonly deleteChat: Orchestrator.OrchestratorV2["Service"]["expireAutomaticChat"];
+  },
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -436,6 +444,32 @@ const cleanupFixture = (
           ),
         getThreadShell: (threadId: ThreadId) =>
           Effect.sync(() => threads.find((thread) => thread.id === threadId) ?? null),
+        findThread: (threadId: ThreadId) =>
+          Effect.sync(() => threads.find((thread) => thread.id === threadId) ?? null),
+        listExpiredAutomaticChats: (
+          _cutoff: DateTime.Utc,
+          _threadId: ThreadId | undefined,
+          excluded: ReadonlyArray<ThreadId>,
+          after?: ProjectionStore.AutomaticChatExpiryCursor,
+        ) =>
+          Effect.sync(() => {
+            const threadIds = threads
+              .filter(
+                ({ id, deletedAt }) =>
+                  deletedAt === null &&
+                  !excluded.includes(id) &&
+                  (after === undefined || id > after.threadId),
+              )
+              .map(({ id }) => id)
+              .sort()
+              .slice(0, 32);
+            return {
+              threadIds,
+              ...(threadIds.length === 32
+                ? { nextCursor: { threadId: threadIds[31]!, updatedAt: DateTime.formatIso(at(0)) } }
+                : {}),
+            };
+          }),
       } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
         getShellSnapshot: (input?: { threadIds?: ReadonlyArray<ThreadId> }) =>
@@ -471,7 +505,17 @@ const cleanupFixture = (
       } as unknown as ProviderSessionManager.ProviderSessionManagerV2["Service"]),
       Effect.provideService(Orchestrator.OrchestratorV2, {
         streamDomainEvents: Stream.suspend(() => events),
+        expireAutomaticChat: expiryTest?.deleteChat,
       } as unknown as Orchestrator.OrchestratorV2["Service"]),
+      Effect.provide(
+        Layer.mock(ScheduledTasks.ScheduledTaskService)({
+          list: () => Effect.succeed({ tasks: [] }),
+        }),
+      ),
+      Effect.provideService(
+        ChatExpiryReservations.ChatExpiryReservations,
+        expiryTest?.reservations ?? null,
+      ),
       Effect.provideService(
         SqlClient.SqlClient,
         sqlOverride ??
@@ -519,6 +563,8 @@ const cleanupFixture = (
         invalidateStatus: () => Effect.void,
       } as unknown as GitManager.GitManager["Service"]),
       Effect.provideService(TerminalManager.TerminalManager, {
+        withIdleThread: ((_threadId, operation) =>
+          operation) satisfies TerminalManager.TerminalManager["Service"]["withIdleThread"],
         subscribeMetadata: (
           listener: (event: TerminalMetadataStreamEvent) => Effect.Effect<void>,
         ) =>
@@ -669,6 +715,7 @@ const runCleanupTest = <A, E>(
     | GitVcsDriver.GitVcsDriver
     | Path.Path
     | Scope.Scope
+    | SecureRandom.SecureRandom
   >,
 ) => effect.pipe(Effect.provide(cleanupTestLayer));
 
@@ -2596,6 +2643,159 @@ describe("orphan worktree reports", () => {
 });
 
 describe("storage cleanup reports and local file policies", () => {
+  it.effect("reconciles an unfinished Mation reservation before claiming more chats", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const threadId = ThreadId.make("expired-automatic");
+      let held = false;
+      let lostFinish = true;
+      let deletions = 0;
+      let reservations = 0;
+      let finished = false;
+      const fixture = yield* cleanupFixture(
+        {
+          ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+          automaticChatsAfterDays: 7,
+        },
+        undefined,
+        {
+          reservations: {
+            pending: Effect.sync(() => (held ? [{ threadId, token: "first" }] : [])),
+            reserve: () =>
+              Effect.sync(() => {
+                reservations++;
+                held = true;
+                return "first";
+              }),
+            finish: (_threadId, token, deleted) =>
+              Effect.suspend(() => {
+                expect(token).toBe("first");
+                if (lostFinish) {
+                  lostFinish = false;
+                  return Effect.fail(new ScheduledTaskError({ message: "Lost completion" }));
+                }
+                held = false;
+                finished = deleted;
+                return Effect.void;
+              }),
+          },
+          deleteChat: () =>
+            Effect.sync(() => {
+              deletions++;
+              return true;
+            }),
+        },
+      );
+      fixture.setThreads([shell({ id: threadId })]);
+      yield* fixture.service.runNow;
+      expect(held).toBe(true);
+      expect(deletions).toBe(1);
+      fixture.setThreads([shell({ id: threadId, deletedAt: at(0) })]);
+      yield* fixture.service.runNow;
+      expect(held).toBe(false);
+      expect(finished).toBe(true);
+      expect(reservations).toBe(1);
+      expect(deletions).toBe(1);
+    }).pipe(Effect.provide(cleanupTestLayer)),
+  );
+  it.effect("keeps sweeping after Mation denies a full page of expired chats", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const protectedChats = Array.from({ length: 32 }, (_, index) =>
+        shell({ id: ThreadId.make(`retention:protected:${String(index).padStart(2, "0")}`) }),
+      );
+      const eligible = ThreadId.make("retention:unbound");
+      const attempts: ThreadId[] = [];
+      const removed: ThreadId[] = [];
+      const fixture = yield* cleanupFixture(
+        { ...DEFAULT_SERVER_SETTINGS.storageCleanup, automaticChatsAfterDays: 7 },
+        undefined,
+        {
+          reservations: {
+            pending: Effect.succeed([]),
+            reserve: (threadId) =>
+              Effect.sync(() => {
+                attempts.push(threadId);
+                return threadId === eligible ? "expiry-token" : null;
+              }),
+            finish: (threadId, _token, deleted) =>
+              Effect.sync(() => {
+                if (deleted) removed.push(threadId);
+              }),
+          },
+          deleteChat: () => Effect.succeed(true),
+        },
+      );
+      fixture.setThreads([...protectedChats, shell({ id: eligible })]);
+      yield* fixture.service.runNow;
+      expect(attempts).toEqual(protectedChats.map(({ id }) => id));
+      expect(removed).toEqual([]);
+      yield* fixture.service.runNow;
+      expect(attempts.at(-1)).toBe(eligible);
+      expect(removed).toEqual([eligible]);
+    }).pipe(Effect.provide(cleanupTestLayer)),
+  );
+  it.effect("retries a rejected deletion without blocking other expired chats", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const rejected = ThreadId.make("retention-rejected");
+      const healthy = ThreadId.make("retention-healthy");
+      const pending = new Map<ThreadId, string>();
+      let nextToken = 0;
+      const attempts = new Set<string>();
+      const completed: ThreadId[] = [];
+      const fixture = yield* cleanupFixture(
+        {
+          ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+          automaticChatsAfterDays: 7,
+        },
+        undefined,
+        {
+          reservations: {
+            pending: Effect.sync(() =>
+              Array.from(pending, ([threadId, token]) => ({ threadId, token })),
+            ),
+            reserve: (threadId) =>
+              Effect.sync(() => {
+                const token = String(++nextToken);
+                pending.set(threadId, token);
+                return token;
+              }),
+            finish: (threadId, token, deleted) =>
+              Effect.sync(() => {
+                expect(token).toBe(pending.get(threadId));
+                pending.delete(threadId);
+                if (deleted) completed.push(threadId);
+              }),
+          },
+          deleteChat: (threadId, _cutoff, commandId) =>
+            Effect.suspend(() => {
+              if (threadId === rejected && (attempts.size === 0 || attempts.has(commandId))) {
+                attempts.add(commandId);
+                return Effect.fail(
+                  new Orchestrator.OrchestratorDispatchError({
+                    commandId,
+                    commandType: "thread.delete",
+                    cause: "Rejected first attempt",
+                  }),
+                );
+              }
+              return Effect.succeed(true);
+            }),
+        },
+      );
+      fixture.setThreads([shell({ id: rejected }), shell({ id: healthy })]);
+      yield* fixture.service.runNow;
+      expect(completed).toEqual([healthy]);
+      fixture.setThreads([shell({ id: rejected })]);
+      yield* fixture.service.runNow;
+      expect(completed).toEqual([healthy]);
+      expect(pending.size).toBe(0);
+      yield* fixture.service.runNow;
+      expect(completed).toEqual([healthy, rejected]);
+      expect(pending.size).toBe(0);
+    }).pipe(Effect.provide(cleanupTestLayer)),
+  );
   it.effect.each([true, false])(
     "sweeps on runtime retirement rather than live error metadata, worktreeOnDelete=%s",
     (worktreeOnDelete) =>

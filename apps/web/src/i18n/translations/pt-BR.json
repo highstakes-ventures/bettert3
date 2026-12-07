@@ -12255,5 +12255,8 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "07bf74b585896c28": "Conversas automáticas",
+  "957a2e3abd507266": "Excluir conversas automáticas inativas",
+  "8f761c25919fcfef": "Exclui conversas automáticas concluídas após este número de dias sem atividade. As conversas com trabalho pendente ou uma tarefa agendada vinculada são mantidas."
 }

@@ -534,6 +534,11 @@ export interface OrchestratorV2Shape {
   readonly getThreadShell: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, OrchestratorV2Error>;
+  readonly expireAutomaticChat: (
+    threadId: ThreadId,
+    inactiveBefore: DateTime.Utc,
+    commandId: CommandId,
+  ) => Effect.Effect<boolean, OrchestratorV2Error>;
   readonly findGuestShareThreadId: (
     shareId: GuestShareId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
@@ -17180,6 +17185,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
+    expireAutomaticChat: Effect.fn("Orchestrator.expireAutomaticChat")(
+      function (threadId, inactiveBefore, commandId) {
+        return threadDispatch.withDeletionLock(
+          threadDispatch.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const { threadIds } = yield* projectionStore
+                .listExpiredAutomaticChats(inactiveBefore, threadId)
+                .pipe(
+                  Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+                );
+              // An automatic delete cannot cascade to another chat.
+              if (threadIds.length === 0 || (yield* liveSideChatIds(threadId)).length > 0)
+                return false;
+              yield* dispatchWithReceiptEffect({
+                type: "thread.delete",
+                commandId,
+                threadId,
+              });
+              return true;
+            }),
+          ),
+        );
+      },
+    ),
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

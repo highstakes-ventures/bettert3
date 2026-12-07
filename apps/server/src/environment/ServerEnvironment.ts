@@ -240,6 +240,7 @@ export const make = Effect.gen(function* () {
       threadSettlement: true,
       threadAutoSettlement: true,
       storageCleanup: true,
+      automaticChatRetention: variables.MATION_OWNS_SCHEDULES === "1",
       storageCleanupRun: true,
       databaseStorage: true,
       otlpEndpointCheck: true,

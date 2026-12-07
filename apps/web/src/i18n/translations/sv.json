@@ -12263,5 +12263,8 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "07bf74b585896c28": "Automatiska chattar",
+  "957a2e3abd507266": "Ta bort inaktiva automatiska chattar",
+  "8f761c25919fcfef": "Tar bort avslutade automatiska chattar efter så här många dagars inaktivitet. Chattar med väntande arbete eller ett kopplat schema sparas."
 }

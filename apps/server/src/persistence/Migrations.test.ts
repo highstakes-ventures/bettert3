@@ -126,6 +126,7 @@ describe("runMigrations", () => {
             { migration_id: 3, name: "WorkflowThreadLookup" },
             { migration_id: 4, name: "EmailReviewLookup" },
             { migration_id: 5, name: "EmailReviewInlineOutput" },
+            { migration_id: 6, name: "AutomaticChatExpiryLookup" },
           ],
         );
         assert.deepStrictEqual(
@@ -164,6 +165,7 @@ describe("runMigrations", () => {
             { migration_id: 3, name: "WorkflowThreadLookup" },
             { migration_id: 4, name: "EmailReviewLookup" },
             { migration_id: 5, name: "EmailReviewInlineOutput" },
+            { migration_id: 6, name: "AutomaticChatExpiryLookup" },
           ],
         );
         assert.deepStrictEqual(yield* runMigrations(), []);

@@ -262,6 +262,9 @@ interface CreateManagerOptions {
   resolveProviderInstanceEnvironment?: Parameters<
     typeof TerminalManager.makeWithOptions
   >[0]["resolveProviderInstanceEnvironment"];
+  checkThreadAvailable?: Parameters<
+    typeof TerminalManager.makeWithOptions
+  >[0]["checkThreadAvailable"];
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
 }
@@ -293,6 +296,9 @@ const createManager = (
         logsDir,
         historyLineLimit,
         ptyAdapter,
+        ...(options.checkThreadAvailable === undefined
+          ? {}
+          : { checkThreadAvailable: options.checkThreadAvailable }),
         ...(options.historyByteLimit !== undefined
           ? { historyByteLimit: options.historyByteLimit }
           : {}),
@@ -593,6 +599,60 @@ it.layer(
       assert.equal(first.terminalId, DEFAULT_TERMINAL_ID);
       assert.equal(second.threadId, "thread-1");
       assert.equal(third.threadId, "thread-1");
+      expect(ptyAdapter.spawnInputs).toHaveLength(1);
+    }),
+  );
+
+  it.effect("keeps a terminal opened after cleanup selected its thread", () =>
+    Effect.gen(function* () {
+      const openingStarted = yield* Deferred.make<void>();
+      let deleted = false;
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        resolveProviderInstanceEnvironment: () =>
+          Deferred.succeed(openingStarted, undefined).pipe(Effect.as({})),
+        checkThreadAvailable: (threadId, terminalId) =>
+          Effect.suspend(() =>
+            deleted
+              ? Effect.fail(
+                  new TerminalManager.TerminalSessionLookupError({ threadId, terminalId }),
+                )
+              : Effect.void,
+          ),
+      });
+      const input = openInput();
+      const readyToDelete = yield* Deferred.make<void>();
+      const deletion = yield* Deferred.await(readyToDelete).pipe(
+        Effect.andThen(manager.withIdleThread(input.threadId, Effect.succeed("deleted"))),
+        Effect.forkChild,
+      );
+      yield* manager.open(input);
+      yield* Deferred.succeed(readyToDelete, undefined);
+      assert.isUndefined(yield* Fiber.join(deletion));
+      yield* manager.close({ threadId: input.threadId });
+
+      const commitStarted = yield* Deferred.make<void>();
+      const allowCommit = yield* Deferred.make<void>();
+      const commit = yield* manager
+        .withIdleThread(
+          input.threadId,
+          Deferred.succeed(commitStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(allowCommit)),
+            Effect.tap(() =>
+              Effect.sync(() => {
+                deleted = true;
+              }),
+            ),
+          ),
+        )
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(commitStarted);
+      const opening = yield* manager
+        .open({ ...input, providerInstanceId: ProviderInstanceId.make("codex") })
+        .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+      assert.isFalse(yield* Deferred.isDone(openingStarted));
+      yield* Deferred.succeed(allowCommit, undefined);
+      yield* Fiber.join(commit);
+      assert.equal((yield* Fiber.join(opening))._tag, "TerminalSessionLookupError");
       expect(ptyAdapter.spawnInputs).toHaveLength(1);
     }),
   );

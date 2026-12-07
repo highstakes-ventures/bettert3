@@ -217,6 +217,11 @@ export type ProjectionThreadPullRequests = Pick<
   "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests"
 >;
 
+export interface AutomaticChatExpiryCursor {
+  readonly threadId: ThreadId;
+  readonly updatedAt: string;
+}
+
 export type ProjectionSettlementCandidate = Pick<
   OrchestrationV2ThreadShell,
   | "id"
@@ -680,6 +685,18 @@ export interface ProjectionStoreV2Shape {
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
+  readonly listExpiredAutomaticChats: (
+    inactiveBefore: DateTime.Utc,
+    threadId?: ThreadId,
+    excludedThreadIds?: ReadonlyArray<ThreadId>,
+    after?: AutomaticChatExpiryCursor,
+  ) => Effect.Effect<
+    {
+      readonly threadIds: ReadonlyArray<ThreadId>;
+      readonly nextCursor?: AutomaticChatExpiryCursor;
+    },
+    ProjectionStoreV2Error
+  >;
   readonly getThreadsWithPullRequests: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
@@ -8240,6 +8257,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
       )`;
     };
+    const noUnansweredLinkRequest = sql`NOT EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_turn_items link
+          INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
+        WHERE link.thread_id = t.thread_id
+          AND link.type = 'link_request' AND link.status = 'waiting'
+          -- linkCardStillAsks: once the user writes after the card, it stops asking.
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_messages message
+            WHERE message.thread_id = t.thread_id AND message.role = 'user'
+              AND json_extract(message.payload_json, '$.createdBy') = 'user'
+              AND NOT ${isIdleCompactionMessage("message")}
+              AND message.updated_at > COALESCE(
+                json_extract(link.payload_json, '$.startedAt'), link.updated_at
+              )
+          )
+      )
+    `;
     // Mirrors isSilentRunForShell.
     const isSilentShellRun = (alias: string) => {
       const run = sql.literal(alias);
@@ -8806,22 +8840,7 @@ ${integrations.settlementColumn}
                 SELECT 1 FROM orchestration_v2_projection_runtime_requests request
                 WHERE request.thread_id = t.thread_id AND request.status = 'pending'
               )
-              AND NOT EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_turn_items link
-                  INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
-                WHERE link.thread_id = t.thread_id
-                  AND link.type = 'link_request' AND link.status = 'waiting'
-                  -- linkCardStillAsks: once the user writes after the card, it stops asking.
-                  AND NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_messages message
-                    WHERE message.thread_id = t.thread_id AND message.role = 'user'
-                      AND json_extract(message.payload_json, '$.createdBy') = 'user'
-                      AND NOT ${isIdleCompactionMessage("message")}
-                      AND message.updated_at > COALESCE(
-                        json_extract(link.payload_json, '$.startedAt'), link.updated_at
-                      )
-                  )
-              )
+              AND ${noUnansweredLinkRequest}
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
             if (rows.length === 0) return [];
@@ -9171,6 +9190,123 @@ ${integrations.settlementColumn}
 
     const shellSnapshotReadError = (cause: unknown) =>
       new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause });
+
+    const listExpiredAutomaticChats = Effect.fn("ProjectionStore.listExpiredAutomaticChats")(
+      function* (
+        inactiveBefore: DateTime.Utc,
+        threadId?: ThreadId,
+        excludedThreadIds: ReadonlyArray<ThreadId> = [],
+        after?: AutomaticChatExpiryCursor,
+      ) {
+        const cutoff = DateTime.formatIso(inactiveBefore);
+        const pageSize = 32;
+        const rows = yield* sql<{ readonly thread_id: string; readonly updated_at: string }>`
+          SELECT t.thread_id, t.updated_at
+          FROM orchestration_v2_projection_threads t
+          WHERE t.deleted_at IS NULL
+            AND t.updated_at < ${cutoff}
+            ${threadId === undefined ? sql`` : sql`AND t.thread_id = ${threadId}`}
+            ${after === undefined ? sql`` : sql`AND (t.updated_at, t.thread_id) > (${after.updatedAt}, ${after.threadId})`}
+            ${
+              excludedThreadIds.length === 0
+                ? sql``
+                : sql`
+              AND t.thread_id NOT IN (SELECT value FROM json_each(${encodeIdList(excludedThreadIds)}))
+            `
+            }
+            AND COALESCE(json_extract(t.payload_json, '$.lastVisitedAt'), '') < ${cutoff}
+            AND (
+              json_extract(t.payload_json, '$.automationOrigin') IN ('t3', 'external')
+              OR (
+                json_type(t.payload_json, '$.automationOrigin') = 'null'
+                AND json_extract(t.payload_json, '$.createdBy') NOT IN ('user', 'agent')
+              )
+              OR EXISTS (
+                SELECT 1 FROM workflow_runs w
+                WHERE json_extract(w.run_json, '$.threadId') = +t.thread_id
+                  AND json_extract(w.run_json, '$.kind') IN ('performance', 'refactor')
+              )
+            )
+            AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
+            AND json_extract(t.payload_json, '$.snoozedUntil') IS NULL
+            AND json_extract(t.payload_json, '$.guestShare') IS NULL
+            AND json_type(t.payload_json, '$.pullRequests[0]') IS NULL
+            AND json_extract(t.payload_json, '$.linkedPullRequest') IS NULL
+            AND json_extract(t.payload_json, '$.branchPullRequest') IS NULL
+            AND json_type(t.payload_json, '$.issues[0]') IS NULL
+            AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'active'
+            AND COALESCE(json_extract(t.payload_json, '$.limitRecovery.autoResume'), 0) = 0
+            AND NOT EXISTS (
+              SELECT 1 FROM scheduled_tasks task WHERE task.thread_id = t.thread_id
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM workflow_runs w
+              WHERE json_extract(w.run_json, '$.threadId') = +t.thread_id
+                AND (json_extract(w.run_json, '$.kind') = 'tickets'
+                  OR json_extract(w.run_json, '$.phase') IS NOT 'done')
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs r
+              WHERE r.thread_id = t.thread_id
+                AND r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+              WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+            )
+            AND ${noUnansweredLinkRequest}
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_effect_outbox effect
+              WHERE effect.thread_id = t.thread_id AND effect.status IN ('pending', 'running')
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_subagents child
+              WHERE child.thread_id = t.thread_id
+                AND (child.status IN ('pending', 'running', 'waiting')
+                  OR child.completion_delivery_state IN ('pending', 'claimed'))
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_provider_threads provider
+              WHERE provider.thread_id = t.thread_id
+                AND CASE WHEN json_valid(provider.payload_json)
+                  THEN json_array_length(provider.payload_json, '$.pendingBackgroundTasks') > 0
+                  ELSE 0 END
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_turn_items item
+                INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
+              WHERE item.thread_id = t.thread_id
+                AND item.type IN ('command_execution', 'dynamic_tool', 'subagent')
+                AND item.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_turn_items item
+                INDEXED BY orchestration_v2_projection_turn_items_email_review_idx
+              WHERE item.thread_id = t.thread_id
+                AND item.type = 'dynamic_tool' AND item.status = 'completed'
+                AND item.payload_json GLOB '*paiWidget*'
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_context_transfers transfer
+              JOIN orchestration_v2_projection_threads target ON target.thread_id = transfer.target_thread_id
+              WHERE transfer.source_thread_id = t.thread_id
+                AND transfer.type = 'fork' AND target.deleted_at IS NULL
+            )
+          ORDER BY t.updated_at, t.thread_id
+          LIMIT ${pageSize}
+        `;
+        const last = rows.length === pageSize ? rows.at(-1) : undefined;
+        return {
+          threadIds: rows.map((row) => ThreadId.make(row.thread_id)),
+          ...(last === undefined
+            ? {}
+            : {
+                nextCursor: { threadId: ThreadId.make(last.thread_id), updatedAt: last.updated_at },
+              }),
+        };
+      },
+      Effect.mapError(shellSnapshotReadError),
+    );
 
     const readShellSnapshotRows = Effect.fn("ProjectionStore.readShellSnapshotRows")(function* (
       options: ShellSnapshotOptions | undefined,
@@ -9811,6 +9947,7 @@ ${integrations.refinementIndexColumn},
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
+      listExpiredAutomaticChats: readOnReader(listExpiredAutomaticChats),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),

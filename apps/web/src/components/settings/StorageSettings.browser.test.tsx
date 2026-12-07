@@ -48,6 +48,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
           capabilities: {
             storageCleanup: true,
             storageCleanupRun: true,
+            automaticChatRetention: true,
             settledWorktreeCleanup: true,
           },
         },
@@ -163,6 +164,17 @@ const rule = "Delete old browser artifacts";
 const ruleSwitch = (screen: Screen) => screen.getByRole("switch", { name: rule });
 const daysInput = (screen: Screen) => screen.getByLabelText(`${rule} in days`);
 const saves = () => state.update.mock.calls.map(([patch]) => patch.storageCleanup);
+
+it("offers seven days when enabling automatic chat retention", async () => {
+  setup();
+  await using screen = await render(panel());
+  const label = "Delete inactive automatic chats";
+  await userEvent.click(screen.getByRole("switch", { name: label }));
+  expect(saves()).toEqual([]);
+  await expect.element(screen.getByLabelText(`${label} in days`)).toHaveValue("7");
+  await userEvent.keyboard("{Enter}");
+  expect(saves()).toEqual([{ automaticChatsAfterDays: 7 }]);
+});
 const failSave = (index: number) => act(() => state.update.mock.calls[index]?.[1]?.onFailed?.());
 const withSavedAge = (days: number) => {
   state.settings = {

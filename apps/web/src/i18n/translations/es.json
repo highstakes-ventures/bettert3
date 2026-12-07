@@ -12251,5 +12251,8 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "07bf74b585896c28": "Chats automáticos",
+  "957a2e3abd507266": "Eliminar chats automáticos inactivos",
+  "8f761c25919fcfef": "Elimina los chats automáticos finalizados tras este número de días sin actividad. Se conservan los chats con trabajo pendiente o una tarea programada vinculada."
 }

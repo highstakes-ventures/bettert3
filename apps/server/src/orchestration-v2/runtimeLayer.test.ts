@@ -508,6 +508,168 @@ const layerProjectDeletionTest = Layer.mergeAll(
 );
 
 it.layer(layerProjectDeletionTest)("project deletion during thread commands", (it) => {
+  it.effect("expires inactive automatic chats and rechecks visits and bound schedules", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const tasks = yield* ScheduledTaskService.ScheduledTaskService;
+      const projectId = ProjectId.make("automatic-chat-retention");
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("automatic-chat-retention:project"),
+        projectId,
+        title: "Test retention",
+        workspaceRoot: "/work/automatic-chat-retention",
+      });
+      const create = (name: string, automatic: boolean) => {
+        const threadId = ThreadId.make(`retention:${name}`);
+        return orchestrator
+          .dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`retention:create:${name}`),
+            createdBy: automatic ? "system" : "user",
+            creationSource: "web",
+            ...(automatic ? { automationOrigin: "t3" as const } : {}),
+            threadId,
+            projectId,
+            title: name,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          })
+          .pipe(Effect.as(threadId));
+      };
+      const expired = yield* create("expired", true);
+      const visited = yield* create("visited", true);
+      const bound = yield* create("bound", true);
+      const manual = yield* create("manual", false);
+      const excluded = yield* Effect.forEach(
+        Array.from({ length: 32 }, (_, index) => index),
+        (index) => create(`excluded-${index}`, true),
+      );
+      yield* tasks.upsert({
+        id: ScheduledTaskId.make("retention:bound-schedule"),
+        threadMode: "continue",
+        title: "Bound automation",
+        prompt: "Check progress",
+        enabled: false,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId,
+        threadId: bound,
+        workspaceStrategy: { type: "root" },
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+
+      yield* TestClock.adjust("1 second");
+      const cutoff = yield* DateTime.now;
+      const firstPage = yield* projections.listExpiredAutomaticChats(cutoff);
+      assert.lengthOf(firstPage.threadIds, 32);
+      assert.isDefined(firstPage.nextCursor);
+      const secondPage = yield* projections.listExpiredAutomaticChats(
+        cutoff,
+        undefined,
+        [],
+        firstPage.nextCursor,
+      );
+      assert.lengthOf(secondPage.threadIds, 2);
+      assert.isUndefined(secondPage.nextCursor);
+      assert.isTrue(secondPage.threadIds.every((id) => !firstPage.threadIds.includes(id)));
+      assert.sameMembers(
+        [...(yield* projections.listExpiredAutomaticChats(cutoff, undefined, excluded)).threadIds],
+        [expired, visited],
+      );
+      const created = (yield* projections.getThread(expired)).createdAt;
+      const linkId = TurnItemId.make("retention:link-request");
+      yield* projections.apply({
+        id: EventId.make("retention:link-request-event"),
+        type: "turn-item.updated",
+        threadId: expired,
+        occurredAt: created,
+        payload: {
+          id: linkId,
+          threadId: expired,
+          runId: null,
+          nodeId: NodeId.make("retention:link-request-node"),
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "waiting",
+          title: "Link a machine",
+          startedAt: created,
+          completedAt: null,
+          updatedAt: created,
+          type: "link_request",
+          reason: "Needed to continue",
+          linkStatus: "pending",
+        },
+      });
+      assert.deepEqual(
+        (yield* projections.listExpiredAutomaticChats(cutoff, undefined, excluded)).threadIds,
+        [visited],
+      );
+      assert.isFalse(
+        yield* orchestrator.expireAutomaticChat(
+          expired,
+          cutoff,
+          CommandId.make("retention:keep-link"),
+        ),
+      );
+      assert.isNotNull(yield* orchestrator.getThreadShell(expired));
+      yield* projections.apply({
+        id: EventId.make("retention:link-follow-up-event"),
+        type: "message.updated",
+        threadId: expired,
+        occurredAt: cutoff,
+        payload: {
+          id: MessageId.make("retention:link-follow-up"),
+          threadId: expired,
+          runId: null,
+          nodeId: null,
+          role: "user",
+          text: "Continue without linking",
+          attachments: [],
+          streaming: false,
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: cutoff,
+          updatedAt: cutoff,
+        },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.visit",
+        commandId: CommandId.make("retention:visit"),
+        threadId: visited,
+        visitedAt: DateTime.formatIso(cutoff),
+        opened: true,
+      });
+      assert.isFalse(
+        yield* orchestrator.expireAutomaticChat(visited, cutoff, CommandId.make("retention:keep")),
+      );
+      assert.isTrue(
+        yield* orchestrator.expireAutomaticChat(
+          expired,
+          DateTime.add(cutoff, { seconds: 1 }),
+          CommandId.make("retention:delete"),
+        ),
+      );
+      assert.isFalse(
+        yield* orchestrator.expireAutomaticChat(expired, cutoff, CommandId.make("retention:retry")),
+      );
+      assert.isNull(yield* orchestrator.getThreadShell(expired));
+      assert.isNotNull(yield* orchestrator.getThreadShell(visited));
+      assert.isNotNull(yield* orchestrator.getThreadShell(bound));
+      assert.isNotNull(yield* orchestrator.getThreadShell(manual));
+      assert.equal((yield* tasks.list()).tasks[0]?.threadId, bound);
+    }),
+  );
+
   it.effect.each(["thread", "project"] as const)(
     "deleting a %s removes its thread-bound automations through the effect worker",
     (deletion) =>

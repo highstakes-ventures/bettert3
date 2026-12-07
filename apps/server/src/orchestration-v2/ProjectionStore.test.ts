@@ -7598,6 +7598,23 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("selects expired chats in age order using the thread and schedule indexes", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const { statements, tracer } = traceSqlStatements();
+      const now = yield* DateTime.now;
+      yield* projectionStore.listExpiredAutomaticChats(now).pipe(Effect.withTracer(tracer));
+      const query = statements.find((statement) => statement.includes("scheduled_tasks task"));
+      assert.isDefined(query);
+      const rows = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`);
+      const plan = rows.map((row) => row.detail).join("\n");
+      assert.include(plan, "SEARCH t USING INDEX orchestration_v2_projection_threads_expiry_idx");
+      assert.include(plan, "SEARCH task USING COVERING INDEX scheduled_tasks_thread_idx");
+      assert.notInclude(plan, "USE TEMP B-TREE");
+    }),
+  );
+
   it.effect("reads a run's turn-start items by thread and run, not by walking thread history", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

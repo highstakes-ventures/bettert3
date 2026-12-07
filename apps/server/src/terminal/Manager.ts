@@ -38,6 +38,7 @@ import {
   ClaudeSettings,
   CodexSettings,
   ProviderInstanceId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -68,6 +69,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
@@ -234,6 +236,11 @@ export class TerminalManager extends Context.Service<
 
     /** Omit terminalId to close all sessions for the thread. */
     readonly close: (input: TerminalCloseInput) => Effect.Effect<void, TerminalError>;
+
+    readonly withIdleThread: <A, E, R>(
+      threadId: string,
+      operation: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A | undefined, E, R>;
 
     readonly closeOnSettle: (input: { readonly threadId: string }) => Effect.Effect<void>;
 
@@ -1663,6 +1670,10 @@ function normalizedRuntimeEnv(
 }
 
 interface TerminalManagerOptions {
+  readonly checkThreadAvailable?: (
+    threadId: string,
+    terminalId: string,
+  ) => Effect.Effect<void, TerminalSessionLookupError>;
   logsDir: string;
   historyLineLimit?: number;
   historyByteLimit?: number;
@@ -1748,6 +1759,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
+  const projections = yield* ProjectionStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
   const resolveProviderInstanceEnvironment = Effect.fn(
@@ -1774,6 +1786,15 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
     unregisterTerminal: portDiscovery.unregisterTerminal,
     resolveProviderInstanceEnvironment,
+    checkThreadAvailable: (threadId, terminalId) =>
+      projections.findThread(ThreadId.make(threadId)).pipe(
+        Effect.mapError(() => new TerminalSessionLookupError({ threadId, terminalId })),
+        Effect.flatMap((thread) =>
+          thread === null || thread.deletedAt === null
+            ? Effect.void
+            : Effect.fail(new TerminalSessionLookupError({ threadId, terminalId })),
+        ),
+      ),
   });
 });
 
@@ -2544,6 +2565,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   });
 
+  const withIdleThread: TerminalManager["Service"]["withIdleThread"] = (threadId, operation) =>
+    withThreadLock(
+      threadId,
+      sessionsForThread(threadId).pipe(
+        Effect.flatMap((sessions) =>
+          sessions.some(({ status }) => status === "starting" || status === "running")
+            ? Effect.undefined
+            : operation,
+        ),
+      ),
+    );
+
   const evictInactiveSessionsIfNeeded = Effect.fn("terminal.evictInactiveSessionsIfNeeded")(
     function* () {
       yield* modifyManagerState((state) => {
@@ -3259,6 +3292,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     requestedInput: TerminalOpenInput,
   ) {
     const terminalId = requestedInput.terminalId;
+    yield* options.checkThreadAvailable?.(requestedInput.threadId, terminalId) ?? Effect.void;
     yield* assertValidCwd(requestedInput.cwd);
 
     const sessionKey = toSessionKey(requestedInput.threadId, terminalId);
@@ -3949,6 +3983,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     resize,
     clear,
     close,
+    withIdleThread,
     closeIdle,
     closeOnSettle,
     subscribe,

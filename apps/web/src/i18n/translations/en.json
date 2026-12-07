@@ -12265,5 +12265,8 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "07bf74b585896c28": "Automatic chats",
+  "957a2e3abd507266": "Delete inactive automatic chats",
+  "8f761c25919fcfef": "Delete finished automatic chats after this many inactive days. Chats with pending work or a bound schedule are kept."
 }
