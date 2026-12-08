@@ -30,6 +30,8 @@ export const threadShellFields = {
   ticketWorkflowId: Schema.optional(TrimmedNonEmptyString),
   /** Hidden scan or unopened ticket conversation, derived from its workflow. */
   backgroundWorkflowId: Schema.optional(TrimmedNonEmptyString),
+  /** An automated workflow handed this chat to the user, so it leaves Automatic chats. */
+  workflowNeedsUser: Schema.optional(Schema.Boolean),
   /** Actual attached runtime, not the thread's requested runDestination. */
   executionDestination: providerSessionFields.executionDestination,
   runDestination: threadFields.runDestination,

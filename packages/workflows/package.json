@@ -7,7 +7,8 @@
     "./tickets/panel": "./src/tickets/RefinementPanel.tsx",
     "./performance": "./src/performance/workflow.ts",
     "./refactor": "./src/refactor/workflow.ts",
-    "./triggers": "./src/triggers.ts"
+    "./triggers": "./src/triggers.ts",
+    "./bugfix": "./src/bugfix/lane.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

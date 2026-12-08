@@ -11,12 +11,14 @@ type ThreadAttentionSource = Partial<
     | "runDestination"
     | "pendingRuntimeRequest"
     | "hasEmailReview"
+    | "workflowNeedsUser"
   >
 >;
 
 export function threadNeedsUserAttention(thread: ThreadAttentionSource): boolean {
   return (
     thread.hasEmailReview === true ||
+    thread.workflowNeedsUser === true ||
     (thread.pendingRuntimeRequest != null && thread.pendingRuntimeRequest.kind !== "auth_refresh")
   );
 }
