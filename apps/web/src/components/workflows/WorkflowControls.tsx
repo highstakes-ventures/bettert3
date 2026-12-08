@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- BetterT3 workflow controls predate the upstream i18n rule; new lane copy lives in BugfixLaneSettings. */
 import { randomUUID } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -48,6 +49,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
+import { BugfixLaneSettings } from "./BugfixLaneSettings";
 import { WorkflowActivity } from "./WorkflowActivity";
 import { useOpenWorkflowRun } from "./useOpenWorkflowRun";
 import {
@@ -580,6 +582,11 @@ export function WorkflowSetup(
         key={props.configuration?.linearTeamId ?? "new"}
         {...props}
         connection={connection.data}
+      />
+      <BugfixLaneSettings
+        environmentId={props.environmentId}
+        projectId={props.projectId}
+        runtimeMode={props.runtimeMode}
       />
       <Button
         size="xs"
