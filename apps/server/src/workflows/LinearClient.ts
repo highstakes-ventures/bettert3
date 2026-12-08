@@ -106,6 +106,16 @@ const reference = (value: typeof Reference.Type) => ({
   stateType: value.state.type,
 });
 
+const LabelledIssue = Schema.Struct({
+  id: Schema.String,
+  identifier: Schema.String,
+  title: Schema.String,
+  url: Schema.String,
+  description: Schema.NullOr(Schema.String),
+  labels: Schema.Struct({ nodes: Schema.Array(Node) }),
+});
+export type LabelledIssue = typeof LabelledIssue.Type;
+
 export class LinearClient extends Context.Service<
   LinearClient,
   {
@@ -132,6 +142,11 @@ export class LinearClient extends Context.Service<
       stateId: string,
       projectId?: string | null,
     ) => Effect.Effect<WorkflowTicket, WorkflowError>;
+    /** Open issues carrying a label, across the connection's teams. */
+    readonly labelled: (
+      label: string,
+    ) => Effect.Effect<ReadonlyArray<LabelledIssue>, WorkflowError>;
+    readonly comment: (id: string, body: string) => Effect.Effect<void, WorkflowError>;
   }
 >()("t3/workflows/LinearClient") {}
 
@@ -627,6 +642,20 @@ const make = Effect.gen(function* () {
             ),
           ),
         ),
+      ),
+    ),
+    labelled: Effect.fn("LinearClient.labelled")((label) =>
+      request(
+        'query($label:String!){issues(first:50,orderBy:createdAt,filter:{labels:{name:{eqIgnoreCase:$label}},state:{type:{nin:["completed","canceled"]}}}){nodes{id identifier title url description labels(first:50){nodes{id name}}}}}',
+        { label },
+        Schema.Struct({ issues: Schema.Struct({ nodes: Schema.Array(LabelledIssue) }) }),
+      ).pipe(Effect.map((data) => data.issues.nodes)),
+    ),
+    comment: Effect.fn("LinearClient.comment")((id, body) =>
+      mutate(
+        "mutation($input:CommentCreateInput!){commentCreate(input:$input){success}}",
+        { input: { issueId: id, body } },
+        "commentCreate",
       ),
     ),
     decide: Effect.fn("LinearClient.decide")((id, stateId, projectId) =>

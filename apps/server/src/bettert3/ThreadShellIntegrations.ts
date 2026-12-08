@@ -94,6 +94,7 @@ interface ShellFeatureState {
   readonly scheduledTaskId: OrchestrationV2ThreadShell["scheduledTaskId"];
   readonly ticketWorkflowId: string | null;
   readonly backgroundWorkflowId: string | null;
+  readonly workflowNeedsUser: boolean;
   readonly executionDestination: OrchestrationV2ThreadShell["executionDestination"];
   readonly completedRunDurationMs: number | null;
   readonly activityRunExecutionStartedAt: DateTime.Utc | null;
@@ -123,6 +124,7 @@ export function fromState(state: ShellFeatureState) {
     completedRunDurationMs: state.completedRunDurationMs,
     activityRunExecutionStartedAt: state.activityRunExecutionStartedAt,
     ...(state.hasEmailReview ? { hasEmailReview: true } : {}),
+    ...(state.workflowNeedsUser ? { workflowNeedsUser: true } : {}),
   };
 }
 
@@ -159,6 +161,10 @@ export function makeSqlFragments(sql: SqlClient.SqlClient) {
                   )
                 LIMIT 1
               ) AS background_workflow_id,
+              EXISTS (
+                SELECT 1 FROM bugfix_lane_runs lane
+                WHERE lane.builder_thread_id = t.thread_id AND lane.phase = 'needs_user'
+              ) AS workflow_needs_user,
 `,
     timingColumns: sql`
               (

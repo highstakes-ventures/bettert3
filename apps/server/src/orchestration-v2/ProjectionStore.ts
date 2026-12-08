@@ -1264,6 +1264,7 @@ type ShellThreadRow = {
   readonly scheduled_task_id: string | null;
   readonly ticket_workflow_id: string | null;
   readonly background_workflow_id: string | null;
+  readonly workflow_needs_user: number;
   readonly payload_json: string;
   readonly forked_from_run_source_thread_id: string | null;
   readonly latest_run_id: string | null;
@@ -2112,6 +2113,7 @@ type ShellThreadState = {
   readonly scheduledTaskId: OrchestrationV2ThreadShell["scheduledTaskId"];
   readonly ticketWorkflowId: string | null;
   readonly backgroundWorkflowId: string | null;
+  readonly workflowNeedsUser: boolean;
   readonly executionDestination: OrchestrationV2ThreadShell["executionDestination"];
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
@@ -9117,6 +9119,7 @@ ${integrations.settlementColumn}
         return {
           ticketWorkflowId: row.ticket_workflow_id,
           backgroundWorkflowId: row.background_workflow_id,
+          workflowNeedsUser: row.workflow_needs_user === 1,
           executionDestination:
             row.execution_destination_json === null
               ? undefined

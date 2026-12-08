@@ -1,5 +1,6 @@
 import * as CodexCloudChats from "./provider/CodexCloudChats.ts";
 import * as CloudThreadService from "./orchestration-v2/CloudThreadService.ts";
+import * as BugfixLaneService from "./workflows/BugfixLaneService.ts";
 import * as WorkflowService from "./workflows/WorkflowService.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -820,6 +821,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CodexCloudChats.CodexCloudChats)({}),
   Layer.mock(CloudThreadService.CloudThreadService)({}),
   Layer.mock(WorkflowService.WorkflowService)({}),
+  Layer.mock(BugfixLaneService.BugfixLaneService)({}),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SecretCheck.SecretCheck)({}),

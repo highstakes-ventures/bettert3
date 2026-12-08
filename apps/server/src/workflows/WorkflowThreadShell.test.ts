@@ -101,6 +101,19 @@ it.effect("keeps ticket chats in the background until opened for refinement", ()
       );
       expect((yield* store.getThreadProjection(thread.id)).thread.title).toBe("Refine: a request");
     }
+    // A bugfix lane hands its builder chat to the user only while the run needs a person.
+    yield* sql`INSERT INTO bugfix_lane_runs (id, project_id, phase, builder_thread_id, run_json)
+      VALUES ('bugfix:issue', ${projectId}, 'building', 'manual', '{}')`;
+    expect(
+      (yield* store.getThreadShell(ThreadId.make("manual")))?.workflowNeedsUser,
+    ).toBeUndefined();
+    yield* sql`UPDATE bugfix_lane_runs SET phase = 'needs_user'`;
+    expect((yield* store.getThreadShell(ThreadId.make("manual")))?.workflowNeedsUser).toBe(true);
+    expect(
+      (yield* store.getShellSnapshot()).threads
+        .filter((thread) => thread.workflowNeedsUser)
+        .map((thread) => thread.id),
+    ).toEqual(["manual"]);
     const candidates = yield* store.getSettlementCandidates();
     expect(
       candidates.filter((thread) => thread.ticketPreparationComplete).map((thread) => thread.id),
