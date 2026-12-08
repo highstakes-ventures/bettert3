@@ -16,6 +16,7 @@ import { PaiService } from "../../../pai/PaiService.ts";
 import * as Context from "effect/Context";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as MationExecution from "../../../mation/AutomationExecutionService.ts";
+import * as BugfixLaneService from "../../../workflows/BugfixLaneService.ts";
 import * as WorkflowService from "../../../workflows/WorkflowService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
@@ -71,6 +72,7 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(PaiService)({}),
   Layer.mock(MationExecution.AutomationExecutionService)({}),
   Layer.mock(WorkflowService.WorkflowService)({}),
+  Layer.mock(BugfixLaneService.BugfixLaneService)({}),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThreadShell: () => Effect.succeed(null) }),
   Layer.mock(DeviceService.DeviceService)({}),

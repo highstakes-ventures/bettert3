@@ -6,6 +6,7 @@ import * as PaiService from "../pai/PaiService.ts";
 import * as Effect from "effect/Effect";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as MationScheduledTasks from "../mation/ScheduledTasks.ts";
+import * as BugfixLaneService from "../workflows/BugfixLaneService.ts";
 import * as WorkflowService from "../workflows/WorkflowService.ts";
 import * as LinearClient from "../workflows/LinearClient.ts";
 import * as CodexCloudChats from "../provider/CodexCloudChats.ts";
@@ -375,6 +376,17 @@ const layerWorkflowsProvided = WorkflowService.layer.pipe(
     ),
   ),
 );
+const layerBugfixLaneProvided = BugfixLaneService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadLaunchProvided,
+      layerThreadManagementProvided,
+      layerOrchestratorProvided,
+      ProjectionStore.layer,
+      LinearClient.layer,
+    ),
+  ),
+);
 const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -478,6 +490,7 @@ export const layerProduction = Layer.mergeAll(
   PaiService.layer.pipe(Layer.provide(layerMationProvided)),
   layerScheduledTaskProvided,
   layerWorkflowsProvided,
+  layerBugfixLaneProvided,
   layerScratchThreadPromotionProvided,
   layerSecretRequestsProvided,
   GuestShareService.layer.pipe(

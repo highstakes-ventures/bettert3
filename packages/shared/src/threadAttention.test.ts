@@ -66,6 +66,11 @@ describe("automatic chat attention", () => {
     expect(isAutomaticThread({ ...email, hasEmailReview: false })).toBe(true);
     expect(email.automationOrigin).toBe("external");
   });
+  it("moves an automated chat to the inbox while its workflow waits on the user", () => {
+    const lane = { automationOrigin: "t3" as const, workflowNeedsUser: true };
+    expect(isAutomaticThread(lane)).toBe(false);
+    expect(isAutomaticThread({ ...lane, workflowNeedsUser: undefined })).toBe(true);
+  });
   it("does not treat provider authentication refresh as a human decision", () => {
     expect(
       isAutomaticThread({

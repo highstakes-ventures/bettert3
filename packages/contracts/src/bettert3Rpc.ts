@@ -28,6 +28,14 @@ import {
   WorkflowDecisionInput,
   WorkflowError,
 } from "./workflow.ts";
+import {
+  BugfixLaneConfiguration,
+  BugfixLaneError,
+  BugfixLaneReadInput,
+  BugfixLaneRun,
+  BugfixLaneRunActionInput,
+  BugfixLaneState,
+} from "./bugfixLane.ts";
 import { CloudChatDestinationsResult } from "./cloudChats.ts";
 import {
   CloudChatOpenInput,
@@ -52,6 +60,9 @@ export const BETTERT3_WS_METHODS = {
   workflowsRead: "workflows.read",
   workflowsIntake: "workflows.intake",
   workflowsDecide: "workflows.decide",
+  bugfixLaneRead: "bugfixLane.read",
+  bugfixLaneConfigure: "bugfixLane.configure",
+  bugfixLaneRunAction: "bugfixLane.runAction",
   scheduledTasksList: "scheduledTasks.list",
 } as const;
 
@@ -97,6 +108,23 @@ const WsWorkflowsDecideRpc = Rpc.make(BETTERT3_WS_METHODS.workflowsDecide, {
   error: Schema.Union([WorkflowError, EnvironmentAuthorizationError]),
 });
 
+const bugfixLaneErrors = Schema.Union([BugfixLaneError, EnvironmentAuthorizationError]);
+const WsBugfixLaneReadRpc = Rpc.make(BETTERT3_WS_METHODS.bugfixLaneRead, {
+  payload: BugfixLaneReadInput,
+  success: BugfixLaneState,
+  error: bugfixLaneErrors,
+});
+const WsBugfixLaneConfigureRpc = Rpc.make(BETTERT3_WS_METHODS.bugfixLaneConfigure, {
+  payload: BugfixLaneConfiguration,
+  success: BugfixLaneState,
+  error: bugfixLaneErrors,
+});
+const WsBugfixLaneRunActionRpc = Rpc.make(BETTERT3_WS_METHODS.bugfixLaneRunAction, {
+  payload: BugfixLaneRunActionInput,
+  success: BugfixLaneRun,
+  error: bugfixLaneErrors,
+});
+
 const WsScheduledTasksListRpc = Rpc.make(BETTERT3_WS_METHODS.scheduledTasksList, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -112,6 +140,9 @@ export const WorkflowRpcGroup = RpcGroup.make(
   WsWorkflowsReadRpc,
   WsWorkflowsIntakeRpc,
   WsWorkflowsDecideRpc,
+  WsBugfixLaneReadRpc,
+  WsBugfixLaneConfigureRpc,
+  WsBugfixLaneRunActionRpc,
 ).middleware(RpcScopeAuthorization);
 
 const WsCloudChatsDestinationsRpc = Rpc.make(BETTERT3_WS_METHODS.cloudChatsDestinations, {
@@ -153,6 +184,8 @@ export const BETTERT3_CLIENT_GUARDED_RPC_SCOPES = {
   [BETTERT3_WS_METHODS.workflowsConfigure]: AuthOrchestrationOperateScope,
   [BETTERT3_WS_METHODS.workflowsIntake]: AuthOrchestrationOperateScope,
   [BETTERT3_WS_METHODS.workflowsDecide]: AuthOrchestrationOperateScope,
+  [BETTERT3_WS_METHODS.bugfixLaneConfigure]: AuthOrchestrationOperateScope,
+  [BETTERT3_WS_METHODS.bugfixLaneRunAction]: AuthOrchestrationOperateScope,
 } as const;
 
 export const BETTERT3_RPC_REQUIRED_SCOPES = {
@@ -160,6 +193,7 @@ export const BETTERT3_RPC_REQUIRED_SCOPES = {
   [BETTERT3_WS_METHODS.workflowsConnection]: AuthOrchestrationReadScope,
   [BETTERT3_WS_METHODS.workflowsSubscribe]: AuthOrchestrationReadScope,
   [BETTERT3_WS_METHODS.workflowsRead]: AuthOrchestrationReadScope,
+  [BETTERT3_WS_METHODS.bugfixLaneRead]: AuthOrchestrationReadScope,
   [BETTERT3_WS_METHODS.cloudChatsDestinations]: AuthOrchestrationReadScope,
   [BETTERT3_WS_METHODS.cloudChatsList]: AuthOrchestrationReadScope,
   [BETTERT3_WS_METHODS.cloudChatsRead]: AuthOrchestrationReadScope,

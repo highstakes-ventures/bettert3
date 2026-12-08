@@ -1,6 +1,7 @@
 import { MarketingService } from "../marketing/MarketingService.ts";
 import { PaiService } from "../pai/PaiService.ts";
 import { AutomationExecutionService } from "../mation/AutomationExecutionService.ts";
+import { BugfixLaneService } from "../workflows/BugfixLaneService.ts";
 import { WorkflowService } from "../workflows/WorkflowService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -61,6 +62,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PaiService)({}),
   Layer.mock(AutomationExecutionService)({}),
   Layer.mock(WorkflowService)({}),
+  Layer.mock(BugfixLaneService)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),

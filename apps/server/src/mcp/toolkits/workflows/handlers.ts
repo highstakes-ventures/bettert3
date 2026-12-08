@@ -1,5 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as BugfixLaneService from "../../../workflows/BugfixLaneService.ts";
 import * as WorkflowService from "../../../workflows/WorkflowService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -50,6 +51,13 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
   t3_workflow_result: McpToolAccess.actsAsRefinementCaller((input) =>
     Effect.gen(function* () {
       return yield* (yield* WorkflowService.WorkflowService)
+        .submitResult(yield* caller, input.result)
+        .pipe(Effect.mapError(failure));
+    }),
+  ),
+  t3_bugfix_result: McpToolAccess.actsAsRefinementCaller((input) =>
+    Effect.gen(function* () {
+      return yield* (yield* BugfixLaneService.BugfixLaneService)
         .submitResult(yield* caller, input.result)
         .pipe(Effect.mapError(failure));
     }),

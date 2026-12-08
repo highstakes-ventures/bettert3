@@ -125,6 +125,29 @@ settings to start a fresh chat daily at 07:00 Europe/Amsterdam. If the environme
 was asleep, it runs the latest missed occurrence once when it resumes. Keep the
 server running for workflows to progress.
 
+### Bugfix lane
+
+The bugfix lane fixes small Linear bugs without you watching. Turn it on in
+**+ Ticket → Workflow settings → Bugfix lane** with a label (default
+`factory:bugfix`), the repository, and the branch its pull requests target.
+
+Each open issue with that label and exactly one `frontend` or `backend` label
+starts a builder chat in a fresh worktree. The area label picks the builder and
+reviewer models. The builder commits a failing test, then the fix, and opens a
+pull request. A reviewer from the same model family reviews that exact head. The
+lane squash-merges only a head that passed review and whose checks passed. Review
+findings and failed checks go back to the builder, at most twice. Progress is
+posted as comments on the Linear issue.
+
+Lane chats stay in Automatic chats. A chat moves to your sidebar when the bug
+can't be reproduced, findings remain after two rounds, or a run otherwise needs a
+person. **Retry** starts the run over with a fresh builder; **Stop** ends the lane's
+work on it. Turning the lane off stops new pickups; stop running chats as usual.
+
+Monitoring and test agents can file bugs into the lane: create a Linear issue in
+the configured team with the lane label, one area label, clear reproduction
+steps, and the expected behavior.
+
 ## Scheduled tasks on mobile
 
 Open **Settings → Scheduled tasks** to create scheduled tasks or manage existing

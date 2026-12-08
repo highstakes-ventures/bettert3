@@ -1,4 +1,6 @@
 import {
+  BugfixLaneAgentResult,
+  BugfixLaneRun,
   OrchestratorMcpFailure,
   WorkflowAgentContext,
   WorkflowAgentResult,
@@ -12,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as BugfixLaneService from "../../../workflows/BugfixLaneService.ts";
 import * as WorkflowService from "../../../workflows/WorkflowService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -21,6 +24,7 @@ const common = {
   failureMode: "return" as const,
   dependencies: [
     WorkflowService.WorkflowService,
+    BugfixLaneService.BugfixLaneService,
     ThreadManagement.ThreadManagementService,
     McpInvocationContext.McpInvocationContext,
   ],
@@ -75,6 +79,15 @@ export const WorkflowToolkit = Toolkit.make(
       "Submit this task's typed scan, prepared ticket, or implementation commit. The workflow durably resumes the next stage. This tool cannot approve a ticket.",
     parameters: Schema.Struct({ result: WorkflowAgentResult }),
     success: WorkflowRun,
+  })
+    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
+    .annotate(Tool.Destructive, true),
+  Tool.make("t3_bugfix_result", {
+    ...common,
+    description:
+      "Report this bugfix lane chat's result. A builder reports pull_request with the PR number and the pushed 40-character head SHA, or not_reproduced with a short report. A reviewer reports review with the headSha it reviewed, verdict pass or changes_required, and findings. The lane checks the PR on its host, records the verdict for that exact head, and merges only a head that passed review.",
+    parameters: Schema.Struct({ result: BugfixLaneAgentResult }),
+    success: BugfixLaneRun,
   })
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
     .annotate(Tool.Destructive, true),

@@ -78,6 +78,7 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 
 export * from "./workflow.ts";
+export * from "./bugfixLane.ts";
 
 export * from "./pai.ts";
 

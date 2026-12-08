@@ -1575,6 +1575,10 @@ export function createServerEnvironmentAtoms<R, E>(
       // The ticket panel owns refreshes so hidden and idle views stay quiet.
       idleTtlMs: 0,
     }),
+    bugfixLane: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:bugfix-lane:read",
+      tag: BETTERT3_WS_METHODS.bugfixLaneRead,
+    }),
     workflowLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:workflows:live",
       tag: BETTERT3_WS_METHODS.workflowsSubscribe,
@@ -1872,6 +1876,14 @@ export function createServerEnvironmentAtoms<R, E>(
     decideWorkflow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:workflows:decide",
       tag: BETTERT3_WS_METHODS.workflowsDecide,
+    }),
+    configureBugfixLane: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bugfix-lane:configure",
+      tag: BETTERT3_WS_METHODS.bugfixLaneConfigure,
+    }),
+    bugfixLaneRunAction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bugfix-lane:run-action",
+      tag: BETTERT3_WS_METHODS.bugfixLaneRunAction,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",
