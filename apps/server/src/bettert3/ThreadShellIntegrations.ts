@@ -226,7 +226,7 @@ export function makeSqlFragments(sql: SqlClient.SqlClient) {
           ) AS awaiting_refinement`,
     emailReviewRows: (threadIds?: ReadonlyArray<ThreadId>) => sql`
       UNION ALL
-      SELECT i.thread_id, i.payload_json, NULL AS owning_provider_instance_id
+      SELECT i.thread_id, i.payload_json, NULL AS owning_provider_instance_id, 0 AS owed_delivery
       FROM orchestration_v2_projection_turn_items i
       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = i.run_id
       WHERE i.type = 'dynamic_tool' AND i.status = 'completed'

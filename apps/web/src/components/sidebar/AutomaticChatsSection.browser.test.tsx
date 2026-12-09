@@ -98,7 +98,10 @@ vi.mock("../../state/environments", () => ({
   usePrimaryEnvironmentId: () => state.environmentId,
   useEnvironmentMachines: () => new Map([["env", "mac-mini"]]),
 }));
-vi.mock("../../state/server", () => ({ serverEnvironment: { scheduledTasksLive: () => "local" } }));
+vi.mock("../../state/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/server")>()),
+  serverEnvironment: { scheduledTasksLive: () => "local" },
+}));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (query: string) =>
     query === "local"

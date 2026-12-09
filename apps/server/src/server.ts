@@ -1,7 +1,4 @@
-import * as MarketingHttp from "./marketing/http.ts";
-import * as ExecutionRequestsHttp from "./orchestration-v2/executionRequestsHttp.ts";
-import * as PaiHttp from "./pai/http.ts";
-import * as CodexCloudChats from "./provider/CodexCloudChats.ts";
+import * as BetterT3Http from "./bettert3/http.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -23,12 +20,7 @@ import * as NodeHttp from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  EnvironmentHttpApi,
-  BetterT3HttpApi,
-  ExecutionHttpApi,
-  type RepositoryIdentity,
-} from "@t3tools/contracts";
+import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -202,8 +194,6 @@ import * as ReplayMarkers from "./auth/replayMarkers.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
-import * as MationHttp from "./mation/http.ts";
-import * as TodoHttp from "./todo/http.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
@@ -260,7 +250,6 @@ import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsag
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
-import * as ChatExpiryReservations from "./mation/ChatExpiryReservations.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -776,10 +765,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
-  StorageCleanup.layer.pipe(
-    Layer.provide(ProjectionStoreV2.layer),
-    Layer.provide(ChatExpiryReservations.layer),
-  ),
+  StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
     Layer.provide(layerServerRestart),
@@ -958,17 +944,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
       Layer.provide(ServerHttp.layerApiBodyLimit),
     ),
-    HttpApiBuilder.layer(BetterT3HttpApi).pipe(
-      Layer.provide(MationHttp.layer),
-      Layer.provide(MarketingHttp.layer),
-      Layer.provide(TodoHttp.layer),
-      Layer.provide(PaiHttp.layer),
-      Layer.provide(AuthHttp.layerAuthenticatedAuth),
-    ),
-    HttpApiBuilder.layer(ExecutionHttpApi).pipe(
-      Layer.provide(ExecutionRequestsHttp.layer),
-      Layer.provide(AuthHttp.layerAuthenticatedAuth),
-    ),
+    BetterT3Http.layer,
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
@@ -1008,62 +984,66 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
   ),
-)
-  .pipe(
-    Layer.provide(
-      PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
+).pipe(
+  Layer.provide(
+    PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
+  ),
+  // delegate_task to a linked environment, from /mcp and the follower above.
+  Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
+  Layer.provide(PeerLinkRequests.layer),
+  // Moving a thread to a linked environment, from Settings, menus and agents,
+  // and applying one moved here (t3_thread_import).
+  Layer.provide(
+    Layer.merge(
+      ThreadHandoff.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      HandoffImport.layer,
+    ).pipe(Layer.provideMerge(HandoffGit.layer)),
+  ),
+  // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
+  Layer.provide(layerPullRequestService),
+  Layer.provide(BetterT3Http.layerDependencies),
+  Layer.provide(layerThreadIssueService),
+  Layer.provide(layerIssueService),
+  // The same activity instance RunExecutionService reports to, by layer memoization.
+  Layer.provide(
+    ServerBrowser.layer.pipe(
+      Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
     ),
-    Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
-    Layer.provide(PeerLinkRequests.layer),
-    Layer.provide(
-      Layer.merge(
-        ThreadHandoff.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-        HandoffImport.layer,
-      ).pipe(Layer.provideMerge(HandoffGit.layer)),
+  ),
+  Layer.provide(PreviewBrowser.layer),
+  // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
+  Layer.provide(
+    Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
+      Layer.provideMerge(PeerMcpClient.layer),
+      Layer.provideMerge(PeerLinks.layer),
     ),
-    Layer.provide(layerPullRequestService),
-    Layer.provide(RuntimeLayer.layerCloudThreads),
-    Layer.provide(CodexCloudChats.layer),
-    Layer.provide(layerThreadIssueService),
-    Layer.provide(layerIssueService),
-    Layer.provide(
-      ServerBrowser.layer.pipe(
-        Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
+  ),
+  // Grouped because `.pipe` is only typed up to 20 steps.
+  Layer.provide(
+    SpeechSynthesisStreams.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          SpeechService.layer.pipe(Layer.provide(layerServerSettings)),
+          SpeechAligner.layer.pipe(Layer.provideMerge(LocalSpeechSynthesis.layer)),
+          MathSpeech.layer,
+        ).pipe(Layer.provide(SpeechModelStore.layer)),
       ),
     ),
-    Layer.provide(PreviewBrowser.layer),
-    Layer.provide(
-      Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
-        Layer.provideMerge(PeerMcpClient.layer),
-        Layer.provideMerge(PeerLinks.layer),
-      ),
+  ),
+  Layer.provide(
+    OpenRouterSignIn.layer.pipe(
+      Layer.provideMerge(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
     ),
-    Layer.provide(
-      SpeechSynthesisStreams.layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            SpeechService.layer.pipe(Layer.provide(layerServerSettings)),
-            SpeechAligner.layer.pipe(Layer.provideMerge(LocalSpeechSynthesis.layer)),
-            MathSpeech.layer,
-          ).pipe(Layer.provide(SpeechModelStore.layer)),
-        ),
-      ),
-    ),
-    Layer.provide(
-      OpenRouterSignIn.layer.pipe(
-        Layer.provideMerge(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
-      ),
-    ),
-    Layer.provide(layerServerSettings),
-    Layer.provide(PreviewAutomationBroker.layer),
-    Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
-    Layer.provide(ProviderMaintenanceRunner.layer),
-    Layer.provide(layerCommandReadiness),
-  )
-  .pipe(
-    Layer.provide(ServerHttp.layerBrowserApiCors),
-    Layer.provide(ServerHttp.layerHttpCompression),
-  );
+  ),
+  Layer.provide(layerServerSettings),
+  Layer.provide(PreviewAutomationBroker.layer),
+  Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
+  Layer.provide(ProviderMaintenanceRunner.layer),
+  Layer.provide(layerCommandReadiness),
+  Layer.provide(ServerHttp.layerBrowserApiCors),
+  Layer.provide(ServerHttp.layerHttpCompression),
+);
 
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {

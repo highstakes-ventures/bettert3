@@ -2,12 +2,10 @@
 import * as NodeFSP from "node:fs/promises";
 import {
   CheckpointScopeId,
-  CommandId,
   GitCommandError,
   OrchestrationV2AppThreadJson,
   OrchestrationV2ProviderSessionJson,
   StorageCleanupReportEntry,
-  ThreadId,
   trimAsciiWhitespace,
 } from "@t3tools/contracts";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -21,15 +19,14 @@ import type {
   WorktreeCleanupRules,
   StorageCleanupReport,
   TaskFolder,
+  ThreadId,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
-import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
-import * as ChatExpiryReservations from "./mation/ChatExpiryReservations.ts";
+import * as AutomaticChatExpiry from "./bettert3/automaticChatExpiry.ts";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
 import * as Clock from "effect/Clock";
@@ -338,9 +335,6 @@ const make = Effect.gen(function* () {
   const settingsService = yield* Settings.ServerSettingsService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const engine = yield* Orchestrator.OrchestratorV2;
-  const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
-  const random = yield* SecureRandom.SecureRandom;
-  const expiry = yield* ChatExpiryReservations.ChatExpiryReservations;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const sql = yield* SqlClient.SqlClient;
@@ -2311,85 +2305,7 @@ const make = Effect.gen(function* () {
   let keptDeletedWorktrees: ReadonlyArray<string> = [];
   let deletions = 0;
   let sweptDeletions = 0;
-  let automaticChatExpiryCursor: ProjectionStore.AutomaticChatExpiryCursor | undefined;
-  const expireAutomaticChats = Effect.fn("StorageCleanup.expireAutomaticChats")(function* (
-    now: number,
-  ) {
-    if (expiry === null) return;
-    const pending = yield* expiry.pending;
-    const liveTerminals = Map.groupBy(
-      yield* terminals.listMetadata,
-      (terminal) => terminal.threadId,
-    );
-    const hasLiveTerminal = (threadId: ThreadId) =>
-      [...(liveTerminals.get(threadId)?.values() ?? [])].some(
-        (terminal) => terminal.status === "starting" || terminal.status === "running",
-      );
-    const completeReservation = Effect.fn("StorageCleanup.completeChatExpiry")(
-      function* (threadId: ThreadId, token: string) {
-        const thread = yield* projections.findThread(threadId);
-        const settings = yield* settingsService.getSettings;
-        const days = settings.storageCleanup.automaticChatsAfterDays;
-        let deleted = thread === null || thread.deletedAt !== null;
-        if (!deleted && days != null && !hasLiveTerminal(threadId)) {
-          const shell = yield* projections.getThreadShell(threadId);
-          if (shell !== null && !heldForLimitRecovery(shell, now, settings)) {
-            const commandId = CommandId.make(`automatic-chat-retention:${yield* random.uuidV4()}`);
-            deleted =
-              (yield* terminals.withIdleThread(
-                threadId,
-                engine.expireAutomaticChat(
-                  threadId,
-                  DateTime.makeUnsafe(now - days * DAY_MS),
-                  commandId,
-                ),
-              )) === true;
-          }
-        }
-        yield* expiry.finish(threadId, token, deleted);
-        return deleted;
-      },
-      Effect.catch((cause) =>
-        Effect.logWarning("Automatic chat deletion failed", { cause }).pipe(Effect.as(false)),
-      ),
-    );
-    let expired = 0;
-    for (const { threadId, token } of pending) {
-      // Reconcile the previous attempt. A later delete requires a new reservation.
-      yield* Effect.gen(function* () {
-        const thread = yield* projections.findThread(threadId);
-        yield* expiry.finish(threadId, token, thread === null || thread.deletedAt !== null);
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Automatic chat expiry reconciliation failed", { cause }),
-        ),
-      );
-    }
-    const days = (yield* settingsService.getSettings).storageCleanup.automaticChatsAfterDays;
-    if (days == null) return;
-    const { tasks } = yield* scheduledTasks.list();
-    const excluded = [
-      ...pending.map(({ threadId }) => threadId),
-      ...tasks.flatMap(({ threadId }) => (threadId === null ? [] : [threadId])),
-      ...[...liveTerminals.keys()].map((id) => ThreadId.make(id)).filter(hasLiveTerminal),
-    ];
-    const { threadIds: candidates, nextCursor } = yield* projections.listExpiredAutomaticChats(
-      DateTime.makeUnsafe(now - days * DAY_MS),
-      undefined,
-      excluded,
-      automaticChatExpiryCursor,
-    );
-    for (const threadId of candidates) {
-      if ((yield* settingsService.getSettings).storageCleanup.automaticChatsAfterDays !== days)
-        break;
-      if (hasLiveTerminal(threadId)) continue;
-      const token = yield* expiry.reserve(threadId);
-      if (token !== null && (yield* completeReservation(threadId, token))) expired++;
-      yield* Effect.yieldNow;
-    }
-    automaticChatExpiryCursor = nextCursor;
-    if (expired > 0) yield* Effect.logInfo("Expired automatic chats", { count: expired });
-  });
+  const expireAutomaticChats = yield* AutomaticChatExpiry.make({ heldForLimitRecovery });
   const sweep = Effect.fn("StorageCleanup.sweep")(function* (
     trigger: StorageCleanupReport["trigger"],
   ) {

@@ -1,6 +1,12 @@
-import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
-import { ThreadExecutionIcon, executionLocationLabel } from "./ThreadExecutionIcon";
-import type { CodexCloudDestination } from "@t3tools/contracts";
+import {
+  CloudDestinationMenuItems,
+  CloudRunContextIcon,
+  type CloudRunContextProps,
+  type CloudRunContextSelectorProps,
+  handleCloudRunContextMenuValueChange,
+  resolveCloudRunContextLabel,
+  resolveCloudRunContextMenuValue,
+} from "~/bettert3/composer/CloudRunContextExtensions";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -17,14 +23,7 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m as resolveMessage } from "../i18n/messages";
-import {
-  CloudIcon,
-  FolderGit2Icon,
-  FolderGitIcon,
-  FolderIcon,
-  PlusIcon,
-  ScaleIcon,
-} from "lucide-react";
+import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
 import {
   Fragment,
   type Ref,
@@ -110,11 +109,7 @@ export interface BranchToolbarHandle {
   usePreviousWorktree: () => void;
 }
 
-interface BranchToolbarProps {
-  cloudDestinations?: readonly CodexCloudDestination[] | undefined;
-  runDestination?: CodexCloudDestination | null | undefined;
-  onCloudDestinationChange?: ((destination: CodexCloudDestination) => void) | undefined;
-
+interface BranchToolbarProps extends CloudRunContextProps {
   layout?: "composer" | "panel";
   panelSection?: "all" | "workspace" | "branch";
   forceNewWorktree?: boolean;
@@ -181,14 +176,7 @@ function showWorkspaceContextMenu(event: ReactMouseEvent, workspacePath: string)
     });
 }
 
-interface RunContextSelectorProps {
-  cloudDestinations?: readonly CodexCloudDestination[] | undefined;
-  runDestination?: CodexCloudDestination | null | undefined;
-  executionLocation?:
-    | { readonly executionDestination?: CodexCloudDestination | null | undefined }
-    | undefined;
-  onCloudDestinationChange?: ((destination: CodexCloudDestination) => void) | undefined;
-
+interface RunContextSelectorProps extends CloudRunContextSelectorProps {
   displayMode?: "toolbar" | "panel";
   workspaceRoot?: string;
   forceNewWorktree: boolean;
@@ -296,68 +284,30 @@ const RunContextSelector = memo(function RunContextSelector({
       <WorkspaceIcon className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0"} />
     </SharedTooltipTrigger>
   );
-  const runtimeLabel = executionLocation
-    ? executionLocationLabel(executionLocation.executionDestination, activeEnvironment?.label)
-    : undefined;
-  const icon =
-    showEnvironmentIndicator || executionLocation ? (
-      // Button's base styles apply `-mx-0.5` to descendant SVGs, which eats 4px
-      // out of whatever gap we set. mx-0! cancels that so gap-0.5 reads as 2px.
-      <span className="inline-flex shrink-0 items-center gap-0.5">
-        <Tooltip>
-          <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
-            {executionLocation ? (
-              <ThreadExecutionIcon
-                destination={executionLocation.executionDestination}
-                machine={activeEnvironment?.machine ?? "server"}
-                className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0 mx-0!"}
-              />
-            ) : runDestination ? (
-              <CloudIcon
-                className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0 mx-0!"}
-                aria-hidden="true"
-              />
-            ) : autoEnvironmentLabel ? (
-              <ScaleIcon
-                className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0 mx-0!"}
-                aria-hidden="true"
-              />
-            ) : (
-              <EnvironmentMachineIcon
-                kind={activeEnvironment?.machine ?? "server"}
-                className={
-                  isPanel
-                    ? cn(THREAD_DETAILS_PANEL_ICON_CLASS, "-mx-px size-4.5")
-                    : "size-3 shrink-0 mx-0!"
-                }
-              />
-            )}
-          </TooltipTrigger>
-          <TooltipPopup>
-            {runtimeLabel ??
-              (runDestination
-                ? executionLocationLabel(runDestination)
-                : (autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`))}
-          </TooltipPopup>
-        </Tooltip>
-        {!(executionLocation ? executionLocation.executionDestination !== null : runDestination)
-          ? workspaceIcon
-          : null}
-      </span>
-    ) : (
-      workspaceIcon
-    );
+  const icon = (
+    <CloudRunContextIcon
+      showEnvironmentIndicator={showEnvironmentIndicator}
+      executionLocation={executionLocation}
+      runDestination={runDestination}
+      autoEnvironmentLabel={autoEnvironmentLabel}
+      activeEnvironment={activeEnvironment}
+      isPanel={isPanel}
+      workspaceIcon={workspaceIcon}
+    />
+  );
   const triggerContent = (
     <>
       {icon}
       <ComposerContextLabel displayMode={displayMode}>
-        {runtimeLabel ??
-          (runDestination
-            ? executionLocationLabel(runDestination)
-            : (autoEnvironmentLabel ??
-              (showEnvironmentIndicator
-                ? (activeEnvironment?.label ?? gt`Run on`)
-                : workspaceLabel)))}
+        {resolveCloudRunContextLabel({
+          executionLocation,
+          runDestination,
+          activeEnvironmentLabel: activeEnvironment?.label,
+          autoEnvironmentLabel,
+          showEnvironmentIndicator,
+          workspaceLabel,
+          runOnFallbackLabel: gt`Run on`,
+        })}
       </ComposerContextLabel>
       {/* Trailing in the panel, so every row label starts on the same edge. */}
       {isPanel && showEnvironmentIndicator ? workspaceIcon : null}
@@ -448,21 +398,19 @@ const RunContextSelector = memo(function RunContextSelector({
                 <T>Run on</T>
               </MenuGroupLabel>
               <MenuRadioGroup
-                value={
-                  runDestination
-                    ? `cloud:${runDestination.environmentConfigId}`
-                    : autoEnvironmentLabel
-                      ? "auto"
-                      : environmentId
+                value={resolveCloudRunContextMenuValue(
+                  runDestination,
+                  autoEnvironmentLabel,
+                  environmentId,
+                )}
+                onValueChange={(value) =>
+                  handleCloudRunContextMenuValueChange(value, {
+                    cloudDestinations,
+                    onCloudDestinationChange,
+                    onAutoEnvironment,
+                    onEnvironmentChange,
+                  })
                 }
-                onValueChange={(value) => {
-                  const cloud = cloudDestinations?.find(
-                    (destination) => `cloud:${destination.environmentConfigId}` === value,
-                  );
-                  if (cloud) onCloudDestinationChange?.(cloud);
-                  else if (value === "auto") onAutoEnvironment?.();
-                  else onEnvironmentChange?.(value as EnvironmentId);
-                }}
               >
                 {onAutoEnvironment && (
                   <MenuRadioItem
@@ -512,21 +460,10 @@ const RunContextSelector = memo(function RunContextSelector({
                     </Fragment>
                   );
                 })}
-                {cloudDestinations?.map((destination) => (
-                  <MenuRadioItem
-                    key={destination.environmentConfigId}
-                    value={`cloud:${destination.environmentConfigId}`}
-                    disabled={envLocked}
-                    closeOnClick
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <CloudIcon className="size-3" />
-                      <span className="min-w-0 truncate">
-                        {executionLocationLabel(destination)}
-                      </span>
-                    </span>
-                  </MenuRadioItem>
-                ))}
+                <CloudDestinationMenuItems
+                  cloudDestinations={cloudDestinations}
+                  envLocked={envLocked}
+                />
               </MenuRadioGroup>
               {addTargets.length > 0 ? (
                 <MenuSub>

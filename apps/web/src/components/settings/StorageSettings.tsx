@@ -52,6 +52,7 @@ import {
 } from "./useScopedSettings";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
+import { AutomaticChatRetentionSection } from "~/bettert3/settings/AutomaticChatRetentionSection";
 
 export function WorktreesDirectoryRow() {
   const setting = useSearchableSetting();
@@ -900,13 +901,6 @@ export function StorageCleanupSections() {
   const updateSettings = useUpdateScopedSettings();
   const settings = scopedSettings.storageCleanup;
   const targetIdsKey = environmentIdsKey(targets.map((target) => target.environmentId).sort());
-  const automaticChatsMixed =
-    targets.length > 1 &&
-    targets.some(
-      (target) =>
-        (target.settings.storageCleanup.automaticChatsAfterDays ?? null) !==
-        (settings.automaticChatsAfterDays ?? null),
-    );
   const artifactsMixed =
     targets.length > 1 &&
     targets.some(
@@ -954,34 +948,7 @@ export function StorageCleanupSections() {
   // Machines report their databases after the page renders, so the notice goes last to push nothing down.
   return (
     <>
-      {targets.length > 0 &&
-      targets.every((target) =>
-        connectedEnvironments.some(
-          (environment) =>
-            environment.environmentId === target.environmentId &&
-            environment.serverConfig?.environment.capabilities.automaticChatRetention === true,
-        ),
-      ) ? (
-        <SettingsSection id="storage-automatic-chats" title={gt`Automatic chats`}>
-          <SettingsRow
-            title={gt`Delete inactive automatic chats`}
-            description={gt`Delete finished automatic chats after this many inactive days. Chats with pending work or a bound schedule are kept.`}
-            status={automaticChatsMixed ? gt`Mixed across selected machines` : undefined}
-            managedPaths={["storageCleanup.automaticChatsAfterDays"]}
-            serverScoped
-            control={
-              <RetentionControl
-                label={gt`Delete inactive automatic chats`}
-                value={settings.automaticChatsAfterDays ?? null}
-                initialDays={7}
-                onChange={(automaticChatsAfterDays, onFailed) =>
-                  update({ automaticChatsAfterDays }, { onFailed })
-                }
-              />
-            }
-          />
-        </SettingsSection>
-      ) : null}
+      <AutomaticChatRetentionSection RetentionControl={RetentionControl} />
       <SettingsSection id="storage-artifacts" title={gt`Artifacts and logs`}>
         <AnimatedHeight>
           <SettingsRow

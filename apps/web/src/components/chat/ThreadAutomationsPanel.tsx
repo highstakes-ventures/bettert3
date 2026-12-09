@@ -1,16 +1,8 @@
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  CalendarClockIcon,
-  CalendarOffIcon,
-  CircleAlertIcon,
-  PencilIcon,
-  PlayIcon,
-  Settings2Icon,
-} from "lucide-react";
+import { CalendarClockIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
 import { useId, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
@@ -33,14 +25,17 @@ import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironment } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 import { readEnvironmentScope } from "../../state/session";
 import { Switch } from "../ui/switch";
-import { Button, type ButtonSize } from "../ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import type { ButtonSize } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import {
+  isThreadAutomationReadOnly,
+  ThreadAutomationsIndicatorPopover,
+  useThreadAutomationsMationOwned,
+} from "~/bettert3/composer/ThreadAutomationsMationView";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
@@ -55,78 +50,15 @@ const STATUS_DOT_CLASS: Record<ScheduledTask["lastRunStatus"], string> = {
 };
 
 /** Keeps bound schedules reachable even when the thread details card is closed or compact. */
-export function ThreadAutomationsIndicator({
-  size = "icon-xs",
-  ...props
-}: {
+export function ThreadAutomationsIndicator(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly size?: ButtonSize;
 }) {
-  const gt = useGT();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const tasksQuery = useEnvironmentQuery(
-    serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} }),
-  );
-  const tasks = (tasksQuery.data?.tasks ?? []).filter((task) => task.threadId === props.threadId);
-  if (tasks.length === 0 && tasksQuery.error === null) return null;
-
-  const activeCount = tasks.filter((task) => task.enabled).length;
-  const task = tasks.length === 1 ? tasks[0] : undefined;
-  const label =
-    tasksQuery.error !== null
-      ? "Could not load thread automations"
-      : task
-        ? `${task.title} · ${scheduleLabel(task.schedule, timestampFormat)}${
-            !task.enabled
-              ? " · paused"
-              : task.nextRunAt !== null
-                ? ` · next ${new Date(task.nextRunAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}`
-                : ""
-          }`
-        : `${tasks.length} automations · ${activeCount} active`;
-  const Icon =
-    tasksQuery.error !== null
-      ? CircleAlertIcon
-      : activeCount > 0
-        ? CalendarClockIcon
-        : CalendarOffIcon;
-
   return (
-    <span
-      className="inline-flex shrink-0"
-      data-thread-automations-indicator
-      onClick={(event) => event.stopPropagation()}
-      onDoubleClick={(event) => event.stopPropagation()}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
-      <Popover>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <PopoverTrigger
-                render={<Button variant={activeCount > 0 ? "ghost" : "ghost-muted"} size={size} />}
-                aria-label={gt`Show thread automations: ${{ label: label }}`}
-              />
-            }
-          >
-            <Icon
-              aria-hidden
-              className={
-                size === "icon-micro" ? "size-3.5 text-sidebar-muted-foreground/70" : undefined
-              }
-            />
-          </TooltipTrigger>
-          <TooltipPopup>{label}</TooltipPopup>
-        </Tooltip>
-        <PopoverPopup width="md" padding="none" align="end" aria-label={gt`Thread automations`}>
-          <ThreadAutomationsPanel {...props} />
-        </PopoverPopup>
-      </Popover>
-    </span>
+    <ThreadAutomationsIndicatorPopover {...props}>
+      <ThreadAutomationsPanel environmentId={props.environmentId} threadId={props.threadId} />
+    </ThreadAutomationsIndicatorPopover>
   );
 }
 
@@ -180,9 +112,7 @@ export function ThreadAutomationsPanel(props: {
   });
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const navigate = useNavigate();
-  const environment = useEnvironment(props.environmentId);
-  const mationOwned =
-    environment?.serverConfig?.environment.capabilities.scheduledTaskOwner === "mation";
+  const mationOwned = useThreadAutomationsMationOwned(props.environmentId);
   const gt = useGT();
   const m = useMessages();
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -313,7 +243,7 @@ export function ThreadAutomationsPanel(props: {
                   variant="ghost"
                   part="icon"
                   aria-label={gt`Edit ${{ title: task.title }}`}
-                  disabled={mationOwned || task.schedule.type === "once"}
+                  disabled={isThreadAutomationReadOnly(task, mationOwned)}
                   onClick={() =>
                     void navigate({
                       to: "/settings/scheduled-tasks",
@@ -340,8 +270,7 @@ export function ThreadAutomationsPanel(props: {
                     part="icon"
                     aria-label={gt`Run ${{ title: task.title }} now`}
                     disabled={
-                      mationOwned ||
-                      task.schedule.type === "once" ||
+                      isThreadAutomationReadOnly(task, mationOwned) ||
                       !canOperate ||
                       busyTaskId !== null ||
                       task.lastRunStatus === "running"
@@ -361,7 +290,7 @@ export function ThreadAutomationsPanel(props: {
             <Switch
               checked={task.enabled}
               disabled={
-                mationOwned || task.schedule.type === "once" || !canOperate || busyTaskId !== null
+                isThreadAutomationReadOnly(task, mationOwned) || !canOperate || busyTaskId !== null
               }
               aria-label={
                 task.enabled

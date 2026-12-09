@@ -1,9 +1,3 @@
-import { isAutomaticThread, threadNeedsUserAttention } from "@t3tools/shared/threadAttention";
-import { groupThreadsBySection } from "@t3tools/client-runtime/state/thread-sections";
-import { threadListPlacement } from "@t3tools/client-runtime/state/thread-list-policy";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
-import type { ProjectSection } from "@t3tools/contracts";
-
 import { msg, plural, part as gtPart } from "gt-react-native";
 import {
   canSnooze,
@@ -17,18 +11,16 @@ import {
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadProviderStack,
+  type EnvironmentProject,
+} from "@t3tools/client-runtime/state/models";
 import {
   filterSearchableThreads,
   threadSearchMatchKey,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-inbox";
-import {
-  resolveInboxThreadSection,
-  isThreadWorking,
-  sortWorkingThreadsBySend,
-} from "@t3tools/client-runtime/state/thread-inbox";
 import {
   buildProjectFolderSections,
   createMemoizedSettledThreadSorter,
@@ -75,6 +67,17 @@ import {
   reconcilePendingThreadOrder,
   type PendingThreadOrder,
 } from "./threadOrder";
+import {
+  betterT3ThreadListV2ItemsAreEqual,
+  buildBetterT3SectionActiveListItems,
+  buildBetterT3TimerItems,
+  buildBetterT3TimerShelfListItems,
+  filterBetterT3VisibleThreads,
+  isBetterT3ThreadListV2ListItem,
+  partitionBetterT3TimerThreads,
+  type BetterT3ThreadListV2LayoutFields,
+  type BetterT3ThreadListV2ListItem,
+} from "../../bettert3/threadListExtensions";
 
 export const threadListInboxReturns = createInboxReturnTracker();
 
@@ -359,18 +362,9 @@ export function getThreadListV2OrderedSection(input: {
   readonly queuedThreadKeys?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  const visible = filterVisibleThreadListThreads(
-    input.threads.filter(
-      (thread) =>
-        !(
-          thread.source.backgroundWorkflowId !== undefined &&
-          !threadNeedsUserAttention(thread.source)
-        ) && !isAutomaticThread(thread.source),
-    ),
-    {
-      delegatedUnderParent: input.delegatedUnderParent,
-    },
-  );
+  const visible = filterVisibleThreadListThreads(filterBetterT3VisibleThreads(input.threads), {
+    delegatedUnderParent: input.delegatedUnderParent,
+  });
   const threads = visible.filter((thread) => {
     const snoozed =
       (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
@@ -404,9 +398,7 @@ export interface ThreadListV2Item {
   readonly isLast: boolean;
 }
 
-export interface ThreadListV2Layout {
-  readonly timerCount: number;
-  readonly timerShelfHeaderIndex: number | null;
+export interface ThreadListV2Layout extends BetterT3ThreadListV2LayoutFields {
   readonly items: ThreadListV2Item[];
   readonly projectFolders?: ReadonlyArray<ThreadListV2ProjectFolder> | null;
   readonly hiddenSettledCount: number;
@@ -472,26 +464,10 @@ export interface ThreadListV2SettledShelfListItem {
   readonly disabled: boolean;
 }
 
-export interface ThreadListV2SectionItem {
-  readonly type: "v2-section";
-  readonly key: string;
-  readonly project: EnvironmentProject;
-  readonly section: ProjectSection | null;
-  readonly count: number;
-  readonly collapsed: boolean;
-}
 export type ThreadListV2ListItem =
-  | ThreadListV2SectionItem
-  | { readonly type: "v2-section-view"; readonly key: string; readonly grouped: boolean }
+  | BetterT3ThreadListV2ListItem
   | ThreadListV2ThreadListItem
   | ThreadListV2PendingListItem
-  | {
-      readonly type: "v2-timer-shelf";
-      readonly key: "v2-timer-shelf";
-      readonly count: number;
-      readonly expanded: boolean;
-      readonly disabled: boolean;
-    }
   | ThreadListV2ProjectFolderListItem
   | ThreadListV2ProjectFolderMoreListItem
   | ThreadListV2WorkingShelfListItem
@@ -502,11 +478,9 @@ export function isThreadListV2ListItem(value: {
   readonly type: string;
 }): value is ThreadListV2ListItem {
   return (
-    value.type === "v2-section" ||
-    value.type === "v2-section-view" ||
+    isBetterT3ThreadListV2ListItem(value) ||
     value.type === "v2-thread" ||
     value.type === "v2-pending" ||
-    value.type === "v2-timer-shelf" ||
     value.type === "v2-project-folder" ||
     value.type === "v2-project-folder-more" ||
     value.type === "v2-working-shelf" ||
@@ -520,18 +494,10 @@ export function threadListV2ListItemsAreEqual(
   previous: ThreadListV2ListItem,
   item: ThreadListV2ListItem,
 ): boolean {
+  if (isBetterT3ThreadListV2ListItem(item)) {
+    return betterT3ThreadListV2ItemsAreEqual(previous, item);
+  }
   switch (item.type) {
-    case "v2-section-view":
-      return previous.type === item.type && previous.grouped === item.grouped;
-    case "v2-section":
-      return (
-        previous.type === item.type &&
-        previous.key === item.key &&
-        previous.project === item.project &&
-        previous.section === item.section &&
-        previous.count === item.count &&
-        previous.collapsed === item.collapsed
-      );
     case "v2-thread":
       return (
         previous.type === "v2-thread" &&
@@ -557,13 +523,6 @@ export function threadListV2ListItemsAreEqual(
         previous.pendingTask === item.pendingTask &&
         previous.showPendingDivider === item.showPendingDivider &&
         previous.showTrailingDivider === item.showTrailingDivider
-      );
-    case "v2-timer-shelf":
-      return (
-        previous.type === "v2-timer-shelf" &&
-        previous.count === item.count &&
-        previous.expanded === item.expanded &&
-        previous.disabled === item.disabled
       );
     case "v2-project-folder":
     case "v2-project-folder-more":
@@ -692,7 +651,6 @@ export function buildThreadListV2ListItems(input: {
     showTrailingDivider: false,
   }));
   const workingCount = input.workingCount ?? 0;
-  const timerCount = input.timerCount ?? 0;
   const workingShelfHeaderIndex = input.workingShelfHeaderIndex ?? null;
   const snoozedCount = input.snoozedCount ?? 0;
   const snoozedShelfHeaderIndex = input.snoozedShelfHeaderIndex ?? null;
@@ -701,73 +659,19 @@ export function buildThreadListV2ListItems(input: {
   const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
   const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
   const timerEnd = workingShelfHeaderIndex ?? workingEnd;
-  const timerShelfHeaderIndex = input.timerShelfHeaderIndex ?? null;
-  const activeEnd = timerShelfHeaderIndex ?? timerEnd;
+  const activeEnd = input.timerShelfHeaderIndex ?? timerEnd;
   const shelfDisabled = input.shelfPreferencesLoading === true;
-  const activeItems = threadItems.slice(0, activeEnd);
-  const result: ThreadListV2ListItem[] = [...pendingItems];
-  if (input.projectFolders != null) {
-    result.push(
-      ...spliceProjectFolderListItems(threadItems, activeEnd, input.projectFolders, shelfDisabled),
-    );
-  } else {
-    if (input.sectionProjects?.some((project) => project.sections !== undefined)) {
-      result.push({
-        type: "v2-section-view",
-        key: "v2-section-view",
-        grouped: input.sectionGrouping === true,
-      });
-    }
-    if (input.sectionGrouping && input.sectionProjects) {
-      const activeRows = activeItems.filter(
-        (entry): entry is ThreadListV2ThreadListItem =>
-          entry.type === "v2-thread" && !entry.item.pinned,
-      );
-      const rowByThread = new Map(activeRows.map((entry) => [entry.item.thread, entry]));
-      result.push(
-        ...activeItems.filter((entry) => entry.type !== "v2-thread" || entry.item.pinned),
-      );
-      for (const group of groupThreadsBySection(
-        input.sectionProjects,
-        activeRows.map((entry) => entry.item.thread),
-      )) {
-        if (group.section === null && group.threads.length === 0) continue;
-        const collapsed = input.collapsedThreadSections?.includes(group.key) === true;
-        result.push({
-          type: "v2-section",
-          key: group.key,
-          project: group.project,
-          section: group.section,
-          count: group.threads.length,
-          collapsed,
-        });
-        if (!collapsed)
-          for (const thread of group.threads) {
-            const entry = rowByThread.get(thread);
-            if (entry) result.push({ ...entry, canMoveUp: false, canMoveDown: false });
-          }
-      }
-      const knownProjects = new Set(
-        input.sectionProjects.map((project) => `${project.environmentId}:${project.id}`),
-      );
-      result.push(
-        ...activeRows.filter(
-          (entry) =>
-            !knownProjects.has(`${entry.item.thread.environmentId}:${entry.item.thread.projectId}`),
-        ),
-      );
-    } else result.push(...activeItems);
-  }
-  if (timerShelfHeaderIndex !== null && timerCount > 0) {
-    result.push({
-      type: "v2-timer-shelf",
-      key: "v2-timer-shelf",
-      count: timerCount,
-      expanded: input.timerShelfExpanded === true,
+  const result: ThreadListV2ListItem[] = [
+    ...pendingItems,
+    ...(input.projectFolders != null
+      ? spliceProjectFolderListItems(threadItems, activeEnd, input.projectFolders, shelfDisabled)
+      : buildBetterT3SectionActiveListItems(threadItems.slice(0, activeEnd), input)),
+    ...buildBetterT3TimerShelfListItems(threadItems, {
+      ...input,
+      timerEnd,
       disabled: shelfDisabled,
-    });
-    result.push(...threadItems.slice(timerShelfHeaderIndex, timerEnd));
-  }
+    }),
+  ];
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
       type: "v2-working-shelf",
@@ -861,14 +765,8 @@ export function buildThreadListV2Items(input: {
     : null;
   const projectFolders = input.projectFolders ?? null;
   const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
-  const nonAutomaticThreads = input.threads.filter(
-    (thread) =>
-      !(
-        thread.source.backgroundWorkflowId !== undefined && !threadNeedsUserAttention(thread.source)
-      ) && !isAutomaticThread(thread.source),
-  );
   const partition = partitionThreadList({
-    threads: nonAutomaticThreads,
+    threads: filterBetterT3VisibleThreads(input.threads),
     now,
     environmentId: input.environmentId,
     scopedProjectKeys,
@@ -941,31 +839,20 @@ export function buildThreadListV2Items(input: {
   }
 
   const orderedPinned = applyPendingThreadOrder(partition.pinnedThreads, "pinned", pending);
-  const timerThreads: EnvironmentThreadShell[] = [];
-  const activeWithoutTimer: EnvironmentThreadShell[] = [];
-  for (const thread of partition.activeThreads) {
-    const section = resolveInboxThreadSection(thread, {
-      hasTimer: threadListPlacement(thread, input).hasTimer,
-      workingShelfEnabled,
-      isWorking: (input.isWorking ?? isThreadWorking)(thread),
-    });
-    if (section === "timer") timerThreads.push(thread);
-    else activeWithoutTimer.push(thread);
-  }
+  const selectedThreadKey = input.selectedThreadKey ?? null;
+  const timerPartition = partitionBetterT3TimerThreads({
+    ...input,
+    activeThreads: partition.activeThreads,
+    workingThreads: partition.workingThreads,
+    workingShelfEnabled,
+    selectedThreadKey,
+  });
   const orderedActive =
     projectFolders !== null || workingShelfEnabled
-      ? activeWithoutTimer
-      : applyPendingThreadOrder(activeWithoutTimer, "active", pending);
-  const orderedTimer = sortWorkingThreadsBySend(timerThreads);
-  const selectedThreadKey = input.selectedThreadKey ?? null;
-  const visibleTimer =
-    input.timerShelfExpanded === true
-      ? orderedTimer
-      : orderedTimer.filter(
-          (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
-        );
+      ? timerPartition.activeThreads
+      : applyPendingThreadOrder(timerPartition.activeThreads, "active", pending);
   const shelves = deriveThreadListShelves({
-    workingThreads: partition.workingThreads,
+    workingThreads: timerPartition.workingThreads,
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     workingShelfExpanded: input.workingShelfExpanded === true,
@@ -1008,17 +895,12 @@ export function buildThreadListV2Items(input: {
       isLast: false,
     });
   }
-  const timerShelfHeaderIndex = orderedTimer.length > 0 ? items.length : null;
-  for (const thread of visibleTimer) {
-    items.push({
-      thread,
-      variant: "card",
-      snoozed: false,
-      pinned: false,
-      wokeAt: resolveThreadListV2WokeAt(thread, { now }),
-      isLast: false,
-    });
-  }
+  const timerShelfHeaderIndex = timerPartition.timerCount > 0 ? items.length : null;
+  items.push(
+    ...buildBetterT3TimerItems(timerPartition.visibleTimerThreads, (thread) =>
+      resolveThreadListV2WokeAt(thread, { now }),
+    ),
+  );
   const workingShelfHeaderIndex = shelves.workingCount > 0 ? items.length : null;
   for (const thread of shelves.visibleWorkingThreads) {
     items.push({
@@ -1058,7 +940,7 @@ export function buildThreadListV2Items(input: {
   }
   return {
     items,
-    timerCount: orderedTimer.length,
+    timerCount: timerPartition.timerCount,
     timerShelfHeaderIndex,
     projectFolders: builtFolders?.folders ?? null,
     hiddenSettledCount: shelves.hiddenSettledCount,

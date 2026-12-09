@@ -1,15 +1,4 @@
-import * as Marketing from "../marketing/MarketingService.ts";
-import * as WorkflowRuntimePolicy from "../workflows/WorkflowRuntimePolicy.ts";
-import * as TodoService from "../todo/TodoService.ts";
-import * as ExecutionRequestService from "./ExecutionRequestService.ts";
-import * as PaiService from "../pai/PaiService.ts";
-import * as Effect from "effect/Effect";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as MationScheduledTasks from "../mation/ScheduledTasks.ts";
-import * as WorkflowService from "../workflows/WorkflowService.ts";
-import * as LinearClient from "../workflows/LinearClient.ts";
-import * as CodexCloudChats from "../provider/CodexCloudChats.ts";
-import * as CloudThreadService from "./CloudThreadService.ts";
+import * as BetterT3Runtime from "../bettert3/runtime.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -75,11 +64,8 @@ import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
-import * as AutomationExecutionService from "../mation/AutomationExecutionService.ts";
-import * as ThreadLifecycleService from "./ThreadLifecycleService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
-import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -94,12 +80,11 @@ const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
   Layer.provide(Layer.mergeAll(ProjectStore.layer, TaskFolderStore.layer, GitVcsDriver.layer)),
 );
 
-const layerRuntimePolicyProvided = WorkflowRuntimePolicy.layer.pipe(
-  Layer.provide(
-    RuntimePolicy.layerFromProjectStore.pipe(Layer.provide(layerWorkspaceFoldersProvided)),
+const layerRuntimePolicyProvided = BetterT3Runtime.wrapRuntimePolicy(
+  RuntimePolicy.layerFromProjectStore.pipe(
+    Layer.provide(layerWorkspaceFoldersProvided),
+    Layer.provide(ProjectStore.layer),
   ),
-  Layer.provide(ProjectStore.layer),
-  Layer.provide(ProjectionStore.layer),
 );
 
 const layerEventStoreProvided = EventStore.layerFromOrchestrationEventStore.pipe(
@@ -339,26 +324,10 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
-const layerThreadLifecycleProvided = ThreadLifecycleService.layer.pipe(
-  Layer.provide(layerThreadManagementProvided),
-);
-const layerExecutionRequestsProvided = ExecutionRequestService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadLaunchProvided,
-      layerThreadManagementProvided,
-      layerCommandReceiptStoreProvided,
-      layerEventStoreProvided,
-    ).pipe(Layer.provideMerge(layerProjectService)),
-  ),
-);
-const layerMationProvided = AutomationExecutionService.layer.pipe(
-  Layer.provide(layerExecutionRequestsProvided),
-);
 const layerThreadImportProvided = ThreadImportService.layer.pipe(
   Layer.provide(Layer.merge(layerEventSink, layerThreadManagementProvided)),
 );
-const layerNativeWorkflowsProvided = WorkflowRuntime.layer.pipe(
+const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerThreadLaunchProvided,
@@ -366,53 +335,29 @@ const layerNativeWorkflowsProvided = WorkflowRuntime.layer.pipe(
       ThreadIssueService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
+  // Layers memoize by reference, so these are the links Settings and agents use.
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
 );
 const layerSecretRequestsProvided = SecretRequests.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
+// Cards are shown from /mcp and answered over WebSocket; one instance serializes both.
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
-// A connection can precede migration. Only explicit cutover stops legacy timers.
-export const layerScheduledTaskOwner = Layer.unwrap(
-  HostProcess.Environment.pipe(
-    Effect.map(
-      (
-        variables,
-      ): Layer.Layer<
-        ScheduledTaskService.ScheduledTaskService,
-        never,
-        | Layer.Services<typeof ScheduledTaskService.layer>
-        | Layer.Services<typeof MationScheduledTasks.layer>
-      > =>
-        variables.MATION_OWNS_SCHEDULES === "1"
-          ? MationScheduledTasks.layer
-          : ScheduledTaskService.layer,
-    ),
-  ),
-);
-const layerScheduledTaskProvided = layerScheduledTaskOwner.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadLaunchProvided,
-      layerThreadManagementProvided,
-      layerManagedProjectFoldersProvided,
-      layerSecretRequestsProvided,
-      layerMationProvided,
-    ),
-  ),
-);
-const layerWorkflowsProvided = WorkflowService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadLaunchProvided,
-      ProjectStore.layer,
-      ProjectionStore.layer,
-      LinearClient.layer,
-    ),
-  ),
-);
+export const layerScheduledTaskOwner = BetterT3Runtime.layerScheduledTaskOwner;
+const betterT3 = BetterT3Runtime.makeBetterT3Services({
+  layerProjectService,
+  layerEventSink,
+  layerEventStore: layerEventStoreProvided,
+  layerCommandReceiptStore: layerCommandReceiptStoreProvided,
+  layerOrchestrator: layerOrchestratorProvided,
+  layerThreadManagement: layerThreadManagementProvided,
+  layerManagedProjectFolders: layerManagedProjectFoldersProvided,
+  layerThreadLaunch: layerThreadLaunchProvided,
+  layerSecretRequests: layerSecretRequestsProvided,
+});
+const layerScheduledTaskProvided = betterT3.layerScheduledTaskProvided;
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -441,7 +386,7 @@ const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.laye
   ),
 );
 const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
-  Layer.provide(CodexCloudChats.layer),
+  Layer.provide(BetterT3Runtime.layerCodexCloudChats),
   Layer.provide(
     Layer.mergeAll(
       layerRunFinalizationServiceProvided,
@@ -517,22 +462,10 @@ export const layerProduction = Layer.mergeAll(
   layer,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
-  layerThreadLifecycleProvided,
-  layerExecutionRequestsProvided,
-  layerMationProvided,
   layerThreadImportProvided,
-  Marketing.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(layerThreadManagementProvided, layerThreadLaunchProvided).pipe(
-        Layer.provideMerge(layerProjectService),
-      ),
-    ),
-  ),
-  TodoService.layer,
-  PaiService.layer.pipe(Layer.provide(layerMationProvided)),
   layerScheduledTaskProvided,
   layerWorkflowsProvided,
-  layerNativeWorkflowsProvided,
+  betterT3.layerProduction,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
   layerFeedbackStoreProvided,
@@ -561,15 +494,4 @@ export const layerProduction = Layer.mergeAll(
   Layer.provideMerge(layerEventInfrastructure),
 );
 
-export const layerCloudThreads = CloudThreadService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      ProjectionStore.layer,
-      layerThreadLaunchProvided,
-      ThreadCommandExecutor.layer,
-      layerOrchestratorProvided,
-      layerManagedProjectFoldersProvided,
-      layerEventSink,
-    ),
-  ),
-);
+export const layerCloudThreads = betterT3.layerCloudThreads;

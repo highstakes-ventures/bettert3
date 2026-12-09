@@ -1,32 +1,11 @@
-import { ConvertChatToTodoButton } from "../chat/ConvertChatToTodoButton";
-import { todoThreadKeysAtom } from "../../state/todos";
-import { SnoozeMenu } from "../SnoozeMenu";
-import { ThreadExecutionIcon, executionLocationLabel } from "../ThreadExecutionIcon";
-import { ThreadAutomationsIndicator } from "../chat/ThreadAutomationsPanel";
-import { ThreadRefinementIndicator } from "../ThreadStatusIndicators";
-import { ThreadSectionPicker } from "./ThreadSections";
-import { resolveThreadSection } from "@t3tools/client-runtime/state/thread-sections";
-import { serverEnvironment } from "../../state/server";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { resolveSidebarRowStatus } from "../Sidebar.logic";
-function ThreadShortcutHints(props: { jumpLabel: string | null; snoozeLabel: string | null }) {
-  if (!props.jumpLabel && !props.snoozeLabel) return null;
-  return (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute right-1.5 top-1/2 z-10 inline-flex h-5 -translate-y-1/2 items-center gap-2 rounded-full border border-border/80 bg-background/95 px-1.5 font-mono text-3xs font-medium tracking-tight text-foreground shadow-sm"
-    >
-      {props.jumpLabel}
-      {props.snoozeLabel ? (
-        <span>
-          <T>
-            Snooze <Var>{props.snoozeLabel}</Var>
-          </T>
-        </span>
-      ) : null}
-    </span>
-  );
-}
+import {
+  SidebarConvertChatToTodoAction,
+  SidebarDecoratedThreadTitle,
+  SidebarThreadExecutionLocationRow,
+  SnoozeMenuButton,
+  ThreadShortcutHints,
+  useSidebarThreadRowStatus,
+} from "~/bettert3/sidebar/SidebarThreadRowExtensions";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
@@ -77,7 +56,6 @@ import {
   CircleCheckIcon,
   CircleDashedIcon,
   CircleDotDashedIcon,
-  ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
@@ -129,7 +107,6 @@ import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   hasUnseenCompletion,
-  resolveThreadListRowStatus,
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
@@ -169,7 +146,6 @@ import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../provi
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
-import { MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   SidebarThreadHostPressureIcon,
@@ -401,20 +377,11 @@ function SidebarThreadTooltip({
             <div className="min-w-0 truncate text-foreground/75">{projectDisplayName}</div>
           </div>
         ) : null}
-        <div className="flex min-w-0 items-center gap-2">
-          <ThreadExecutionIcon
-            destination={thread.source.executionDestination}
-            machine={environmentMachine}
-            className="size-3 shrink-0 stroke-muted-foreground"
-          />
-          <div className="min-w-0 truncate text-foreground/75">
-            {thread.source.executionDestination === undefined
-              ? gt`Execution location unknown`
-              : thread.source.executionDestination === null
-                ? (environmentLabel ?? executionLocationLabel(null))
-                : executionLocationLabel(thread.source.executionDestination)}
-          </div>
-        </div>
+        <SidebarThreadExecutionLocationRow
+          destination={thread.source.executionDestination}
+          machine={environmentMachine}
+          environmentLabel={environmentLabel}
+        />
         {thread.branch ? (
           <div className="flex min-w-0 items-start gap-2">
             <GitBranchIcon aria-hidden className="mt-0.5 size-3 shrink-0 stroke-muted-foreground" />
@@ -496,42 +463,6 @@ function SidebarThreadTooltip({
         ) : null}
       </ThreadHoverCard>
     </>
-  );
-}
-
-function SnoozeMenuButton(props: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSnooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
-  timestampFormat: TimestampFormat;
-  environmentId: EnvironmentId;
-}) {
-  const gt = useGT();
-  return (
-    <SnoozeMenu {...props}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <MenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={gt`Snooze thread`}
-                  onClick={(event) => event.stopPropagation()}
-                  onDoubleClick={(event) => event.stopPropagation()}
-                  className="inline-flex h-full cursor-pointer items-center gap-0.5 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                />
-              }
-            />
-          }
-        >
-          <ClockIcon className="size-3" />
-        </TooltipTrigger>
-        <TooltipPopup>
-          <T>Snooze thread</T>
-        </TooltipPopup>
-      </Tooltip>
-    </SnoozeMenu>
   );
 }
 
@@ -900,26 +831,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     : null;
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const scheduledTasksQuery = useEnvironmentQuery(
-    props.preview
-      ? null
-      : serverEnvironment.scheduledTasksLive({ environmentId: thread.environmentId, input: {} }),
-  );
-  const todoThreadKeys = useAtomValue(todoThreadKeysAtom);
-  const linkedTodo = todoThreadKeys.has(threadKey);
-  const resolvedStatus = resolveSidebarRowStatus(
-    { ...thread, lastVisitedAt },
-    scheduledTasksQuery.data?.tasks,
-  );
-  const connectivityStatus = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
-  const status =
-    connectivityStatus === "connecting" ||
-    connectivityStatus === "reconnecting" ||
-    connectivityStatus === "offline"
-      ? connectivityStatus
-      : linkedTodo && resolvedStatus === "ready"
-        ? "waiting"
-        : resolvedStatus;
+  const status = useSidebarThreadRowStatus({
+    thread,
+    threadKey,
+    lastVisitedAt,
+    preview: props.preview,
+  });
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -1561,39 +1478,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     )
   ) : null;
-  const executionDestination =
-    thread.source.executionDestination === undefined
-      ? thread.source.runDestination
-      : thread.source.executionDestination;
-  const remoteMachineIcon =
-    thread.environmentId !== props.currentEnvironmentId || executionDestination != null ? (
-      <ThreadExecutionIcon
-        aria-hidden
-        destination={executionDestination}
-        machine={props.environmentMachine}
-        className="size-3.5 shrink-0"
-      />
-    ) : null;
-  const decoratedTitle = props.preview ? (
-    title
-  ) : (
-    <>
-      <ThreadRefinementIndicator runId={thread.source.ticketWorkflowId} />
-      {remoteMachineIcon}
-      {title}
-      <ThreadAutomationsIndicator
-        environmentId={thread.environmentId}
-        threadId={thread.id}
-        size="icon-micro"
-      />
-      {props.project ? (
-        <ThreadSectionPicker
-          project={props.project}
-          section={resolveThreadSection(props.project, thread)}
-          onChange={(id) => props.onSectionChange(threadRef, id)}
-        />
-      ) : null}
-    </>
+  const decoratedTitle = (
+    <SidebarDecoratedThreadTitle
+      preview={props.preview}
+      thread={thread}
+      threadRef={threadRef}
+      currentEnvironmentId={props.currentEnvironmentId}
+      environmentMachine={props.environmentMachine}
+      project={props.project}
+      onSectionChange={props.onSectionChange}
+      title={title}
+    />
   );
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -2127,7 +2022,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
                     )}
                   >
-                    <ConvertChatToTodoButton threadRef={threadRef} compact />
+                    <SidebarConvertChatToTodoAction threadRef={threadRef} />
                     {hasUnsentDraft ? (
                       <SharedTooltipTrigger
                         render={

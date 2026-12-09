@@ -1,8 +1,4 @@
-import { useAtomCommand } from "../../state/use-atom-command";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { resolveThreadSection } from "@t3tools/client-runtime/state/thread-sections";
 import { useAtomValue } from "@effect/atom-react";
-import { projectIconColorClassNames } from "../../lib/projectIcon";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
@@ -19,6 +15,7 @@ import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
 import type {
@@ -126,6 +123,14 @@ import {
   type SidebarRowLayout,
   type SidebarRowToken,
 } from "@t3tools/client-runtime/thread-row-layout";
+import {
+  ThreadListV2SectionBadge,
+  useThreadListV2SectionRow,
+} from "../../bettert3/ThreadListSectionControls";
+export {
+  ThreadListV2SectionControl,
+  ThreadListV2TimerShelfHeader,
+} from "../../bettert3/ThreadListSectionControls";
 
 interface StatusLabel {
   // Null when the icon and timer carry the status on their own.
@@ -420,19 +425,6 @@ type ThreadListV2ShelfHeaderProps = {
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
 
 const SHELF_COPY = {
-  timer: {
-    label: msg({ context: "thread list section" })`Waiting`,
-    count: ({ count }: { count: number }) =>
-      msg`${plural(
-        { count },
-        {
-          one: part`${{ count }} waiting thread`,
-          other: part`${{ count }} waiting threads`,
-        },
-      )}`,
-    collapse: msg("Collapses the waiting threads."),
-    expand: msg("Expands the waiting threads."),
-  },
   working: {
     label: msg({ context: "thread list section" })`Working`,
     count: ({ count }: { count: number }) =>
@@ -514,12 +506,6 @@ function ThreadListV2ShelfHeader(
     </Pressable>
   );
 }
-
-export const ThreadListV2TimerShelfHeader = memo(function ThreadListV2TimerShelfHeader(
-  props: ThreadListV2ShelfHeaderProps,
-) {
-  return <ThreadListV2ShelfHeader {...props} kind="timer" />;
-});
 
 export const ThreadListV2WorkingShelfHeader = memo(function ThreadListV2WorkingShelfHeader(
   props: ThreadListV2ShelfHeaderProps,
@@ -1184,35 +1170,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onStartMultiSelect,
     onToggleMultiSelect,
   } = props;
-  const section = resolveThreadSection(props.project, thread);
-  const updateSection = useAtomCommand(threadEnvironment.updateMetadata, "Could not move chat");
-  const canChangeSection = props.canOperateThread;
-  const sectionMenuItems = useMemo<MenuAction[]>(
-    () =>
-      props.project?.sections === undefined
-        ? []
-        : [
-            {
-              id: "section",
-              title: gt`Category: ${{ category: section?.name ?? gt`Uncategorized` }}`,
-              image: "tag",
-              subactions: [
-                {
-                  id: "clear-section",
-                  title: gt`Uncategorized`,
-                  state: section === null ? "on" : "off",
-                  attributes: { disabled: !canChangeSection },
-                },
-                ...props.project.sections.map((candidate) => ({
-                  id: `section:${candidate.id}`,
-                  title: candidate.name,
-                  state: candidate.id === section?.id ? ("on" as const) : ("off" as const),
-                  attributes: { disabled: !canChangeSection },
-                })),
-              ],
-            },
-          ],
-    [props.project, section, canChangeSection, gt],
+  const { section, sectionMenuItems, handleSectionMenuAction } = useThreadListV2SectionRow(
+    props.project,
+    thread,
+    props.canOperateThread,
   );
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
@@ -1697,21 +1658,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   ]);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
-      if (
-        (nativeEvent.event === "clear-section" || nativeEvent.event.startsWith("section:")) &&
-        canChangeSection
-      ) {
-        const selected =
-          nativeEvent.event === "clear-section"
-            ? null
-            : props.project?.sections?.find((section) => section.id === nativeEvent.event.slice(8));
-        if (selected !== undefined)
-          void updateSection({
-            environmentId: thread.environmentId,
-            input: { threadId: thread.id, sectionId: selected?.id ?? null },
-          });
-        return;
-      }
+      if (handleSectionMenuAction(nativeEvent.event)) return;
       if (nativeEvent.event === "select") {
         onStartMultiSelect?.(thread);
         return;
@@ -1794,9 +1741,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       gt,
       m,
       onNewThreadOnBranch,
-      updateSection,
-      canChangeSection,
-      props.project,
+      handleSectionMenuAction,
       onStartMultiSelect,
       thread,
       navigation,
@@ -2230,14 +2175,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             >
               {thread.title}
             </Text>
-            {section ? (
-              <Text
-                numberOfLines={1}
-                className={cn("text-xs", projectIconColorClassNames(section.color).text)}
-              >
-                {section.name}
-              </Text>
-            ) : null}
+            <ThreadListV2SectionBadge section={section} />
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(
@@ -2375,85 +2313,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     </View>
   );
 });
-
-export function ThreadListV2SectionControl({
-  item,
-}: {
-  item: Extract<
-    import("./threadListV2").ThreadListV2ListItem,
-    { type: "v2-section" | "v2-section-view" }
-  >;
-}) {
-  const gt = useGT();
-  const save = useAtomCommand(saveMobilePreferences);
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  if (item.type === "v2-section-view")
-    return (
-      <Menu
-        actions={[
-          { id: "chats", title: gt`Chats`, state: item.grouped ? "off" : "on" },
-          { id: "section", title: gt`By category`, state: item.grouped ? "on" : "off" },
-        ]}
-        onPressAction={({ nativeEvent }) =>
-          save({ threadSectionGrouping: nativeEvent.event === "section" })
-        }
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Thread view`}
-          className="min-h-11 flex-row items-center gap-2 px-4"
-        >
-          <Text className="text-xs text-foreground-muted">
-            {item.grouped ? gt`By category` : gt`Chats`}
-          </Text>
-          <SymbolView name="chevron.down" size={10} tintColorClassName="accent-foreground-muted" />
-        </Pressable>
-      </Menu>
-    );
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: !item.collapsed }}
-      className="min-h-11 flex-row items-center gap-2 px-4"
-      onPress={() => {
-        const keys =
-          preferences._tag === "Success" ? (preferences.value.collapsedThreadSections ?? []) : [];
-        save({
-          collapsedThreadSections: keys.includes(item.key)
-            ? keys.filter((key) => key !== item.key)
-            : [...keys, item.key],
-        });
-      }}
-    >
-      <SymbolView
-        name={item.collapsed ? "chevron.right" : "chevron.down"}
-        size={10}
-        tintColorClassName="accent-foreground-muted"
-      />
-      <Text
-        numberOfLines={1}
-        className={cn(
-          "text-xs font-t3-medium",
-          item.section
-            ? projectIconColorClassNames(item.section.color).text
-            : "text-foreground-muted",
-        )}
-      >
-        {item.section?.name ?? gt`Uncategorized`}
-      </Text>
-      <Text numberOfLines={1} className="max-w-24 text-xs text-foreground-muted">
-        {item.project.title}
-      </Text>
-      <View
-        className={cn(
-          "h-px flex-1",
-          item.section ? projectIconColorClassNames(item.section.color).background : "bg-border",
-        )}
-      />
-      <Text className="text-xs text-foreground-muted">{item.count}</Text>
-    </Pressable>
-  );
-}
 
 export type ThreadRowMetrics = ReturnType<typeof useThreadRowMetrics>;
 

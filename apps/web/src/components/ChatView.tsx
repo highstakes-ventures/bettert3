@@ -1,7 +1,10 @@
-import { ReleaseStudioAutoOpen } from "./marketing/ReleaseStudioPanel";
-import { createModelSelection } from "@t3tools/shared/model";
-import { Atom } from "effect/reactivity";
-import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts";
+import {
+  ChatViewMarketingAutoOpen,
+  getChatMarketingPanelProps,
+  useChatCloudRunContext,
+  usePendingHandoffSelection,
+  useSyncThreadModelSelection,
+} from "~/bettert3/chat/ChatViewExtensions";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -45,8 +48,6 @@ import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
-import type { CodexCloudDestination } from "@t3tools/contracts";
-import { cloudChats } from "../state/cloudChats";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -289,8 +290,6 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
-  deriveEffectiveComposerModelState,
-  useComposerDraftModelState,
   composerTargetKey,
   useComposerDraftStore,
   DraftId,
@@ -305,16 +304,12 @@ import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
-import {
-  environmentThreadDetails,
-  threadEnvironment,
-  useEnvironmentThread,
-} from "../state/threads";
+import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { environmentThreadDetails, threadEnvironment } from "../state/threads";
 import {
   resolveProviderSkillsForCwd,
   resolveProvidersForCwd,
 } from "@t3tools/client-runtime/providerSkills";
-import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../state/vcs";
 import {
   type EnvironmentPresentation,
@@ -466,7 +461,6 @@ import {
 } from "./ChatView.logic";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
-const EMPTY_HANDOFF_SHELL_ATOM = Atom.make<OrchestrationV2ShellSnapshot | null>(null);
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "queued",
@@ -780,15 +774,6 @@ export default function ChatView(props: ChatViewProps) {
   const composerActiveProvider = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.activeProvider ?? null,
   );
-  const composerAcceptedModelSelection = useComposerDraftStore(
-    (store) => store.getComposerDraft(composerDraftTarget)?.acceptedModelSelection,
-  );
-  const shellSequence = useAtomValue(
-    composerAcceptedModelSelection
-      ? threadEnvironment.snapshotAtom(environmentId)
-      : EMPTY_HANDOFF_SHELL_ATOM,
-    (snapshot) => snapshot?.snapshotSequence ?? null,
-  );
   const composerModelSelectionExplicit = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.modelSelectionExplicit === true,
   );
@@ -1013,40 +998,15 @@ export default function ChatView(props: ChatViewProps) {
   const activeThread = isServerThread ? serverThread : localDraftThread;
   const runDestination = serverThread?.source.runDestination ?? draftThread?.runDestination ?? null;
   const canOperateTerminal = terminalOperatePermission && !runDestination;
-  const detailSequence = useEnvironmentThread(
-    routeThreadDetailRef?.environmentId ?? null,
-    routeThreadDetailRef?.threadId ?? null,
-  ).lastAppliedSequence;
-  const syncThreadModelSelection = useComposerDraftStore((store) => store.syncThreadModelSelection);
-  // The store reads the saved picker state inside syncThreadModelSelection.
-  // Include it in this snapshot so changing a saved choice triggers reconciliation.
-  const threadModelSelectionSync = {
+  useSyncThreadModelSelection({
+    composerDraftTarget,
+    environmentId,
+    routeThreadDetailRef,
     serverThread,
+    serverProjection,
     composerSelectedModelSelection,
     composerModelSelectionExplicit,
-    composerAcceptedModelSelection,
-  };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles persistent composer choices with external shell and timeline subscriptions
-  useLayoutEffect(() => {
-    const { serverThread } = threadModelSelectionSync;
-    if (!serverThread) return;
-    syncThreadModelSelection(
-      scopeThreadRef(serverThread.environmentId, serverThread.id),
-      serverThread.modelSelection,
-      {
-        shellSequence,
-        shellLatestRun: serverThread.latestRun,
-        projection: serverProjection,
-        projectionSequence: serverProjection ? detailSequence : null,
-      },
-    );
-  }, [
-    threadModelSelectionSync,
-    shellSequence,
-    serverProjection,
-    detailSequence,
-    syncThreadModelSelection,
-  ]);
+  });
   const serverLatestRun =
     serverProjection === null ? null : deriveLatestThreadRun(serverProjection);
   const serverActivityRun =
@@ -1652,36 +1612,29 @@ export default function ChatView(props: ChatViewProps) {
     lockedProvider,
     lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
   });
-  const handoffProviderEntry = resolveComposerProviderSelection({
-    entries: providerInstanceEntries,
-    candidateInstanceIds: [
-      selectedProviderByThreadId,
-      activeThread?.modelSelection.instanceId,
-      activeRuntime?.providerInstanceId,
-      activeProjectDefaultModelSelection?.instanceId,
-    ],
-    lockedProvider: modelPickerLockedProvider,
-    lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThread?.modelSelection.instanceId,
-  }).selectedProviderEntry;
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
-  const handoffDraftModelState = useComposerDraftModelState(composerDraftTarget);
-  const { selectedModel: resolvedHandoffModel } = deriveEffectiveComposerModelState({
-    draft: handoffDraftModelState,
-    threadStarted: activeThread?.activeProviderThreadId != null,
-    providers: providerStatuses,
-    selectedProvider: handoffProviderEntry?.driverKind ?? selectedProvider,
-    selectedInstanceId: handoffProviderEntry?.instanceId ?? null,
-    threadModelSelection: activeThread?.modelSelection,
-    projectModelSelection: activeProjectDefaultModelSelection,
+  const pendingHandoffSelection = usePendingHandoffSelection({
+    composerDraftTarget,
+    providerInstanceEntries,
+    selectedProviderByThreadId,
+    activeThread,
+    activeRuntime,
+    activeProjectDefaultModelSelection,
+    modelPickerLockedProvider,
+    providerStatuses,
+    selectedProvider,
     settings,
   });
-  const cloudDestinationsQuery = useEnvironmentQuery(
-    selectedProvider === "codex" && activeProviderInstanceId && draftId
-      ? cloudChats.destinations({ environmentId, input: { instanceId: activeProviderInstanceId } })
-      : null,
-  );
-  const cloudDestinations = cloudDestinationsQuery.data?.destinations;
+  const cloudRunContext = useChatCloudRunContext({
+    environmentId,
+    draftId,
+    runDestination,
+    selectedProvider,
+    activeProviderInstanceId,
+    envLocked,
+    sendInFlightRef,
+  });
 
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const activeUsageModel =
@@ -2239,18 +2192,6 @@ export default function ChatView(props: ChatViewProps) {
     sendInFlightRef,
   });
 
-  const onCloudDestinationChange = (destination: CodexCloudDestination) => {
-    if (!draftId || envLocked || sendInFlightRef.current) return;
-    setDraftThreadContext(draftId, {
-      runDestination: destination,
-      environmentSelection: "manual",
-      loadBalancedEnvironmentId: null,
-      branch: null,
-      worktreePath: null,
-      envMode: "local",
-      startFromOrigin: false,
-    });
-  };
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
     useComposerFocus(composerRef);
   const canInterruptRunningThread =
@@ -2914,9 +2855,6 @@ export default function ChatView(props: ChatViewProps) {
     hasMoreHistory: serverThreadHistory.hasMoreHistory,
     latestUserMessageAt: serverThread?.latestUserMessageAt ?? null,
   });
-  const pendingHandoffSelection = handoffProviderEntry
-    ? createModelSelection(handoffProviderEntry.instanceId, resolvedHandoffModel)
-    : null;
   const pendingHandoffSelectionUsable = providerInstanceEntries.some(
     (entry) =>
       entry.instanceId === pendingHandoffSelection?.instanceId &&
@@ -4452,9 +4390,7 @@ export default function ChatView(props: ChatViewProps) {
                                 <BranchToolbar
                                   forceNewWorktree={multipleModelSelections !== null}
                                   ref={branchToolbarRef}
-                                  cloudDestinations={cloudDestinations}
-                                  runDestination={runDestination}
-                                  onCloudDestinationChange={onCloudDestinationChange}
+                                  {...cloudRunContext}
                                   environmentId={activeThread.environmentId}
                                   threadId={activeThread.id}
                                   projectId={activeThread.projectId}
@@ -4559,9 +4495,7 @@ export default function ChatView(props: ChatViewProps) {
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
-                  cloudDestinations={cloudDestinations}
-                  runDestination={runDestination}
-                  onCloudDestinationChange={onCloudDestinationChange}
+                  {...cloudRunContext}
                   forceNewWorktree={multipleModelSelections !== null}
                   environmentId={detailsEnvironmentId}
                   threadId={detailsThreadId}
@@ -4719,10 +4653,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
-          onAddMarketing={() => useRightPanelStore.getState().open(activeThreadRef, "marketing")}
-          marketingAvailable={
-            isServerThread && activeThreadRef.threadId.startsWith("marketing-release:")
-          }
+          {...getChatMarketingPanelProps(isServerThread, activeThreadRef)}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
@@ -4762,12 +4693,10 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {activeThreadRef && (
-        <ReleaseStudioAutoOpen
-          environmentId={activeThread.environmentId}
-          threadId={activeThreadRef.threadId}
-        />
-      )}
+      <ChatViewMarketingAutoOpen
+        environmentId={activeThread.environmentId}
+        activeThreadRef={activeThreadRef}
+      />
       {content}
     </FileMetadataThreadProvider>
   );

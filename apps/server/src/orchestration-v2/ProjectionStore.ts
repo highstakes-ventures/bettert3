@@ -11542,7 +11542,7 @@ ${integrations.settlementColumn}
                 AND json_extract(t.payload_json, '$.createdBy') NOT IN ('user', 'agent')
               )
               OR EXISTS (
-                SELECT 1 FROM workflow_runs w
+                SELECT 1 FROM bettert3_workflow_runs w
                 WHERE json_extract(w.run_json, '$.threadId') = +t.thread_id
                   AND json_extract(w.run_json, '$.kind') IN ('performance', 'refactor')
               )
@@ -11560,7 +11560,7 @@ ${integrations.settlementColumn}
               SELECT 1 FROM scheduled_tasks task WHERE task.thread_id = t.thread_id
             )
             AND NOT EXISTS (
-              SELECT 1 FROM workflow_runs w
+              SELECT 1 FROM bettert3_workflow_runs w
               WHERE json_extract(w.run_json, '$.threadId') = +t.thread_id
                 AND (json_extract(w.run_json, '$.kind') = 'tickets'
                   OR json_extract(w.run_json, '$.phase') IS NOT 'done')

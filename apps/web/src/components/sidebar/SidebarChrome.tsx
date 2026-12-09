@@ -1,10 +1,4 @@
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChartNoAxesColumnIcon,
-  SettingsIcon,
-  WorkflowIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -43,15 +37,16 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
-import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
-import { TodoSidebarButton } from "./TodoSidebarButton";
-import { SidebarWorkflowControls } from "../workflows/WorkflowControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  SidebarBetterT3FooterControls,
+  SidebarBetterT3UtilityItems,
+} from "~/bettert3/sidebar/SidebarChromeExtensions";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -235,9 +230,9 @@ function SidebarUtilityItem({
 }
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
-  children,
+  showUndoNotice,
 }: {
-  children?: ReactNode;
+  showUndoNotice: boolean;
 }) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
@@ -307,15 +302,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
               onClick={handlePullRequestsClick}
             />
           ) : null}
-          <TodoSidebarButton onClick={closeMobileSidebar} />
-          <SidebarUtilityItem
-            icon={<WorkflowIcon />}
-            label={gt`Mation`}
-            onClick={() => {
-              closeMobileSidebar();
-              void navigate({ to: "/mation" });
-            }}
-          />
+          <SidebarBetterT3UtilityItems onNavigate={closeMobileSidebar} />
           {issuesSupported && !hiddenEntries.includes("issues") ? (
             <SidebarUtilityItem
               icon={<IssueGlyph.issue />}
@@ -332,16 +319,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
           ) : null}
         </>
       )}
-      {children}
+      <SidebarBetterT3FooterControls showUndoNotice={showUndoNotice} />
       <SidebarUpdatePill />
     </SidebarMenu>
   );
 });
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
-  showUndoNotice,
+  showUndoNotice = true,
 }: {
-  showUndoNotice: boolean;
+  showUndoNotice?: boolean;
 }) {
   return (
     <SidebarFooter>
@@ -351,10 +338,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>
-      <SidebarUtilityMenu>
-        <SidebarWorkflowControls />
-        {showUndoNotice ? <SidebarThreadUndoNotice /> : null}
-      </SidebarUtilityMenu>
+      <SidebarUtilityMenu showUndoNotice={showUndoNotice} />
     </SidebarFooter>
   );
 });

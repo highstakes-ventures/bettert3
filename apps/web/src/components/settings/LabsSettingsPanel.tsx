@@ -31,7 +31,10 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
-import { usePrimaryEnvironment } from "../../state/environments";
+import {
+  MationWorkflowsRow,
+  useMationOwnsSchedules,
+} from "~/bettert3/settings/MationWorkflowsSettings";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -205,44 +208,26 @@ function LinkedEnvironmentsRow() {
   );
 }
 
-function useMationOwnsSchedules() {
-  const scope = useOptionalSettingsScope();
-  const primary = usePrimaryEnvironment();
-  return (scope ? scope.connectedEnvironments : primary ? [primary] : []).some(
-    (environment) =>
-      environment.serverConfig?.environment.capabilities.scheduledTaskOwner === "mation",
-  );
-}
-
 function WorkflowsRow() {
   const mationOwnsSchedules = useMationOwnsSchedules();
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const gt = useGT();
+  if (mationOwnsSchedules) return <MationWorkflowsRow />;
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("workflows-beta")}
       settingKeys={["workflowsEnabled"]}
-      description={
-        mationOwnsSchedules
-          ? gt`Mation manages automations on this server.`
-          : gt`Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.`
-      }
+      description={gt`Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.`}
       control={
-        mationOwnsSchedules ? (
-          <Button size="sm" variant="outline" render={<Link to="/mation" />}>
-            <T>Open Mation</T>
-          </Button>
-        ) : (
-          <ScopedSwitch
-            settingKeys={["workflowsEnabled"]}
-            checked={settings.workflowsEnabled}
-            onCheckedChange={(checked) => updateSettings({ workflowsEnabled: Boolean(checked) })}
-            aria-label={gt`Workflows`}
-          />
-        )
+        <ScopedSwitch
+          settingKeys={["workflowsEnabled"]}
+          checked={settings.workflowsEnabled}
+          onCheckedChange={(checked) => updateSettings({ workflowsEnabled: Boolean(checked) })}
+          aria-label={gt`Workflows`}
+        />
       }
     />
   );

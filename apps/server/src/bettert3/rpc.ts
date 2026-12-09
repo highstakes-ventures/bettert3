@@ -27,3 +27,12 @@ export const layer = Layer.merge(
     }),
   ),
 );
+
+export const layerWsDependencies = (
+  cloudChats: CodexCloudChats.CodexCloudChats["Service"],
+  cloudThreads: CloudThreadService.CloudThreadService["Service"],
+) =>
+  Layer.merge(
+    Layer.succeed(CodexCloudChats.CodexCloudChats, cloudChats),
+    Layer.succeed(CloudThreadService.CloudThreadService, cloudThreads),
+  );
