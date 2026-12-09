@@ -3082,25 +3082,8 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
-      const title = firstLineTitle(input.title);
-      const environmentId =
-        input.target === undefined
-          ? undefined
-          : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
-      if (input.target !== undefined && environmentId !== undefined) {
-        yield* requireCapability(callerScope);
-        const scope = yield* requireThreadScope(callerScope, "delegate_task");
-        // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
-          ...input,
-          ...(title === undefined ? {} : { title }),
-          target: { ...input.target, environmentId },
-        });
-        return yield* input.mode === "wait"
-          ? awaitTask(scope, taskId, taskId, input.timeoutMs)
-          : readTask(scope, taskId, false, true);
-      }
-      const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+      yield* requireCapability(callerScope);
+      const scope = yield* requireThreadScope(callerScope, "delegate_task");
       const shell = yield* threadManagement
         .getThreadShell(scope.thread.threadId)
         .pipe(
@@ -3118,9 +3101,29 @@ const make = Effect.gen(function* () {
           failure("orchestration_error", "Could not resolve the calling thread's workflow."),
         ),
       );
+      const title = firstLineTitle(input.title);
+      const environmentId =
+        input.target === undefined
+          ? undefined
+          : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
+      if (input.target !== undefined && environmentId !== undefined) {
+        if (refinement) {
+          return yield* failure("capability_denied", WorkflowThreadPolicy.refinementOnlyMessage);
+        }
+        // The task's child runs as an ordinary thread there; this thread keeps the task.
+        const { taskId } = yield* remoteDelegation.delegate(scope, {
+          ...input,
+          ...(title === undefined ? {} : { title }),
+          target: { ...input.target, environmentId },
+        });
+        return yield* input.mode === "wait"
+          ? awaitTask(scope, taskId, taskId, input.timeoutMs)
+          : readTask(scope, taskId, false, true);
+      }
       if (refinement && input.isolation === "worktree") {
         return yield* failure("capability_denied", WorkflowThreadPolicy.refinementOnlyMessage);
       }
+      const parent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
 
       if (
         input.target?.projectId !== undefined &&

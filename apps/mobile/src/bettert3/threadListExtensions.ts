@@ -3,10 +3,12 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   isThreadWorking,
   resolveInboxThreadSection,
+  sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { threadListPlacement } from "@t3tools/client-runtime/state/thread-list-policy";
 import { groupThreadsBySection } from "@t3tools/client-runtime/state/thread-sections";
+import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import type { ProjectSection } from "@t3tools/contracts";
 import { isAutomaticThread, threadNeedsUserAttention } from "@t3tools/shared/threadAttention";
 
@@ -202,6 +204,7 @@ export function partitionBetterT3TimerThreads(input: {
   readonly timerShelfExpanded?: boolean;
   readonly workingShelfEnabled: boolean;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
+  readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
   readonly selectedThreadKey: string | null;
 }): {
   readonly activeThreads: EnvironmentThreadShell[];
@@ -222,6 +225,7 @@ export function partitionBetterT3TimerThreads(input: {
     if (section === "timer") timerThreads.push(thread);
     else activeThreads.push(thread);
   }
+  let promotedToActive = false;
   for (const thread of input.workingThreads) {
     const section = resolveInboxThreadSection(thread, {
       hasTimer: threadListPlacement(thread, input).hasTimer,
@@ -229,8 +233,16 @@ export function partitionBetterT3TimerThreads(input: {
       isWorking: checkWorking(thread),
     });
     if (section === "timer") timerThreads.push(thread);
-    else workingThreads.push(thread);
+    else if (section === "active") {
+      activeThreads.push(thread);
+      promotedToActive = true;
+    } else workingThreads.push(thread);
   }
+  const orderedActive = promotedToActive
+    ? input.workingShelfEnabled
+      ? sortInboxThreadsByReturn(activeThreads, input.inboxReturnAt)
+      : sortActiveThreadsByOrderKey(activeThreads)
+    : activeThreads;
   const orderedTimer = sortWorkingThreadsBySend(timerThreads);
   const visibleTimerThreads =
     input.timerShelfExpanded === true
@@ -239,7 +251,7 @@ export function partitionBetterT3TimerThreads(input: {
           (thread) => `${thread.environmentId}:${thread.id}` === input.selectedThreadKey,
         );
   return {
-    activeThreads,
+    activeThreads: orderedActive,
     workingThreads,
     timerCount: orderedTimer.length,
     visibleTimerThreads,

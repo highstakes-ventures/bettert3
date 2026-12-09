@@ -3826,6 +3826,88 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       }),
   );
 
+  it.effect(
+    "archiving a thread while its first run is starting cancels the run, attempt, root node, and pending start effect",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threadId = ThreadId.make("archive-during-first-start");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("archive-first-start:create"),
+          threadId,
+          projectId: ProjectId.make("archive-first-start:project"),
+          title: "First start archive",
+          createdBy: "user",
+          creationSource: "web",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: "/tmp/archive-first-start",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("archive-first-start:message"),
+          threadId,
+          messageId: MessageId.make("archive-first-start:message"),
+          text: "Start work",
+          attachments: [],
+          modelSelection,
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const run = before.runs[0]!;
+        const attempt = before.attempts[0]!;
+        assert.equal(run.status, "starting");
+        assert.equal(attempt.capacityRetryCount ?? 0, 0);
+        const pendingStarts = (yield* outbox.listByCommandId(
+          CommandId.make("archive-first-start:message"),
+        )).filter((effect) => effect.request.type === "provider-turn.start");
+        assert.lengthOf(pendingStarts, 1);
+        assert.equal(pendingStarts[0]?.status, "pending");
+
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("archive-first-start:archive"),
+          threadId,
+        });
+
+        const executed: Array<string> = [];
+        const workerLayer = EffectWorker.layerWithOptions({
+          workerId: "archive-first-start-worker",
+        }).pipe(
+          Layer.provide(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox)),
+          Layer.provide(
+            Layer.succeed(EffectWorker.OrchestrationEffectExecutorV2, {
+              execute: (effect) =>
+                Effect.sync(() => {
+                  executed.push(effect.id);
+                }),
+            }),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          yield* worker.drain();
+        }).pipe(Effect.provide(workerLayer));
+
+        const startEffect = yield* outbox.get(pendingStarts[0]!.id);
+        assert.isTrue(Option.isSome(startEffect));
+        if (Option.isSome(startEffect)) assert.equal(startEffect.value.status, "cancelled");
+        assert.notInclude(executed, pendingStarts[0]!.id);
+
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.isNotNull(after.thread.archivedAt);
+        assert.equal(after.runs[0]?.status, "cancelled");
+        assert.equal(after.attempts[0]?.status, "cancelled");
+        assert.equal(after.nodes.find((node) => node.id === run.rootNodeId)?.status, "cancelled");
+      }),
+  );
+
   it.effect("deleting a thread deletes nested and archived subagent threads", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

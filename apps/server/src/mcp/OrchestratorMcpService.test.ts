@@ -73,6 +73,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as WorkflowThreadPolicy from "../workflows/WorkflowThreadPolicy.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -2344,6 +2345,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         const dependencies = Layer.mergeAll(
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
+            getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
             getThreadRecords: (threadId) =>
               Effect.succeed(
                 threadId === parentThreadId
@@ -3391,7 +3393,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                           },
                         ]),
                   ),
-                  Effect.as({ task: saved }),
+                  Effect.as({ task: { ...saved, modelSelection: input.modelSelection } }),
                 ),
             }),
           ),
@@ -3990,6 +3992,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           NodeCrypto.layer,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
+            getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
             assertProviderInstanceEnabled: () => Effect.void,
             getThreadRecords: (threadId) =>
               Effect.succeed(
@@ -4569,5 +4572,80 @@ describe("OrchestratorMcpService thread stop", () => {
         assert.deepEqual(yield* interruptMessages(childThreadId), [stop.message]);
       }).pipe(Effect.provide(layerTest));
     }),
+  );
+
+  it.effect.each(["refinement", "descendant"] as const)(
+    "rejects linked delegation from a %s thread before any peer call",
+    (kind) =>
+      Effect.gen(function* () {
+        const rootThreadId = ThreadId.make(`thread:mcp-linked-refinement-root-${kind}`);
+        const childThreadId = ThreadId.make(`thread:mcp-linked-refinement-child-${kind}`);
+        const rootShell: OrchestrationV2ThreadShell = {
+          ...liveThreadShell(rootThreadId),
+          ticketWorkflowId: "ticket:linked-refusal",
+        };
+        const childShell: OrchestrationV2ThreadShell = {
+          ...liveThreadShell(childThreadId),
+          lineage: {
+            rootThreadId,
+            parentThreadId: rootThreadId,
+            relationshipToParent: "subagent",
+          },
+        };
+        const shells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+          [rootThreadId, rootShell],
+          [childThreadId, childShell],
+        ]);
+        const remoteCalls = yield* Ref.make(0);
+        const layer = layerOrchestratorService.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                getThreadShell: (id) => Effect.succeed(shells.get(id) ?? null),
+              }),
+              ServerSettings.layerTest(),
+              Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+              Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+                list: () => Effect.succeed([]),
+              }),
+              Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({
+                delegate: () =>
+                  Ref.update(remoteCalls, (count) => count + 1).pipe(
+                    Effect.andThen(Effect.die("remoteDelegation.delegate must not be called")),
+                  ),
+              }),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              NodeCrypto.layer,
+            ),
+          ),
+        );
+        const callerThreadId = kind === "refinement" ? rootThreadId : childThreadId;
+        const scope: McpInvocationScope = {
+          environmentId: EnvironmentId.make("environment:mcp-local"),
+          requestNamespace: "provider-session:mcp-linked-refinement",
+          thread: {
+            threadId: callerThreadId,
+            providerSessionId: "provider-session:mcp-linked-refinement",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const error = yield* service
+            .delegateTask(scope, {
+              task: "Run this task on a linked environment.",
+              target: { environmentId: EnvironmentId.make("environment:mcp-remote") },
+            })
+            .pipe(Effect.flip);
+          assert.equal(error.code, "capability_denied");
+          assert.equal(error.message, WorkflowThreadPolicy.refinementOnlyMessage);
+          assert.equal(yield* Ref.get(remoteCalls), 0);
+        }).pipe(Effect.provide(layer));
+      }),
   );
 });

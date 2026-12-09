@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import {
   CommandId,
@@ -63,15 +64,36 @@ function isIsoWithOffset(value: string): boolean {
   return days !== undefined && day >= 1 && day <= days;
 }
 
+const IsoWithOffset = TrimmedNonEmptyString.check(
+  Schema.makeFilter(
+    (value) => isIsoWithOffset(value) || "Expected an ISO date and time with an offset.",
+  ),
+);
+
 // Checked by filter, not pattern, to keep the MCP tool schema small.
 const ScheduledTaskOnceSchedule = Schema.Struct({
   type: Schema.Literal("once"),
-  at: TrimmedNonEmptyString.check(
-    Schema.makeFilter(
-      (value) => isIsoWithOffset(value) || "Expected an ISO date and time with an offset.",
-    ),
-  ),
+  at: IsoWithOffset,
 });
+
+const LegacyScheduledTaskOnceSchedule = Schema.Struct({
+  type: Schema.Literal("once"),
+  runAt: IsoWithOffset,
+});
+
+const PersistedScheduledTaskOnceSchedule = Schema.Union([
+  ScheduledTaskOnceSchedule,
+  LegacyScheduledTaskOnceSchedule,
+]).pipe(
+  Schema.decodeTo(
+    Schema.toType(ScheduledTaskOnceSchedule),
+    SchemaTransformation.transform({
+      decode: (schedule) =>
+        "at" in schedule ? schedule : { type: "once" as const, at: schedule.runAt },
+      encode: (schedule) => schedule,
+    }),
+  ),
+);
 
 const ScheduledTaskWebhookSignatureFields = {
   header: TrimmedNonEmptyString.annotate({
@@ -203,9 +225,9 @@ const ScheduledTaskUpsertWebhookSchedule = Schema.Struct({
     "Run per webhook request. Prompt can use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}.",
 });
 
-/** Accept legacy sub-minute schedules so users can still manage them. */
+/** Accept legacy sub-minute and upstream `runAt` once schedules so users can still manage them. */
 export const ScheduledTaskSchedule = Schema.Union([
-  ScheduledTaskOnceSchedule,
+  PersistedScheduledTaskOnceSchedule,
   ScheduledTaskIntervalSchedule,
   ScheduledTaskFixedTimeSchedule,
   ScheduledTaskWebhookSchedule,

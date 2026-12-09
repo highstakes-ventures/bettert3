@@ -6368,13 +6368,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.runs
           .filter(
             (run) =>
-              run.status === "queued" ||
-              run.status === "preparing" ||
-              (run.status === "starting" &&
-                projection.attempts.some(
-                  (attempt) =>
-                    attempt.id === run.activeAttemptId && (attempt.capacityRetryCount ?? 0) > 0,
-                )),
+              run.status === "queued" || run.status === "preparing" || run.status === "starting",
           )
           .map((run) => run.id),
       );

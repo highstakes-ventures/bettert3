@@ -140,13 +140,14 @@ export function makeSqlFragments(sql: SqlClient.SqlClient) {
               ) AS scheduled_task_id,
               (
                 SELECT workflow.id FROM bettert3_workflow_runs workflow
-                WHERE json_extract(workflow.run_json, '$.threadId') = t.thread_id
+                -- Remove column affinity so SQLite can use workflow_runs_thread.
+                WHERE json_extract(workflow.run_json, '$.threadId') = +t.thread_id
                   AND json_extract(workflow.run_json, '$.kind') = 'tickets'
                 LIMIT 1
               ) AS ticket_workflow_id,
               (
                 SELECT workflow.id FROM bettert3_workflow_runs workflow
-                WHERE json_extract(workflow.run_json, '$.threadId') = t.thread_id
+                WHERE json_extract(workflow.run_json, '$.threadId') = +t.thread_id
                   AND (
                     json_extract(workflow.run_json, '$.kind') IN ('performance', 'refactor')
                     OR (
@@ -208,7 +209,7 @@ export function makeSqlFragments(sql: SqlClient.SqlClient) {
     settlementColumn: sql`
               EXISTS (
                 SELECT 1 FROM bettert3_workflow_runs workflow
-                WHERE json_extract(workflow.run_json, '$.threadId') = t.thread_id
+                WHERE json_extract(workflow.run_json, '$.threadId') = +t.thread_id
                   AND json_extract(workflow.run_json, '$.kind') = 'tickets'
                   AND json_extract(workflow.run_json, '$.phase') IN (
                     'review', 'approving', 'approved', 'implementing', 'done', 'rejecting', 'rejected'

@@ -996,3 +996,105 @@ it.effect("checks a task's destination thread only when the destination changes"
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect("lists and cleans up persisted once-schedules using either at or legacy runAt", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const projectId = ProjectId.make("project:once-compat");
+    const runAt = "2026-09-09T12:00:00.000Z";
+    const startedAt = "2026-09-09T12:00:01.000Z";
+    const cases = [
+      {
+        id: "once-current-at",
+        threadId: ThreadId.make("thread:once-current-at"),
+        messageId: "message:once-current-at",
+        runId: "run:once-current-at",
+        scheduleJson: `{"type":"once","at":"${runAt}"}`,
+      },
+      {
+        id: "once-legacy-runat",
+        threadId: ThreadId.make("thread:once-legacy-runat"),
+        messageId: "message:once-legacy-runat",
+        runId: "run:once-legacy-runat",
+        scheduleJson: `{"type":"once","runAt":"${runAt}"}`,
+      },
+    ] as const;
+
+    for (const item of cases) {
+      yield* insertRow(
+        sql,
+        {
+          id: item.id,
+          next: null,
+          enabled: 1,
+          status: "succeeded",
+          scheduleJson: item.scheduleJson,
+        },
+        runAt,
+      );
+      yield* sql`
+        UPDATE scheduled_tasks
+        SET last_run_at = ${startedAt},
+            pending_outcome_thread_id = ${item.threadId},
+            pending_outcome_message_id = ${item.messageId}
+        WHERE task_id = ${item.id}
+      `;
+    }
+
+    const ended = yield* Deferred.make<void>();
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(threadShell(projectId)),
+            getProjectThreadRecords: (thread) => {
+              const entry = cases.find((candidate) => candidate.threadId === thread.threadId)!;
+              return Effect.succeed({
+                runs: [{ id: entry.runId, status: "running", rootNodeId: "node:root" }],
+              } as never);
+            },
+            waitForThread: (input) =>
+              Deferred.await(ended).pipe(
+                Effect.as({
+                  threadId: input.threadId,
+                  run: { id: input.runId, status: "completed", rootNodeId: "node:root" },
+                  timedOut: false,
+                } as never),
+              ),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Scheduler.layer,
+        ),
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const listed = (yield* service.list()).tasks;
+      assert.deepEqual(
+        listed.map((task) => ({ id: task.id, schedule: task.schedule })),
+        [
+          { id: ScheduledTaskId.make("once-current-at"), schedule: { type: "once", at: runAt } },
+          { id: ScheduledTaskId.make("once-legacy-runat"), schedule: { type: "once", at: runAt } },
+        ],
+      );
+
+      const cleaned = yield* service.subscribeList().pipe(
+        Stream.filter(({ tasks }) => tasks.length === 0),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      yield* Deferred.succeed(ended, undefined);
+      const after = Option.getOrUndefined(yield* Fiber.join(cleaned));
+      assert.deepEqual(after?.tasks, []);
+      assert.deepEqual(yield* sql`SELECT task_id FROM scheduled_tasks`, []);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);

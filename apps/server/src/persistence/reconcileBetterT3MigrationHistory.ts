@@ -87,15 +87,29 @@ export const reconcileBetterT3MigrationHistory = Effect.fn("reconcileBetterT3Mig
           )
         `;
       const present = new Set(objects.map((row) => row.name));
+      const workflowRunColumns = yield* sql<{ readonly name: string }>`
+          SELECT name FROM pragma_table_info('workflow_runs') WHERE name IN ('run_json', 'run_id')
+        `;
+      const hasLegacyWorkflowRuns = workflowRunColumns.some((row) => row.name === "run_json");
+      const hasNativeWorkflowRuns =
+        !hasLegacyWorkflowRuns && workflowRunColumns.some((row) => row.name === "run_id");
+      const hasBetterT3WorkflowRuns = present.has("bettert3_workflow_runs");
+      const workflowRunsSchemaValid =
+        appliedCustom >= 7
+          ? hasBetterT3WorkflowRuns && !hasLegacyWorkflowRuns
+          : appliedCustom >= 2
+            ? hasNativeWorkflowRuns
+              ? hasBetterT3WorkflowRuns && !hasLegacyWorkflowRuns
+              : hasLegacyWorkflowRuns && !hasBetterT3WorkflowRuns
+            : !hasLegacyWorkflowRuns && !hasBetterT3WorkflowRuns;
       const sections =
         yield* sql`SELECT name FROM pragma_table_info('projection_projects') WHERE name = 'sections_json'`;
       if (
         (sections.length === 1) !== appliedCustom >= 1 ||
-        [
-          "workflow_configurations",
-          appliedCustom >= 7 ? "bettert3_workflow_runs" : "workflow_runs",
-          "workflow_runs_project",
-        ].some((name) => present.has(name) !== appliedCustom >= 2) ||
+        !workflowRunsSchemaValid ||
+        ["workflow_configurations", "workflow_runs_project"].some(
+          (name) => present.has(name) !== appliedCustom >= 2,
+        ) ||
         present.has("workflow_runs_thread") !== appliedCustom >= 3 ||
         present.has("orchestration_v2_projection_turn_items_email_review_idx") !==
           appliedCustom >= 4

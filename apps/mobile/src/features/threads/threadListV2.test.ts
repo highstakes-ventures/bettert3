@@ -1240,6 +1240,44 @@ describe("Working section beta", () => {
     expect(ids(off)).toContain("working");
     expect(off.workingCount).toBe(0);
   });
+
+  it("places an idle thread with an actionable plan in Active in inbox sort order", () => {
+    const idlePlan = makeThread({
+      id: ThreadId.make("idle-plan"),
+      title: "idle-plan",
+      createdAt: "2026-06-01T02:30:00.000Z",
+      runtime: { ...running, status: "idle" },
+      interactionMode: "plan",
+      hasActionableProposedPlan: true,
+    });
+    const layout = build({
+      threads: [...threads, idlePlan],
+      workingShelfExpanded: false,
+    });
+    expect(layout.workingCount).toBe(1);
+    expect(layout.timerCount).toBe(0);
+    expect(ids(layout)).toEqual([
+      "pinned-working",
+      "finished-late",
+      "idle-plan",
+      "asks-approval",
+      "finished-early",
+    ]);
+
+    const promotedByReturn = build({
+      threads: [...threads, idlePlan],
+      workingShelfExpanded: false,
+      inboxReturnAt: (thread) =>
+        thread.id === idlePlan.id ? Date.parse("2026-06-01T04:00:00.000Z") : undefined,
+    });
+    expect(ids(promotedByReturn)).toEqual([
+      "pinned-working",
+      "idle-plan",
+      "finished-late",
+      "asks-approval",
+      "finished-early",
+    ]);
+  });
 });
 
 describe("thread list search filtering and multi-environment metadata", () => {

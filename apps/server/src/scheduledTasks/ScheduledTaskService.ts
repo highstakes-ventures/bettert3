@@ -769,7 +769,8 @@ export const layer = Layer.effect(
             WHEN ${keptSchedule === null ? 0 : 1} = 1
               AND scheduled_tasks.schedule_json IN (
                 excluded.schedule_json,
-                ${keptSchedule === null ? null : JSON.stringify(keptSchedule)}
+                ${keptSchedule === null ? null : JSON.stringify(keptSchedule)},
+                ${keptSchedule?.type === "once" ? JSON.stringify({ type: "once", runAt: keptSchedule.at }) : null}
               )
               AND scheduled_tasks.enabled = excluded.enabled
             THEN scheduled_tasks.next_run_at
@@ -1025,7 +1026,9 @@ export const layer = Layer.effect(
           WHERE task_id = ${taskId} AND last_run_at = ${startedAtIso}
             AND last_run_status = 'succeeded' AND next_run_at IS NULL
             AND json_extract(schedule_json, '$.type') = 'once'
-            AND julianday(last_run_at) >= julianday(json_extract(schedule_json, '$.runAt'))
+            AND julianday(last_run_at) >= julianday(
+              COALESCE(json_extract(schedule_json, '$.at'), json_extract(schedule_json, '$.runAt'))
+            )
           RETURNING task_id
         `;
         if (cleared.length > 0 || removed.length > 0) yield* notifyChanged;

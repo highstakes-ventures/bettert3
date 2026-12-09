@@ -3565,11 +3565,24 @@ it.effect("SQL lists older settled threads and retains tickets awaiting refineme
       });
     const { statements, tracer } = traceSqlStatements();
     const ready = yield* subscriberSnapshot().pipe(Effect.withTracer(tracer));
-    const indexQuery = statements.find((statement) => statement.includes("AS awaiting_refinement"));
-    assert.isDefined(indexQuery);
-    const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${indexQuery}`);
-    assert.isTrue(plan.some((row) => row.detail.includes("USING INDEX workflow_runs_thread")));
-    assert.isFalse(plan.some((row) => row.detail.startsWith("SCAN workflow")));
+    yield* store.getSettlementCandidates().pipe(Effect.withTracer(tracer));
+    for (const marker of [
+      "AS awaiting_refinement",
+      "AS ticket_workflow_id",
+      "AS ticket_preparation_complete",
+    ]) {
+      const query = statements.find((statement) => statement.includes(marker));
+      assert.isDefined(query, `expected traced SQL query containing ${marker}`);
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`);
+      assert.isTrue(
+        plan.some((row) => row.detail.includes("USING INDEX workflow_runs_thread")),
+        `expected ${marker} query to use workflow_runs_thread: ${JSON.stringify(plan)}`,
+      );
+      assert.isFalse(
+        plan.some((row) => row.detail.startsWith("SCAN workflow")),
+        `expected ${marker} query not to scan workflow: ${JSON.stringify(plan)}`,
+      );
+    }
     const visible = ready.snapshot.threads.map((thread) => thread.id);
     assert.include(visible, id("a"));
     assert.notInclude(visible, id("b"));
