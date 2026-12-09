@@ -11,8 +11,14 @@ import * as GitHubRest from "./GitHubRest.ts";
 
 const PR_REPOSITORY = "enterprise/private";
 
-/** An SSO organization: the upload URL answers with a sign-in page, a rendered signed URL with bytes. */
-const makeSsoFixture = (uploadUrl: string) => {
+/** An SSO or GitHub App setup: the upload URL answers with a non-media response, a rendered signed URL with bytes. */
+const makeSsoFixture = (
+  uploadUrl: string,
+  uploadResponse: () => Response = () =>
+    new Response("<html>Sign in with SSO</html>", {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    }),
+) => {
   const state = { account: "account-a", expired: new Set<string>() };
   const rendered: Array<GitHubRest.GitHubRestInput> = [];
   const signedUrls: Array<string> = [];
@@ -55,12 +61,7 @@ const makeSsoFixture = (uploadUrl: string) => {
             ...(request.headers.range ? { range: request.headers.range } : {}),
           });
           if (request.url === uploadUrl) {
-            return HttpClientResponse.fromWeb(
-              request,
-              new Response("<html>Sign in with SSO</html>", {
-                headers: { "content-type": "text/html; charset=utf-8" },
-              }),
-            );
+            return HttpClientResponse.fromWeb(request, uploadResponse());
           }
           expect(signedUrls).toContain(request.url);
           const status = state.expired.has(request.url) ? 403 : request.headers.range ? 206 : 200;
@@ -352,6 +353,60 @@ describe("GitHubMediaFetch", () => {
         ),
         Effect.scoped,
       );
+    },
+  );
+
+  it.effect(
+    "renders private uploads via markdown when an installation token gets 404 text/plain",
+    () => {
+      const url = "https://github.com/user-attachments/assets/bot-token-private";
+      const fixture = makeSsoFixture(
+        url,
+        () =>
+          new Response("Not Found", {
+            status: 404,
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          }),
+      );
+      return Effect.gen(function* () {
+        const fetchMedia = yield* GitHubMediaFetch.make;
+        const request = { url, headers: {}, repository: PR_REPOSITORY };
+        expect((yield* fetchMedia(request))?.status).toBe(200);
+        expect((yield* fetchMedia({ ...request, headers: { range: "bytes=2-5" } }))?.status).toBe(
+          206,
+        );
+        expect(fixture.rendered).toHaveLength(1);
+        expect(fixture.requests).toEqual([
+          { url, authorization: "Bearer account-a" },
+          { url: fixture.signedUrls[0] },
+          { url: fixture.signedUrls[0], range: "bytes=2-5" },
+        ]);
+      }).pipe(Effect.provide(fixture.layer));
+    },
+  );
+
+  it.effect(
+    "preserves the original 404 when markdown rendering does not return a signed URL",
+    () => {
+      const url = "https://github.com/user-attachments/assets/missing-private";
+      const fixture = makeSsoFixture(
+        url,
+        () =>
+          new Response("Not Found", {
+            status: 404,
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          }),
+      );
+      return Effect.gen(function* () {
+        const fetchMedia = yield* GitHubMediaFetch.make;
+        const response = yield* fetchMedia({
+          url,
+          headers: {},
+          repository: "other/unrelated",
+        });
+        expect(response?.status).toBe(404);
+        expect(fixture.rendered).toHaveLength(1);
+      }).pipe(Effect.provide(fixture.layer));
     },
   );
 });
