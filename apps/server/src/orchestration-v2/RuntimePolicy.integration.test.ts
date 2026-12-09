@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -36,9 +38,22 @@ const adapter = {
 } satisfies ProviderAdapter.ProviderAdapterV2["Service"];
 const database = Sqlite.layerMemory;
 const runtimeLayer = WorkflowRuntimePolicy.layer.pipe(
-  Layer.provide(RuntimePolicy.layerFromProjectStore),
+  Layer.provide(
+    RuntimePolicy.layerFromProjectStore.pipe(
+      Layer.provide(
+        Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+          forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
+        }),
+      ),
+    ),
+  ),
   Layer.provide(ServerSettings.layerTest()),
-  Layer.provide(Layer.merge(ProjectionStore.layer, ProjectStore.layer)),
+  Layer.provide(
+    Layer.merge(
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+      ProjectStore.layer,
+    ),
+  ),
   Layer.provide(database),
   Layer.provide(
     Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
@@ -87,7 +102,7 @@ it.live.each([false, true])(
           creationSource: "web",
         });
         if (refinement) {
-          yield* sql`INSERT INTO workflow_runs (id, project_id, run_json)
+          yield* sql`INSERT INTO bettert3_workflow_runs (id, project_id, run_json)
           VALUES ('ticket', ${projectId}, ${JSON.stringify({ id: "ticket", kind: "tickets", threadId: parentId, phase: "review" })})`;
         }
         yield* orchestrator.dispatch({

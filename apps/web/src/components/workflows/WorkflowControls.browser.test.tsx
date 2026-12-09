@@ -7,7 +7,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   WorkflowError,
-  type WorkflowRun,
+  type BetterT3WorkflowRun,
 } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   unsettle: vi.fn(),
   threadId: "chat-current",
-  queue: [] as WorkflowRun[],
+  queue: [] as BetterT3WorkflowRun[],
   shells: new Map<string, EnvironmentThreadShell | null>(),
 }));
 vi.mock("@effect/atom-react", async (importOriginal) => ({
@@ -121,7 +121,7 @@ import {
   useWorkflowDecisions,
 } from "./workflowActions";
 
-const run = (id: string, project = "project"): WorkflowRun => ({
+const run = (id: string, project = "project"): BetterT3WorkflowRun => ({
   id,
   projectId: ProjectId.make(project),
   kind: "tickets",

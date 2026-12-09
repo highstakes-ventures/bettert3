@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { EnvironmentId } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { Button } from "../components/ui/button";
 import { cloudChatVisitKey } from "../lib/cloudChatVisits";
@@ -15,6 +16,7 @@ export const Route = createFileRoute("/_chat/cloud/$cloudEnvironmentId/$cloudThr
 });
 
 function CloudChatView() {
+  const gt = useGT();
   const { cloudEnvironmentId, cloudThreadId } = Route.useParams();
   const environmentId = EnvironmentId.make(cloudEnvironmentId);
   const list = useEnvironmentQuery(cloudChats.list({ environmentId, input: {} }));
@@ -22,7 +24,7 @@ function CloudChatView() {
   const open = useAtomCommand(cloudChats.open, { reportFailure: false });
   const navigate = useNavigate();
   const markVisited = useUiStateStore((state) => state.markThreadVisited);
-  const [error, setError] = useState<{ key: string; message: string } | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const accountId = list.error ? undefined : list.data?.accountId;
   const requestKey = `${accountId}:${cloudThreadId}:${attempt}`;
@@ -38,10 +40,7 @@ function CloudChatView() {
           !(await waitForThreadShell({ environmentId, threadId: result.value.threadId }))
         ) {
           if (cancelled) return;
-          setError({
-            key: requestKey,
-            message: "Could not open this Cloud conversation. Try again.",
-          });
+          setFailedKey(requestKey);
           return;
         }
         if (cancelled) return;
@@ -60,7 +59,9 @@ function CloudChatView() {
       cancelled = true;
     };
   }, [accountId, permitted, cloudThreadId, environmentId, open, navigate, markVisited, requestKey]);
-  const failure = list.error ?? (error?.key === requestKey ? error.message : null);
+  const failure =
+    list.error ??
+    (failedKey === requestKey ? gt`Could not open this Cloud conversation. Try again.` : null);
   return (
     <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-background">
       {failure ? (
@@ -75,14 +76,16 @@ function CloudChatView() {
               setAttempt((value) => value + 1);
             }}
           >
-            Retry
+            <T>Retry</T>
           </Button>
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          {permitted
-            ? "Opening Cloud conversation…"
-            : "Operating permission is required to open this Cloud conversation."}
+          {permitted ? (
+            <T>Opening Cloud conversation…</T>
+          ) : (
+            <T>Operating permission is required to open this Cloud conversation.</T>
+          )}
         </p>
       )}
     </main>

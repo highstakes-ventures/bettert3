@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
+import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { MessageSquareTextIcon } from "lucide-react";
@@ -68,6 +69,7 @@ export function forwardTodoKeydown(data: Record<string, unknown>) {
 }
 
 export function TodoCaptureDialog() {
+  const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const environmentId = usePrimaryEnvironmentId();
   const request = useAtomCommand(todoEnvironment.request, { reportFailure: false });
@@ -156,13 +158,13 @@ export function TodoCaptureDialog() {
     }).catch(() => null);
     setBusy(false);
     if (!result || result._tag !== "Success" || !("status" in result.value)) {
-      updateDraft({ error: "Todo did not confirm the save. Retry the same note." });
+      updateDraft({ error: gt`Todo did not confirm the save. Retry the same note.` });
       return;
     }
     if (result.value.status < 200 || result.value.status >= 300) {
       updateDraft({
         ...(result.value.status < 500 && result.value.status !== 409 ? { submissionId: null } : {}),
-        error: "The todo could not be saved. Check the Todo connection, then retry.",
+        error: gt`The todo could not be saved. Check the Todo connection, then retry.`,
       });
       return;
     }
@@ -184,15 +186,17 @@ export function TodoCaptureDialog() {
     >
       <DialogPopup initialFocus={field}>
         <DialogHeader>
-          <DialogTitle>Add a personal todo</DialogTitle>
+          <DialogTitle>
+            <T>Add a personal todo</T>
+          </DialogTitle>
           <DialogDescription>
-            Save a note. An agent will give it a short scope and a return date.
+            <T>Save a note. An agent will give it a short scope and a return date.</T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {source && (
             <section
-              aria-label="Linked conversation"
+              aria-label={gt`Linked conversation`}
               className="flex items-start gap-3 border-b border-border pb-4"
             >
               <MessageSquareTextIcon
@@ -202,18 +206,18 @@ export function TodoCaptureDialog() {
               <div className="min-w-0 space-y-1">
                 <h2 className="text-sm leading-snug font-medium wrap-anywhere">{source.title}</h2>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Conversation linked to this todo
+                  <T>Conversation linked to this todo</T>
                 </p>
               </div>
             </section>
           )}
           <label className="block space-y-2 text-sm">
-            What do you want to remember?
+            <T>What do you want to remember?</T>
             <Textarea
               ref={field}
               value={note}
               maxLength={5000}
-              placeholder={source ? "Add a next step or a reminder, if you'd like…" : undefined}
+              placeholder={source ? gt`Add a next step or a reminder, if you'd like…` : undefined}
               disabled={busy || submissionId !== null}
               onChange={(event) => {
                 updateDraft({ note: event.currentTarget.value, error: null });
@@ -250,14 +254,14 @@ export function TodoCaptureDialog() {
                 />
               }
             >
-              View todos
+              <T>View todos</T>
             </Button>
           </div>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button onClick={() => void save()} disabled={busy || !canSave || !targetEnvironmentId}>
-            {busy ? "Saving…" : submissionId ? "Retry save" : "Add todo"}
+            {busy ? <T>Saving…</T> : submissionId ? <T>Retry save</T> : <T>Add todo</T>}
           </Button>
         </DialogFooter>
       </DialogPopup>

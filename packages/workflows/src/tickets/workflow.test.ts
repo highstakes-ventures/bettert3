@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProjectId, type WorkflowRun, type WorkflowTicket } from "@t3tools/contracts";
+import { ProjectId, type BetterT3WorkflowRun, type WorkflowTicket } from "@t3tools/contracts";
 import {
   orderRefinementQueue,
   refinementQuestions,
   ticketApprovalKey,
   workflowDelayUntil,
 } from "./workflow.ts";
-const run = (id: string, blockers: string[] = [], priority = 3): WorkflowRun => ({
+const run = (id: string, blockers: string[] = [], priority = 3): BetterT3WorkflowRun => ({
   id,
   issueId: id,
   blockerIds: blockers,

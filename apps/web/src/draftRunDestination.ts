@@ -50,6 +50,8 @@ type DestinationOptions = Partial<
   projectRef?: ScopedProjectRef;
   isProjectMissing?: (projectRef: ScopedProjectRef) => boolean;
   rememberWorkspace?: boolean;
+  workspaceExplicit?: boolean;
+  worktreeRepositories?: ReadonlyArray<string> | null;
   checkoutPullRequest?: NonNullable<DraftSessionState["checkoutPullRequest"]> | null;
 };
 

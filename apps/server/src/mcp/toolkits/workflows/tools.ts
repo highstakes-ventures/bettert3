@@ -3,7 +3,7 @@ import {
   WorkflowAgentContext,
   WorkflowAgentResult,
   WorkflowDetail,
-  WorkflowRun,
+  BetterT3WorkflowRun,
   WorkflowTicket,
   WorkflowSearchResult,
   WorkflowTicketReadInput,
@@ -74,7 +74,7 @@ export const WorkflowToolkit = Toolkit.make(
     description:
       "Submit this task's typed scan, prepared ticket, or implementation commit. The workflow durably resumes the next stage. This tool cannot approve a ticket.",
     parameters: Schema.Struct({ result: WorkflowAgentResult }),
-    success: WorkflowRun,
+    success: BetterT3WorkflowRun,
   })
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
     .annotate(Tool.Destructive, true),

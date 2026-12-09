@@ -53,7 +53,7 @@ function ReleaseStudioPanelContent({
   const error =
     mutationError ??
     (result._tag === "Failure"
-      ? gt("Studio could not load this draft. Refresh before retrying.")
+      ? gt`Studio could not load this draft. Refresh before retrying.`
       : null);
   async function act(command: HumanCommand) {
     if (mutationInFlight.current) return;
@@ -64,11 +64,11 @@ function ReleaseStudioPanelContent({
       setMutationError(
         reply._tag === "Success"
           ? null
-          : gt("Studio could not complete the request. Refresh before retrying."),
+          : gt`Studio could not complete the request. Refresh before retrying.`,
       );
       refresh();
     } catch {
-      setMutationError(gt("Studio could not complete the request. Refresh before retrying."));
+      setMutationError(gt`Studio could not complete the request. Refresh before retrying.`);
     }
     mutationInFlight.current = false;
     setBusy(false);
@@ -76,7 +76,7 @@ function ReleaseStudioPanelContent({
   if (!value)
     return (
       <div className="space-y-3 p-5 text-sm text-muted-foreground" role="status">
-        <p>{error ?? gt("Opening release Studio...")}</p>
+        <p>{error ?? gt`Opening release Studio...`}</p>
         {error && (
           <Button variant="ghost" size="sm" onClick={refresh}>
             <T>Retry</T>

@@ -6,7 +6,7 @@ import {
   WorkflowConfiguration,
   WorkflowDependencyEvidence,
   WorkflowError,
-  WorkflowRun,
+  BetterT3WorkflowRun,
   WorkflowTicket,
   type WorkflowConnection,
   type WorkflowAgentContext,
@@ -44,7 +44,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as LinearClient from "./LinearClient.ts";
 
 const Record = Schema.Struct({
-  ...WorkflowRun.fields,
+  ...BetterT3WorkflowRun.fields,
   request: Schema.String,
   ticket: Schema.NullOr(WorkflowTicket),
   dependencyEvidence: Schema.Array(WorkflowDependencyEvidence),
@@ -87,9 +87,11 @@ export class WorkflowService extends Context.Service<
       projectId: ProjectId;
       requestId: string;
       text: string;
-    }) => Effect.Effect<WorkflowRun, WorkflowError>;
+    }) => Effect.Effect<BetterT3WorkflowRun, WorkflowError>;
     readonly read: (runId: string) => Effect.Effect<WorkflowDetail, WorkflowError>;
-    readonly decide: (input: WorkflowDecisionInput) => Effect.Effect<WorkflowRun, WorkflowError>;
+    readonly decide: (
+      input: WorkflowDecisionInput,
+    ) => Effect.Effect<BetterT3WorkflowRun, WorkflowError>;
     readonly agentRead: (
       threadId: ThreadId,
     ) => Effect.Effect<typeof WorkflowAgentContext.Type, WorkflowError>;
@@ -109,7 +111,7 @@ export class WorkflowService extends Context.Service<
     readonly submitResult: (
       threadId: ThreadId,
       result: WorkflowAgentResult,
-    ) => Effect.Effect<WorkflowRun, WorkflowError>;
+    ) => Effect.Effect<BetterT3WorkflowRun, WorkflowError>;
     readonly resume: () => Effect.Effect<void, WorkflowError>;
   }
 >()("t3/workflows/WorkflowService") {}
@@ -144,10 +146,10 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const rows = yield* (
         projectId === undefined
-          ? sql<{ run_json: string }>`SELECT run_json FROM workflow_runs`
+          ? sql<{ run_json: string }>`SELECT run_json FROM bettert3_workflow_runs`
           : sql<{
               run_json: string;
-            }>`SELECT run_json FROM workflow_runs WHERE project_id = ${projectId}`
+            }>`SELECT run_json FROM bettert3_workflow_runs WHERE project_id = ${projectId}`
       ).pipe(Effect.mapError(storageError));
       return yield* Effect.forEach(rows, (row) =>
         decodeRecord(row.run_json).pipe(Effect.mapError(storageError)),
@@ -158,7 +160,9 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const rows = yield* sql<{
         run_json: string;
-      }>`SELECT run_json FROM workflow_runs WHERE id = ${id}`.pipe(Effect.mapError(storageError));
+      }>`SELECT run_json FROM bettert3_workflow_runs WHERE id = ${id}`.pipe(
+        Effect.mapError(storageError),
+      );
       if (!rows[0]) return yield* new WorkflowError({ message: "This workflow was not found." });
       return yield* decodeRecord(rows[0].run_json).pipe(Effect.mapError(storageError));
     }),
@@ -173,7 +177,7 @@ const make = Effect.gen(function* () {
       );
       const value = { ...record, updatedAt };
       const json = yield* encodeRecord(value).pipe(Effect.mapError(storageError));
-      yield* sql`INSERT INTO workflow_runs(id, project_id, run_json) VALUES(${value.id}, ${value.projectId}, ${json}) ON CONFLICT(id) DO UPDATE SET run_json = excluded.run_json WHERE workflow_runs.project_id = excluded.project_id`.pipe(
+      yield* sql`INSERT INTO bettert3_workflow_runs(id, project_id, run_json) VALUES(${value.id}, ${value.projectId}, ${json}) ON CONFLICT(id) DO UPDATE SET run_json = excluded.run_json WHERE bettert3_workflow_runs.project_id = excluded.project_id`.pipe(
         Effect.mapError(storageError),
       );
       yield* changed;
@@ -205,7 +209,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-  const summary = (record: Record): WorkflowRun => ({
+  const summary = (record: Record): BetterT3WorkflowRun => ({
     id: record.id,
     projectId: record.projectId,
     kind: record.kind,
@@ -343,14 +347,14 @@ const make = Effect.gen(function* () {
     (input: {
       id: string;
       projectId: ProjectId;
-      kind: typeof WorkflowRun.Type.kind;
+      kind: typeof BetterT3WorkflowRun.Type.kind;
       request: string;
       title: string;
     }) =>
       Effect.gen(function* () {
         const existing = yield* sql<{
           run_json: string;
-        }>`SELECT run_json FROM workflow_runs WHERE id = ${input.id}`.pipe(
+        }>`SELECT run_json FROM bettert3_workflow_runs WHERE id = ${input.id}`.pipe(
           Effect.mapError(storageError),
         );
         if (existing[0]) {

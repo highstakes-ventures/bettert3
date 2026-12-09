@@ -1,4 +1,5 @@
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 import { ListTodoIcon } from "lucide-react";
 import { useState } from "react";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -17,6 +18,7 @@ export function ConvertChatToTodoButton({
   threadRef: ScopedThreadRef;
   compact?: boolean;
 }) {
+  const gt = useGT();
   const loadSnapshot = useAtomCommand(readFreshThreadSnapshot, { reportFailure: false });
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   const [busy, setBusy] = useState(false);
@@ -33,8 +35,8 @@ export function ConvertChatToTodoButton({
         if (!snapshot || snapshot._tag !== "Success") {
           toastManager.add({
             type: "error",
-            title: "Could not load the conversation",
-            description: "Reconnect and try again.",
+            title: gt`Could not load the conversation`,
+            description: gt`Reconnect and try again.`,
           });
           return;
         }
@@ -54,7 +56,7 @@ export function ConvertChatToTodoButton({
           <Button
             variant="ghost-muted"
             size={compact ? "icon-micro" : "icon"}
-            aria-label="Convert chat to todo"
+            aria-label={gt`Convert chat to todo`}
             disabled={busy || !canOperate}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -67,7 +69,7 @@ export function ConvertChatToTodoButton({
         <ListTodoIcon />
       </TooltipTrigger>
       <TooltipPopup side="bottom">
-        {busy ? "Loading conversation..." : "Convert chat to todo"}
+        {busy ? <T>Loading conversation...</T> : <T>Convert chat to todo</T>}
       </TooltipPopup>
     </Tooltip>
   );

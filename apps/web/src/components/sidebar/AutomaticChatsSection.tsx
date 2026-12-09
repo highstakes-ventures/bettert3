@@ -1,3 +1,4 @@
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { T, useGT, useMessages, msg } from "gt-react";
 import { Link, useParams } from "@tanstack/react-router";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -36,7 +37,6 @@ import { ProjectMonogram } from "../ProjectMonogram";
 import { executionLocationLabel, ThreadExecutionIcon } from "../ThreadExecutionIcon";
 import { AgentElapsed, formatCompactElapsedSeconds } from "../chat/AgentElapsed";
 import {
-  hasUnseenCompletion,
   isAutomaticSidebarThread,
   resolveSidebarThreadStatus,
   resolveThreadLastVisitedAt,
@@ -56,12 +56,12 @@ function AutomaticOriginIcon({ origin }: { origin: AutomaticOrigin }) {
   const gt = useGT();
   const label =
     origin === "sge"
-      ? gt("Triggered by SGE")
+      ? gt`Triggered by SGE`
       : origin === "t3"
-        ? gt("Started by T3")
+        ? gt`Started by T3`
         : origin === "external"
-          ? gt("Triggered externally")
-          : gt("Origin unknown");
+          ? gt`Triggered externally`
+          : gt`Origin unknown`;
   const Icon =
     origin === "t3"
       ? WorkflowIcon
@@ -105,7 +105,7 @@ function AutomaticRunDuration({ elapsed }: { elapsed: RunTiming | null }) {
       <TooltipTrigger
         render={
           <span
-            aria-label={gt("Total task duration")}
+            aria-label={gt`Total task duration`}
             className="inline-flex shrink-0 items-center gap-1 text-xs text-secondary-label"
           />
         }
@@ -122,13 +122,9 @@ function AutomaticRunDuration({ elapsed }: { elapsed: RunTiming | null }) {
         )}
       </TooltipTrigger>
       <TooltipPopup>
-        {gt("Total task duration · {duration} completed", {
-          duration: formatDuration(elapsed.completedMs),
-        })}
+        {gt`Total task duration · ${{ duration: formatDuration(elapsed.completedMs) }} completed`}
         {elapsed.activeStartedAt
-          ? gt(" · Running since {time}", {
-              time: new Date(elapsed.activeStartedAt).toLocaleString(),
-            })
+          ? gt` · Running since ${{ time: new Date(elapsed.activeStartedAt).toLocaleString() }}`
           : ""}
       </TooltipPopup>
     </Tooltip>
@@ -614,13 +610,13 @@ export function AutomaticChatsSection({
     localStatuses.includes("No status");
   const runningLabel = activityIncomplete
     ? running > 0
-      ? gt("{count}+ running", { count: running })
-      : gt("No status")
-    : gt("{count} running", { count: running });
+      ? gt`${{ count: running }}+ running`
+      : gt`No status`
+    : gt`${{ count: running }} running`;
   const runningDescription = activityIncomplete
     ? running > 0
-      ? gt("At least {count} running", { count: running })
-      : gt("Cloud activity couldn't be checked for every automatic chat.")
+      ? gt`At least ${{ count: running }} running`
+      : gt`Cloud activity couldn't be checked for every automatic chat.`
     : runningLabel;
   const isUnopened = (chat: CloudChatSummary) =>
     !!environmentId &&
@@ -651,7 +647,6 @@ export function AutomaticChatsSection({
   const unopened = unopenedLocalRows.length + cloudOnlyRows.filter(isUnopened).length;
   const markAllRead = () => {
     if (!expanded || !environmentId) return;
-    // oxlint-disable-next-line react/purity -- Mark-read records the click time.
     const visitedAt = new Date().toISOString();
     for (const thread of unopenedLocalRows) {
       if (readEnvironmentSupportsVisitedTracking(thread.environmentId)) {
@@ -715,13 +710,13 @@ export function AutomaticChatsSection({
                         <button
                           type="button"
                           onClick={markAllRead}
-                          aria-label={gt("Mark all automatic chats as read")}
+                          aria-label={gt`Mark all automatic chats as read`}
                           className="group/mark-read pointer-events-auto -mx-1 grid cursor-pointer rounded-sm px-1 hover:bg-primary/10 focus-visible:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
                         />
                       }
                     >
                       <span className="col-start-1 row-start-1 group-hover/mark-read:invisible group-focus-visible/mark-read:invisible">
-                        {gt("{count} new", { count: unopened })}
+                        {gt`${{ count: unopened }} new`}
                       </span>
                       <CheckCheckIcon
                         aria-hidden
@@ -733,7 +728,7 @@ export function AutomaticChatsSection({
                     </TooltipPopup>
                   </Tooltip>
                 ) : (
-                  <span>{gt("{count} new", { count: unopened })}</span>
+                  <span>{gt`${{ count: unopened }} new`}</span>
                 )}
                 <Tooltip>
                   <TooltipTrigger
@@ -742,7 +737,7 @@ export function AutomaticChatsSection({
                         tabIndex={0}
                         aria-label={
                           activityIncomplete && running === 0
-                            ? gt("Activity unavailable")
+                            ? gt`Activity unavailable`
                             : runningDescription
                         }
                         className="pointer-events-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
@@ -813,8 +808,8 @@ export function AutomaticChatsSection({
             ) : (
               <li className="list-none px-2.5 py-2 text-xs text-sidebar-muted-foreground">
                 {localRows.length
-                  ? gt("No automatic Cloud chats yet.")
-                  : gt("No automatic kickoffs yet.")}
+                  ? gt`No automatic Cloud chats yet.`
+                  : gt`No automatic kickoffs yet.`}
               </li>
             )
           ) : null}

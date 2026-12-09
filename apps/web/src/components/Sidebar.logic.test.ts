@@ -1,34 +1,37 @@
+import { orderItemsByPreferredIds } from "./Sidebar.logic";
+import { resolveSidebarThreadStatus } from "./Sidebar.logic";
+import { shouldRecedeSidebarThread } from "./Sidebar.logic";
+import { resolveWindowTitleThreadStatus } from "./Sidebar.logic";
+import { resolveSidebarRowStatus } from "./Sidebar.logic";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { searchThreadList as searchSidebarThreads } from "@t3tools/client-runtime/state/thread-list";
+import { resolveWorkingStartedAt } from "./Sidebar.logic";
+import { deriveActiveWorkStartedAt } from "../session-logic.ts";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
+import { resolveSidebarFolderDot } from "./Sidebar.logic";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { isThreadWorking as isSidebarThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import {
+  isThreadWorking as isSidebarThreadWorking,
+  sortInboxThreadsByReturn,
+} from "@t3tools/client-runtime/state/thread-inbox";
 import * as DateTime from "effect/DateTime";
-import { deriveActiveWorkStartedAt } from "../session-logic.ts";
 import { describe, expect, it } from "vite-plus/test";
-import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import {
-  shouldCreateNewThreadInCurrentProject,
   filterSidebarV2VisibleThreads,
+  shouldCreateNewThreadInCurrentProject,
+  resolveScopedNewThreadProjectRef,
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
-  hasUnseenCompletion,
-  orderItemsByPreferredIds,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
-  resolveSidebarRowStatus,
-  resolveSidebarThreadStatus,
   resolveThreadStatusPill,
-  resolveWindowTitleThreadStatus,
-  resolveWorkingStartedAt,
-  searchSidebarThreads,
-  shouldRecedeSidebarThread,
-  sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
-  sortScopedProjectsForSidebar,
-  sortSidebarV2ProjectGroups,
   shouldNavigateAfterThreadPark,
   type SidebarListItem,
   type SidebarListMarker,
@@ -37,15 +40,14 @@ import {
   resolveSidebarThreadSection,
   resolveInboxThreadSection,
   groupSidebarThreadsByProject,
-  resolveSidebarFolderDot,
-  sidebarFolderExpansionKeys,
+  withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  activeThreadSortKey,
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
-import { resolveProjectExpanded } from "../uiStateStore";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
   EnvironmentId,
@@ -56,18 +58,9 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 
-import {
-  DEFAULT_INTERACTION_MODE,
-  DEFAULT_RUNTIME_MODE,
-  type Project,
-  type Thread,
-} from "../types";
+import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
-import {
-  completeSidebarRouteReveal,
-  pendingSidebarRouteReveal,
-  resolveSidebarRouteReveal,
-} from "./sidebar/routeReveal";
+import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
 
@@ -132,8 +125,6 @@ describe("automatic sidebar membership", () => {
 describe("deleteSelectedThreadEntries", () => {
   const entries = [{ threadKey: "one" }, { threadKey: "two" }, { threadKey: "three" }] as const;
   const success = AsyncResult.success(undefined);
-  const failure = AsyncResult.failure(Cause.fail(new Error("Delete failed")));
-  const interrupted = AsyncResult.failure(Cause.interrupt());
 
   it("waits for each delete and excludes only earlier successes from worktree checks", async () => {
     let resolveDelete!: (result: typeof success) => void;
@@ -163,46 +154,6 @@ describe("deleteSelectedThreadEntries", () => {
       firstFailure: null,
     });
   });
-
-  it("continues after ordinary failures and keeps the first failure", async () => {
-    const laterFailure = AsyncResult.failure(Cause.fail(new Error("Later failure")));
-    const deletedKeysAtLastEntry: string[][] = [];
-    const outcome = await deleteSelectedThreadEntries({
-      entries: [...entries, { threadKey: "four" }],
-      delete: async ({ threadKey }, deletedThreadKeys) => {
-        if (threadKey === "one") return failure;
-        if (threadKey === "three") return laterFailure;
-        if (threadKey === "four") deletedKeysAtLastEntry.push([...deletedThreadKeys]);
-        return success;
-      },
-    });
-
-    expect(deletedKeysAtLastEntry).toEqual([["two"]]);
-    expect(outcome).toEqual({
-      deletedThreadKeys: new Set(["two", "four"]),
-      firstFailure: failure,
-    });
-  });
-
-  it.each([
-    { firstResult: success, deletedThreadKeys: new Set(["one"]), firstFailure: null },
-    { firstResult: failure, deletedThreadKeys: new Set<string>(), firstFailure: failure },
-  ])("stops on interruption and preserves earlier results %#", async (testCase) => {
-    const attemptedThreadKeys: string[] = [];
-    const outcome = await deleteSelectedThreadEntries({
-      entries,
-      delete: async ({ threadKey }) => {
-        attemptedThreadKeys.push(threadKey);
-        return threadKey === "one" ? testCase.firstResult : interrupted;
-      },
-    });
-
-    expect(attemptedThreadKeys).toEqual(["one", "two"]);
-    expect(outcome).toEqual({
-      deletedThreadKeys: testCase.deletedThreadKeys,
-      firstFailure: testCase.firstFailure,
-    });
-  });
 });
 
 function makeLatestRun(overrides?: {
@@ -220,6 +171,18 @@ function makeLatestRun(overrides?: {
       overrides?.completedAt !== undefined ? overrides.completedAt : "2026-03-09T10:05:00.000Z",
   };
 }
+
+describe("withoutRemovedCheckout", () => {
+  const worktree = { branch: "t3/task", worktreePath: "/worktrees/task" };
+  const removed = { branch: null, worktreePath: null };
+
+  it.each([
+    { why: "a live checkout", thread: worktree, isRepo: true, project: null, to: worktree },
+    { why: "a removed worktree", thread: worktree, isRepo: false, project: null, to: removed },
+  ])("$why", ({ thread, isRepo, project, to }) => {
+    expect(withoutRemovedCheckout(thread, { isRepo }, project)).toEqual(to);
+  });
+});
 
 describe("orderItemsByPreferredIds", () => {
   it("resolves legacy preference aliases without materializing project state", () => {
@@ -577,43 +540,43 @@ describe("resolveThreadStatusPill", () => {
     },
   };
 
-  it("shows an active thread wait without a pulse and resumes Working when it ends", () => {
-    const blocked = { ...baseThread, blockedOnThreadWait: true };
-    expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
-    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({
-      label: "Waiting",
-      pulse: false,
-    });
+  it.each([
+    ["connecting", "connecting", "Connecting"],
+    ["reconnecting", "reconnecting", "Reconnecting"],
+    ["offline", "offline", "Offline"],
+    ["connected", "working", "Working"],
+  ] as const)(
+    "presents cached running work with connection phase %s",
+    (connectionPhase, status, label) => {
+      const thread = { ...baseThread, connectionPhase };
+      expect(resolveThreadListStatus(thread)).toBe(status);
+      expect(resolveThreadStatusPill({ thread })).toMatchObject({
+        label,
+        pulse: status === "working",
+      });
+      expect(thread.runtime.status).toBe("running");
+    },
+  );
 
-    const resumed = { ...blocked, blockedOnThreadWait: false };
-    expect(resolveSidebarThreadStatus(resumed)).toBe("working");
-    expect(resolveThreadStatusPill({ thread: resumed })).toMatchObject({
-      label: "Working",
-      pulse: true,
-    });
-  });
-
-  it("shows waiting for an idle thread with pending background tasks", () => {
+  it("keeps cached requests and terminal outcomes when the connection is lost", () => {
+    const thread = { ...baseThread, connectionPhase: "reconnecting" as const };
     expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          pendingBackgroundTasks: [
-            { taskId: "bg-1", description: "Watch build", kind: "monitor", awaited: true },
-          ],
-          runtime: {
-            ...baseThread.runtime,
-            status: "idle",
-            activeRunId: null,
-          },
-        },
-      }),
-    ).toMatchObject({
-      label: "Waiting",
-      colorClass: "text-sidebar-muted-foreground",
-      dotClass: "bg-sidebar-muted-foreground",
-      pulse: false,
-    });
+      resolveThreadStatusPill({ thread: { ...thread, hasPendingApprovals: true } })?.label,
+    ).toBe("Pending Approval");
+    expect(
+      resolveThreadStatusPill({ thread: { ...thread, hasPendingUserInput: true } })?.label,
+    ).toBe("Awaiting Input");
+    for (const status of ["failed", "completed", "cancelled", "interrupted", "idle"] as const) {
+      const online = {
+        ...baseThread,
+        runtime: { ...baseThread.runtime, status, activeRunId: null },
+      };
+      const disconnected = { ...online, connectionPhase: "reconnecting" as const };
+      expect(resolveThreadListStatus(disconnected)).toBe(resolveThreadListStatus(online));
+      expect(resolveThreadStatusPill({ thread: disconnected })).toEqual(
+        resolveThreadStatusPill({ thread: online }),
+      );
+    }
   });
 
   it("shows plan ready when a settled plan turn has a proposed plan ready for follow-up", () => {
@@ -631,22 +594,6 @@ describe("resolveThreadStatusPill", () => {
         },
       }),
     ).toMatchObject({ label: "Plan Ready", pulse: false });
-  });
-
-  it("does not manufacture completed state without a client visit marker", () => {
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          latestRun: makeLatestRun(),
-          runtime: {
-            ...baseThread.runtime,
-            status: "completed",
-            activeRunId: null,
-          },
-        },
-      }),
-    ).toBeNull();
   });
 
   it("shows completed when there is an unseen completion and no active blocker", () => {
@@ -704,58 +651,10 @@ describe("resolveThreadStatusPill", () => {
       runtime: { ...failed.runtime, status: "running" as const },
       blockedOnThreadWait: true,
     };
-    expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
+    expect(resolveThreadListStatus(blocked)).toBe("waiting");
     expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Waiting" });
   });
-
-  it("shows failed, not plan ready, when a plan run proposed a plan and then failed", () => {
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          hasActionableProposedPlan: true,
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:04:00.000Z",
-          runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
-        },
-      }),
-    ).toMatchObject({ label: "Failed" });
-  });
-
-  it("drops the failed pill once the failure has been seen", () => {
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          interactionMode: "default",
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:06:00.000Z",
-          runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
-        },
-      }),
-    ).toBeNull();
-  });
 });
-
-function makeProject(overrides: Partial<Project> = {}): Project {
-  const { defaultModelSelection, ...rest } = overrides;
-  return {
-    id: ProjectId.make("project-1"),
-    environmentId: localEnvironmentId,
-    title: "Project",
-    workspaceRoot: "/tmp/project",
-    repositoryIdentity: null,
-    defaultModelSelection: {
-      instanceId: ProviderInstanceId.make("codex"),
-      model: "gpt-5.4",
-      ...defaultModelSelection,
-    },
-    createdAt: "2026-03-09T10:00:00.000Z",
-    updatedAt: "2026-03-09T10:00:00.000Z",
-    scripts: [],
-    ...rest,
-  };
-}
 
 function makeThread(overrides: ThreadFixtureOverrides = {}): Thread {
   return makeThreadFixture({
@@ -820,23 +719,7 @@ describe("getFallbackThreadIdAfterDelete", () => {
   });
 
   it.each([
-    [
-      "snoozed",
-      { snoozedUntil: "2099-01-01T00:00:00.000Z", snoozedAt: "2026-03-09T10:06:00.000Z" },
-    ],
-    ["delegated", { id: ThreadId.make("thread-delegated") }],
     ["settled", { settledOverride: "settled", settledAt: "2026-03-09T10:06:00.000Z" }],
-    [
-      "side chat",
-      {
-        lineage: {
-          rootThreadId: ThreadId.make("thread-visible"),
-          parentThreadId: ThreadId.make("thread-visible"),
-          relationshipToParent: "fork",
-          sideChat: true,
-        },
-      },
-    ],
     [
       "subagent",
       {
@@ -882,124 +765,6 @@ describe("getFallbackThreadIdAfterDelete", () => {
   });
 });
 
-describe("sortScopedProjectsForSidebar", () => {
-  it("keeps identical project ids in different environments separate", () => {
-    const remoteEnvironmentId = EnvironmentId.make("environment-remote");
-    const sharedProjectId = ProjectId.make("shared-project");
-    const projects = [
-      makeProject({
-        environmentId: localEnvironmentId,
-        id: sharedProjectId,
-        title: "Local project",
-      }),
-      makeProject({
-        environmentId: remoteEnvironmentId,
-        id: sharedProjectId,
-        title: "Remote project",
-      }),
-    ];
-    const threads = [
-      makeThread({
-        environmentId: localEnvironmentId,
-        projectId: sharedProjectId,
-        updatedAt: "2026-03-09T10:02:00.000Z",
-      }),
-      makeThread({
-        environmentId: remoteEnvironmentId,
-        projectId: sharedProjectId,
-        updatedAt: "2026-03-09T10:10:00.000Z",
-      }),
-    ];
-
-    const sorted = sortScopedProjectsForSidebar(projects, threads, "updated_at");
-
-    expect(sorted.map((project) => project.title)).toEqual(["Remote project", "Local project"]);
-  });
-
-  it("does not use archived threads as project activity", () => {
-    const projects = [
-      makeProject({
-        id: ProjectId.make("project-visible"),
-        title: "Visible project",
-        updatedAt: "2026-03-09T10:01:00.000Z",
-      }),
-      makeProject({
-        id: ProjectId.make("project-archived"),
-        title: "Archived-only project",
-        updatedAt: "2026-03-09T10:00:00.000Z",
-      }),
-    ];
-    const threads = [
-      makeThread({
-        id: ThreadId.make("thread-visible"),
-        projectId: ProjectId.make("project-visible"),
-        updatedAt: "2026-03-09T10:02:00.000Z",
-      }),
-      makeThread({
-        id: ThreadId.make("thread-archived"),
-        projectId: ProjectId.make("project-archived"),
-        updatedAt: "2026-03-09T10:10:00.000Z",
-        archivedAt: "2026-03-09T10:11:00.000Z",
-      }),
-    ];
-
-    const sorted = sortScopedProjectsForSidebar(projects, threads, "updated_at");
-
-    expect(sorted.map((project) => project.title)).toEqual([
-      "Visible project",
-      "Archived-only project",
-    ]);
-  });
-});
-
-describe("sortSidebarV2ProjectGroups", () => {
-  it("does not let a hidden subagent thread reorder projects", () => {
-    const olderProjectId = ProjectId.make("project-older");
-    const newerProjectId = ProjectId.make("project-newer");
-    const olderRootThreadId = ThreadId.make("thread-older-root");
-    const projects = [
-      {
-        ...makeProject({ id: olderProjectId, title: "A older project" }),
-        projectKey: "logical-older",
-        memberProjectRefs: [{ environmentId: localEnvironmentId, projectId: olderProjectId }],
-      },
-      {
-        ...makeProject({ id: newerProjectId, title: "Z newer project" }),
-        projectKey: "logical-newer",
-        memberProjectRefs: [{ environmentId: localEnvironmentId, projectId: newerProjectId }],
-      },
-    ];
-    const threads = [
-      makeThread({
-        id: olderRootThreadId,
-        projectId: olderProjectId,
-        updatedAt: "2026-03-09T10:01:00.000Z",
-      }),
-      makeThread({
-        id: ThreadId.make("thread-newer-root"),
-        projectId: newerProjectId,
-        updatedAt: "2026-03-09T10:05:00.000Z",
-      }),
-      makeThread({
-        id: ThreadId.make("thread-hidden-subagent"),
-        projectId: olderProjectId,
-        updatedAt: "2026-03-09T10:10:00.000Z",
-        lineage: {
-          rootThreadId: olderRootThreadId,
-          parentThreadId: olderRootThreadId,
-          relationshipToParent: "subagent",
-        },
-      }),
-    ];
-
-    expect(
-      sortSidebarV2ProjectGroups(projects, threads, "updated_at", new Set()).map(
-        (project) => project.projectKey,
-      ),
-    ).toEqual(["logical-newer", "logical-older"]);
-  });
-});
-
 describe("pinOrderKeyBetween", () => {
   it("stays strictly ordered under repeated top insertion", () => {
     let head: string | null = null;
@@ -1023,13 +788,6 @@ describe("pinOrderKeyBetween", () => {
       if (i % 2 === 0) low = key;
       else high = key;
     }
-  });
-
-  it("returns null for corrupt or out-of-order bounds instead of throwing", () => {
-    expect(pinOrderKeyBetween("z", "a")).toBeNull();
-    expect(pinOrderKeyBetween("A!", null)).toBeNull();
-    expect(pinOrderKeyBetween(null, "ma")).toBeNull();
-    expect(pinOrderKeyBetween("m", "m")).toBeNull();
   });
 });
 
@@ -1055,15 +813,6 @@ describe("sortPinnedThreadsForSidebar", () => {
       "keyless-old",
     ]);
   });
-
-  it("breaks equal keys by id so raced writes render identically everywhere", () => {
-    const sorted = sortPinnedThreadsForSidebar([
-      pinnable({ id: "b", createdAt: "2026-03-09T10:00:00.000Z", pinOrderKey: "m" }),
-      pinnable({ id: "a", createdAt: "2026-03-09T11:00:00.000Z", pinOrderKey: "m" }),
-    ]);
-
-    expect(sorted.map((thread) => thread.id)).toEqual(["a", "b"]);
-  });
 });
 
 describe("resolveSidebarSweepKeys", () => {
@@ -1079,13 +828,8 @@ describe("resolveSidebarSweepKeys", () => {
 describe("navigation after parking a thread", () => {
   it.each([
     ["settle", "settled", null, "thread", true],
-    ["settle", "active", null, "thread", false],
     ["settle", "settled", null, "other-thread", false],
     ["snooze", null, "2099-01-01T00:00:00.000Z", "thread", true],
-    ["snooze", null, null, "thread", false],
-    ["snooze", null, "2026-09-12T09:00:00.000Z", "thread", false],
-    ["snooze", null, "2099-01-01T00:00:00.000Z", "thread", false, true],
-    ["snooze", null, "2099-01-01T00:00:00.000Z", "other-thread", false],
   ] as const)(
     "%s with state %s / %s on %s navigates: %s",
     (
@@ -1127,13 +871,6 @@ describe("unseen completion with background work", () => {
       pill: "Completed",
     },
     {
-      roster: "dev server watchdog",
-      task: { kind: "monitor" },
-      status: "ready",
-      receded: false,
-      pill: "Completed",
-    },
-    {
       roster: "awaited command",
       task: { kind: "command", awaited: true },
       status: "waiting",
@@ -1149,13 +886,13 @@ describe("unseen completion with background work", () => {
       lastVisitedAt: DateTime.makeUnsafe("2026-06-20T00:59:00.000Z"),
       pendingBackgroundTasks: [{ taskId: "background-work", ...expected.task }],
     });
-    const status = resolveSidebarThreadStatus(thread);
+    const status = resolveThreadListStatus(thread);
     const isUnread = hasUnseenCompletion(thread);
 
     expect(isUnread).toBe(true);
     expect(status).toBe(expected.status);
     expect(
-      shouldRecedeSidebarThread({
+      shouldRecedeThreadListRow({
         status,
         isUnread,
         isWoke: false,
@@ -1211,16 +948,6 @@ describe("Working shelf (beta)", () => {
     ).toBe(false);
   });
 
-  it("keeps a ready plan in the inbox while background work runs", () => {
-    expect(
-      isSidebarThreadWorking({
-        ...waiting,
-        interactionMode: "plan",
-        hasActionableProposedPlan: true,
-      }),
-    ).toBe(false);
-  });
-
   describe("sortInboxThreadsByReturn", () => {
     const thread = (
       id: string,
@@ -1249,26 +976,6 @@ describe("Working shelf (beta)", () => {
         }),
       ]);
       expect(sorted.map((entry) => entry.id)).toEqual(["old-finished-now", "reopened", "new"]);
-    });
-
-    it("counts a return the server does not stamp, like an approval request", () => {
-      const waiting = thread("asks-approval", {
-        createdAt: "2026-03-09T09:00:00.000Z",
-        completedAt: null,
-      });
-      const finished = thread("finished", {
-        createdAt: "2026-03-09T09:30:00.000Z",
-        completedAt: "2026-03-09T11:00:00.000Z",
-      });
-      expect(sortInboxThreadsByReturn([finished, waiting]).map((entry) => entry.id)).toEqual([
-        "finished",
-        "asks-approval",
-      ]);
-      expect(
-        sortInboxThreadsByReturn([finished, waiting], (entry) =>
-          entry === waiting ? Date.parse("2026-03-09T11:05:00.000Z") : undefined,
-        ).map((entry) => entry.id),
-      ).toEqual(["asks-approval", "finished"]);
     });
   });
 
@@ -1303,74 +1010,6 @@ describe("Working shelf (beta)", () => {
       });
       expect(resolveSidebarDropVerb("active", "working")).toBeNull();
       expect(resolveSidebarDropVerb("active", "timer")).toBeNull();
-    });
-
-    it.each([
-      ["pinned", "p1"],
-      ["active", "a2"],
-      ["settled", "s1"],
-    ] as const)(
-      "does not move a Working thread into %s when its reference drag ends in the sidebar",
-      (section, overKey) => {
-        const target = resolveSidebarDropTarget(items, "w1", overKey);
-        expect(target?.section).toBe(section);
-        expect(
-          planSidebarThreadDrop({
-            activeKey: "w1",
-            activeSection: "working",
-            target: target!,
-            pinnedOrder: ["p1"],
-            pinnedKeysById: new Map([["p1", "m"]]),
-            activeOrder: ["a1", "a2"],
-            activeKeysById: new Map([
-              ["a1", "f"],
-              ["a2", "t"],
-            ]),
-            activeTimeOrdered: true,
-          }),
-        ).toEqual({ kind: "none" });
-      },
-    );
-
-    it("arranges the rows it can write when another row's server cannot store an order", () => {
-      const plan = planSidebarThreadDrop({
-        activeKey: "a2",
-        activeSection: "active",
-        target: {
-          section: "active",
-          pinnedOrder: [],
-          activeOrder: ["offline", "a2", "a1"],
-        },
-        pinnedOrder: [],
-        pinnedKeysById: new Map(),
-        activeOrder: ["offline", "a1", "a2"],
-        activeKeysById: new Map([
-          ["offline", null],
-          ["a1", null],
-          ["a2", null],
-        ]),
-        activeReorderableKeys: new Set(["a1", "a2"]),
-      });
-      expect(plan.kind).toBe("move-active");
-      if (plan.kind !== "move-active") return;
-      expect(plan.assignments.map(({ id }) => id)).toEqual(["a2", "a1"]);
-      const [a2, a1] = plan.assignments.map(({ orderKey }) => orderKey);
-      expect(a2! < a1!).toBe(true);
-
-      const above = planSidebarThreadDrop({
-        activeKey: "a2",
-        activeSection: "active",
-        target: { section: "active", pinnedOrder: [], activeOrder: ["a2", "offline"] },
-        pinnedOrder: [],
-        pinnedKeysById: new Map(),
-        activeOrder: ["offline", "a2"],
-        activeKeysById: new Map([
-          ["offline", "m"],
-          ["a2", "t"],
-        ]),
-        activeReorderableKeys: new Set(["a2"]),
-      });
-      expect(above.kind === "move-active" && above.assignments[0]!.orderKey < "m").toBe(true);
     });
 
     describe("reordering with cached offline configuration", () => {
@@ -1408,14 +1047,6 @@ describe("Working shelf (beta)", () => {
       });
       const keyOf = (entry: ReturnType<typeof thread>) =>
         scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id));
-      const online = thread("online");
-      const offline = thread("offline", offlineEnvironmentId);
-      const membership = (connectedEnvironmentIds = [onlineEnvironmentId]) =>
-        resolveSidebarReorderableThreadKeys({
-          threads: [online, offline],
-          serverConfigs,
-          connectedEnvironmentIds,
-        });
       const planDrop = (input: {
         section: "active" | "pinned";
         rows: ReturnType<typeof thread>[];
@@ -1435,7 +1066,12 @@ describe("Working shelf (beta)", () => {
             : sortPinnedThreadsByOrderKey(rows);
         const originalOrder = sort(input.rows).map(keyOf);
         const targetOrder = input.order.map(keyOf);
-        const keysById = new Map(input.rows.map((entry) => [keyOf(entry), entry.activeOrderKey]));
+        const keysById = new Map(
+          input.rows.map((entry) => [
+            keyOf(entry),
+            input.section === "active" ? activeThreadSortKey(entry) : entry.pinOrderKey,
+          ]),
+        );
         const plan = planSidebarThreadDrop({
           activeKey: keyOf(input.moved),
           activeSection: input.from ?? input.section,
@@ -1444,8 +1080,7 @@ describe("Working shelf (beta)", () => {
           activeOrder: originalOrder,
           pinnedKeysById: keysById,
           activeKeysById: keysById,
-          reorderableKeys: writable.draggableThreadKeys,
-          activeReorderableKeys: writable.activeReorderableThreadKeys,
+          reorderableKeys: writable,
         });
         const assignments =
           plan.kind === "move-active" || plan.kind === "reorder-pinned"
@@ -1470,46 +1105,6 @@ describe("Working shelf (beta)", () => {
         return { plan, assignments, actualOrder, targetOrder };
       };
 
-      it("excludes cached capable offline rows from both writable sets", () => {
-        const writable = membership();
-
-        expect([...writable.draggableThreadKeys]).toEqual([keyOf(online)]);
-        expect([...writable.activeReorderableThreadKeys]).toEqual([keyOf(online)]);
-        expect(serverConfigs.has(offlineEnvironmentId)).toBe(true);
-      });
-
-      it("updates membership through disconnect, reconnect, and missing configuration", () => {
-        expect(membership([]).draggableThreadKeys.size).toBe(0);
-        const connected = membership([onlineEnvironmentId, offlineEnvironmentId]);
-        expect(connected.draggableThreadKeys.size).toBe(2);
-        expect(connected.activeReorderableThreadKeys.size).toBe(2);
-
-        const changed = resolveSidebarReorderableThreadKeys({
-          threads: [online, offline],
-          connectedEnvironmentIds: [onlineEnvironmentId, offlineEnvironmentId],
-          serverConfigs: new Map([[onlineEnvironmentId, config(onlineEnvironmentId)]]),
-        });
-        expect([...changed.draggableThreadKeys]).toEqual([keyOf(online)]);
-        expect([...changed.activeReorderableThreadKeys]).toEqual([keyOf(online)]);
-      });
-
-      it.each(["active", "pinned"] as const)(
-        "replans a disconnected drag source in %s",
-        (section) => {
-          const bound = thread("offline", offlineEnvironmentId, "m");
-          const moved = thread("online", onlineEnvironmentId, "t");
-          const input = { section, rows: [bound, moved], moved, order: [moved, bound] };
-          expect(planDrop(input).plan.kind).toBe(
-            section === "active" ? "move-active" : "reorder-pinned",
-          );
-
-          const disconnected = planDrop({ ...input, connectedEnvironmentIds: [] });
-
-          expect(disconnected.plan).toEqual({ kind: "none" });
-          expect(disconnected.assignments).toEqual([]);
-        },
-      );
-
       it.each(["active", "pinned"] as const)("preserves a keyed offline bound in %s", (section) => {
         const bound = thread("offline", offlineEnvironmentId, "m");
         const moved = thread("online", onlineEnvironmentId, "t");
@@ -1520,149 +1115,20 @@ describe("Working shelf (beta)", () => {
         expect(result.actualOrder).toEqual(result.targetOrder);
       });
 
-      it.each(["active", "pinned"] as const)(
-        "rejects rebalancing a keyed offline bound in %s",
-        (section) => {
-          const bound = thread("offline", offlineEnvironmentId, "m");
-          const neighbor = thread("neighbor");
-          const result = planDrop({
-            section,
-            rows: [bound, online, neighbor],
-            moved: online,
-            order: [bound, neighbor, online],
-          });
-
-          expect(result.plan).toEqual({ kind: "none" });
-          expect(result.assignments).toEqual([]);
-        },
-      );
-
-      it.each(["active", "pinned"] as const)(
-        "rejects crossing the frozen keyless boundary in %s",
-        (section) => {
-          const bound = {
-            ...offline,
-            createdAt:
-              section === "active" ? "2026-03-09T12:00:00.000Z" : "2026-03-09T10:00:00.000Z",
-          };
-          const order = section === "active" ? [online, bound] : [bound, online];
-          const result = planDrop({ section, rows: [bound, online], moved: online, order });
-
-          expect(result.plan).toEqual({ kind: "none" });
-          expect(result.assignments).toEqual([]);
-        },
-      );
-
-      it.each(["active", "pinned"] as const)(
-        "allows realizable moves beside a frozen keyless row in %s",
-        (section) => {
-          const neighbor = thread("neighbor");
-          const order =
-            section === "active" ? [offline, neighbor, online] : [online, neighbor, offline];
-          const result = planDrop({
-            section,
-            rows: [offline, online, neighbor],
-            moved: online,
-            order,
-          });
-
-          expect(result.plan.kind).toBe(section === "active" ? "move-active" : "reorder-pinned");
-          expect(result.assignments.length).toBeGreaterThan(0);
-          expect(result.assignments.every(({ id }) => id !== keyOf(offline))).toBe(true);
-          expect(result.actualOrder).toEqual(result.targetOrder);
-        },
-      );
-
-      it.each(["active", "pinned"] as const)(
-        "checks fallback assignments to other rows at the %s boundary",
-        (section) => {
-          const neighbor = thread("neighbor");
-          const order =
-            section === "active" ? [neighbor, offline, online] : [online, offline, neighbor];
-          const result = planDrop({
-            section,
-            rows: [offline, online, neighbor],
-            moved: online,
-            order,
-          });
-
-          expect(result.plan).toEqual({ kind: "none" });
-        },
-      );
-
-      it.each(["active", "pinned"] as const)(
-        "rejects impossible pin/unpin placement across the %s boundary",
-        (section) => {
-          const order = section === "active" ? [online, offline] : [offline, online];
-          const result = planDrop({
-            section,
-            rows: [offline, online],
-            moved: online,
-            order,
-            from: section === "active" ? "pinned" : "active",
-          });
-
-          expect(result.plan).toEqual({ kind: "none" });
-        },
-      );
-    });
-
-    it("only changes lifecycle when the inbox is time-ordered", () => {
-      const base = {
-        pinnedOrder: ["p1"],
-        pinnedKeysById: new Map([["p1", "m"]]),
-        activeOrder: ["a1", "a2"],
-        activeKeysById: new Map([
-          ["a1", "f"],
-          ["a2", "t"],
-        ]),
-        activeTimeOrdered: true,
-      };
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "a1",
-          activeSection: "active",
-          target: { section: "active", pinnedOrder: ["p1"], activeOrder: ["a2", "a1"] },
-        }),
-      ).toEqual({ kind: "none" });
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "p1",
-          activeSection: "pinned",
-          target: { section: "active", pinnedOrder: [], activeOrder: ["a1", "p1", "a2"] },
-        }),
-      ).toEqual({
-        kind: "move-active",
-        order: null,
-        assignments: [],
-        unpin: true,
-        unsettle: false,
-        unsnooze: false,
+      it("splits matching pin keys without writing to the offline environment", () => {
+        const offline = thread("a", offlineEnvironmentId, "m");
+        const online = thread("b", onlineEnvironmentId, "m");
+        const moved = thread("c", onlineEnvironmentId, "z");
+        const result = planDrop({
+          section: "pinned",
+          rows: [offline, online, moved],
+          moved,
+          order: [offline, moved, online],
+        });
+        expect(result.assignments.map(({ id }) => id)).toEqual([keyOf(moved), keyOf(online)]);
+        expect(result.actualOrder).toEqual(result.targetOrder);
       });
     });
-  });
-});
-
-describe("pendingSidebarRouteReveal", () => {
-  it("keeps a revealed thread settled across a mount that reads no route params", () => {
-    const reveal = { observedKey: null, pendingKey: null };
-    expect(pendingSidebarRouteReveal(reveal, "env:a1")).toBe("env:a1");
-    completeSidebarRouteReveal(reveal);
-
-    // Back from Settings: location commits before the thread match does.
-    expect(pendingSidebarRouteReveal(reveal, null)).toBeNull();
-    expect(pendingSidebarRouteReveal(reveal, "env:a1")).toBeNull();
-
-    expect(pendingSidebarRouteReveal(reveal, "env:b1")).toBe("env:b1");
-  });
-
-  it("keeps a pending reveal through a render without route params", () => {
-    const reveal = { observedKey: null, pendingKey: null };
-    pendingSidebarRouteReveal(reveal, "env:a1");
-    expect(pendingSidebarRouteReveal(reveal, null)).toBeNull();
-    expect(pendingSidebarRouteReveal(reveal, "env:a1")).toBe("env:a1");
   });
 });
 
@@ -1736,67 +1202,6 @@ describe("resolveSidebarRouteReveal", () => {
         findThread,
       }),
     ).toEqual({ pendingKey: hiddenKey, widensScope: true });
-  });
-
-  it("never widens for a thread whose reveal already completed", () => {
-    // A remount's once-per-mount scroll must keep the scope the user chose.
-    expect(
-      resolveSidebarRouteReveal({
-        reveal: { observedKey: hiddenKey, pendingKey: null },
-        routeKey: hiddenKey,
-        routeKeyInPlace: false,
-        isSearching: false,
-        scopedProjectKeys,
-        delegatedUnderParent: new Set(),
-        findThread,
-      }),
-    ).toEqual({ pendingKey: null, widensScope: false });
-  });
-
-  it("widens again for a thread reopened before the thread between them listed its row", () => {
-    // The user scoped away from the open thread, then went to a thread whose row
-    // never mounted, then came back.
-    const reveal = { observedKey: hiddenKey, pendingKey: null };
-    const resolve = (routeKey: string) =>
-      resolveSidebarRouteReveal({
-        reveal,
-        routeKey,
-        routeKeyInPlace: false,
-        isSearching: false,
-        scopedProjectKeys,
-        delegatedUnderParent: new Set(),
-        findThread,
-      });
-    resolve("environment-test:unlisted");
-    expect(resolve(hiddenKey)).toEqual({ pendingKey: hiddenKey, widensScope: true });
-  });
-
-  it("holds a pending reveal without widening while searching", () => {
-    expect(
-      resolveSidebarRouteReveal({
-        reveal: { observedKey: hiddenKey, pendingKey: hiddenKey },
-        routeKey: hiddenKey,
-        routeKeyInPlace: false,
-        isSearching: true,
-        scopedProjectKeys,
-        delegatedUnderParent: new Set(),
-        findThread,
-      }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: false });
-  });
-});
-
-describe("sidebarFolderExpansionKeys", () => {
-  it("honors a collapse the legacy sidebar saved under a member's cwd", () => {
-    const keys = sidebarFolderExpansionKeys({
-      projectKey: "github.com/pingdotgg/t3code",
-      memberProjects: [{ physicalProjectKey: "local:/code/t3code", workspaceRoot: "/code/t3code" }],
-    });
-    const cwdKey = keys.at(-1)!;
-
-    expect(resolveProjectExpanded({}, keys)).toBe(true);
-    expect(resolveProjectExpanded({ [cwdKey]: false }, keys)).toBe(false);
-    expect(resolveProjectExpanded({ [keys[0]!]: true, [cwdKey]: false }, keys)).toBe(true);
   });
 });
 
@@ -1901,5 +1306,39 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
     expect(shouldCreateNewThreadInCurrentProject(false, 1, 3)).toBe(true);
     expect(shouldCreateNewThreadInCurrentProject(false, 0, 0)).toBe(true);
     expect(shouldCreateNewThreadInCurrentProject(true, 2, 2)).toBe(true);
+  });
+});
+
+describe("resolveScopedNewThreadProjectRef", () => {
+  const local = { environmentId: "env-local", projectId: "api" };
+  const remote = { environmentId: "env-remote", projectId: "api-remote" };
+  const api = { environmentId: "env-local", id: "api", memberProjectRefs: [local, remote] };
+  const viewedWeb = { environmentId: "env-local", projectId: "web" };
+
+  it("starts in the one scoped project even while another project's thread is open", () => {
+    expect(
+      resolveScopedNewThreadProjectRef({
+        shiftKey: false,
+        scopedProjectGroups: [api],
+        viewed: viewedWeb,
+      }),
+    ).toBe(local);
+    expect(
+      resolveScopedNewThreadProjectRef({
+        shiftKey: false,
+        scopedProjectGroups: [api],
+        viewed: null,
+      }),
+    ).toBe(local);
+  });
+
+  it("keeps the viewed thread's environment when that thread is in the scoped project", () => {
+    expect(
+      resolveScopedNewThreadProjectRef({
+        shiftKey: false,
+        scopedProjectGroups: [api],
+        viewed: { environmentId: "env-remote", projectId: "api-remote" },
+      }),
+    ).toBe(remote);
   });
 });

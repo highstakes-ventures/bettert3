@@ -1,5 +1,5 @@
 import type {
-  WorkflowRun,
+  BetterT3WorkflowRun,
   WorkflowTicket,
   WorkflowDependencyEvidence,
   WorkflowDelayDuration,
@@ -58,12 +58,15 @@ export function workflowDelayUntil(start: string, duration: WorkflowDelayDuratio
 }
 
 /** Delays also postpone dependent tickets. Eligible prerequisites come first. */
-export function orderRefinementQueue(runs: ReadonlyArray<WorkflowRun>, now: number): WorkflowRun[] {
+export function orderRefinementQueue(
+  runs: ReadonlyArray<BetterT3WorkflowRun>,
+  now: number,
+): BetterT3WorkflowRun[] {
   const waiting = runs.filter((run) => run.kind === "tickets" && run.phase === "review");
   const byIssue = new Map(
     waiting.flatMap((run) => (run.issueId === null ? [] : [[run.issueId, run] as const])),
   );
-  const result: WorkflowRun[] = [];
+  const result: BetterT3WorkflowRun[] = [];
   // A delayed prerequisite takes its dependents with it; otherwise they would
   // pull the delayed ticket straight back to the front of the queue.
   const delayed = new Map(
@@ -98,7 +101,7 @@ export function orderRefinementQueue(runs: ReadonlyArray<WorkflowRun>, now: numb
       })
       .map((run) => run.id),
   );
-  const compare = (a: WorkflowRun, b: WorkflowRun) =>
+  const compare = (a: BetterT3WorkflowRun, b: BetterT3WorkflowRun) =>
     delayed.get(a.id)! - delayed.get(b.id)! ||
     (a.priority || 5) - (b.priority || 5) ||
     a.createdAt.localeCompare(b.createdAt) ||
@@ -138,7 +141,7 @@ export function ticketApprovalKey(ticket: WorkflowTicket): string {
 
 export function refinementQuestions(
   ticket: WorkflowTicket,
-  runs: ReadonlyArray<WorkflowRun>,
+  runs: ReadonlyArray<BetterT3WorkflowRun>,
   evidence: ReadonlyArray<WorkflowDependencyEvidence>,
   dependencies: ReadonlyArray<WorkflowTicket> = [],
 ): string[] {

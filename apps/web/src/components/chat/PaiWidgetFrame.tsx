@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ThreadId, EnvironmentId, type PaiWidgetReference } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { paiEnvironment } from "~/state/pai";
@@ -32,6 +33,7 @@ function EmailFrame({
   widget: PaiWidgetReference;
   onRetry: () => void;
 }) {
+  const gt = useGT();
   const request = useAtomCommand(paiEnvironment.request, { reportFailure: false });
   const frame = useRef<HTMLIFrameElement>(null);
   const navigate = useNavigate();
@@ -140,13 +142,15 @@ function EmailFrame({
       <div role="status" className="py-4 text-muted-foreground text-sm">
         {error ? (
           <>
-            <p>PAI email review could not be opened.</p>
+            <p>
+              <T>PAI email review could not be opened.</T>
+            </p>
             <Button size="sm" variant="outline" onClick={onRetry}>
-              Retry email review
+              <T>Retry email review</T>
             </Button>
           </>
         ) : (
-          "Opening email review..."
+          <T>Opening email review...</T>
         )}
       </div>
     );
@@ -154,7 +158,7 @@ function EmailFrame({
     <iframe
       name={`mation-email:${widget.reportId}`}
       ref={frame}
-      title="PAI email review"
+      title={gt`PAI email review`}
       srcDoc={page}
       sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
       className="block w-full border-0"

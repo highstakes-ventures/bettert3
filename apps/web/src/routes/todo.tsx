@@ -1,4 +1,5 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useEffect, useRef, useState } from "react";
 import { EnvironmentId, TodoFrontendRequest } from "@t3tools/contracts";
@@ -23,6 +24,7 @@ const decodeTodoPage = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ html: Schema.String })),
 );
 function TodoPage() {
+  const gt = useGT();
   const navigate = useNavigate();
   const environmentId = usePrimaryEnvironmentId();
   const request = useStableCallback(useAtomCommand(todoEnvironment.request));
@@ -31,10 +33,7 @@ function TodoPage() {
     environmentId: string;
     html: string;
   } | null>(null);
-  const [error, setError] = useState<{
-    environmentId: string;
-    message: string;
-  } | null>(null);
+  const [errorEnvironmentId, setErrorEnvironmentId] = useState<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the authenticated Todo iframe request and its message listener
   useEffect(() => {
     if (!environmentId) return;
@@ -55,10 +54,7 @@ function TodoPage() {
           }
         }
       }
-      setError({
-        environmentId,
-        message: "Personal todos could not be opened. Check this environment's Todo connection.",
-      });
+      setErrorEnvironmentId(environmentId);
     });
     return () => {
       active = false;
@@ -141,13 +137,17 @@ function TodoPage() {
   if (!environmentId || !page || page.environmentId !== environmentId)
     return (
       <div className="p-6 text-muted-foreground" role="status">
-        {error?.environmentId === environmentId ? error.message : "Opening personal todos..."}
+        {errorEnvironmentId === environmentId ? (
+          <T>Personal todos could not be opened. Check this environment's Todo connection.</T>
+        ) : (
+          <T>Opening personal todos...</T>
+        )}
       </div>
     );
   return (
     <iframe
       ref={frame}
-      title="Personal todos"
+      title={gt`Personal todos`}
       srcDoc={page.html}
       sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
       className="h-full min-h-0 w-full flex-1 border-0"

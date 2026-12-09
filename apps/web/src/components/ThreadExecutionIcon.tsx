@@ -1,16 +1,21 @@
 import type { CodexCloudDestination, EnvironmentMachineKind } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { CircleHelpIcon, CloudIcon, type LucideProps } from "lucide-react";
+import { m, type MessageResolver } from "../i18n/messages";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 
 export function executionLocationLabel(
   destination: CodexCloudDestination | null | undefined,
-  localLabel = "T3 host",
+  localLabel?: string,
+  resolve: MessageResolver = m,
 ) {
-  return destination === undefined
-    ? "Execution location unknown"
-    : destination === null
-      ? localLabel
-      : `Codex Cloud · ${destination.name}`;
+  if (destination === undefined) {
+    return resolve(msg("Execution location unknown"));
+  }
+  if (destination === null) {
+    return localLabel ?? resolve(msg("T3 host"));
+  }
+  return resolve(msg`Codex Cloud · ${{ name: destination.name }}`);
 }
 
 /** Only recorded runtime provenance can claim that a chat ran on a machine. */

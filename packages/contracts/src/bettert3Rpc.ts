@@ -24,10 +24,10 @@ import {
   WorkflowReadInput,
   WorkflowDetail,
   WorkflowIntakeInput,
-  WorkflowRun,
+  BetterT3WorkflowRun,
   WorkflowDecisionInput,
   WorkflowError,
-} from "./workflow.ts";
+} from "./bettert3Workflow.ts";
 import { CloudChatDestinationsResult } from "./cloudChats.ts";
 import {
   CloudChatOpenInput,
@@ -44,14 +44,14 @@ export const BETTERT3_WS_METHODS = {
   cloudChatsList: "cloudChats.list",
   cloudChatsRead: "cloudChats.read",
   cloudChatsOpen: "cloudChats.open",
-  workflowsConnection: "workflows.connection",
-  workflowsConnect: "workflows.connect",
-  workflowsDisconnect: "workflows.disconnect",
-  workflowsSubscribe: "workflows.subscribe",
-  workflowsConfigure: "workflows.configure",
-  workflowsRead: "workflows.read",
-  workflowsIntake: "workflows.intake",
-  workflowsDecide: "workflows.decide",
+  workflowsConnection: "bettert3.workflows.connection",
+  workflowsConnect: "bettert3.workflows.connect",
+  workflowsDisconnect: "bettert3.workflows.disconnect",
+  workflowsSubscribe: "bettert3.workflows.subscribe",
+  workflowsConfigure: "bettert3.workflows.configure",
+  workflowsRead: "bettert3.workflows.read",
+  workflowsIntake: "bettert3.workflows.intake",
+  workflowsDecide: "bettert3.workflows.decide",
   scheduledTasksList: "scheduledTasks.list",
 } as const;
 
@@ -88,12 +88,12 @@ const WsWorkflowsReadRpc = Rpc.make(BETTERT3_WS_METHODS.workflowsRead, {
 });
 const WsWorkflowsIntakeRpc = Rpc.make(BETTERT3_WS_METHODS.workflowsIntake, {
   payload: WorkflowIntakeInput,
-  success: WorkflowRun,
+  success: BetterT3WorkflowRun,
   error: Schema.Union([WorkflowError, EnvironmentAuthorizationError]),
 });
 const WsWorkflowsDecideRpc = Rpc.make(BETTERT3_WS_METHODS.workflowsDecide, {
   payload: WorkflowDecisionInput,
-  success: WorkflowRun,
+  success: BetterT3WorkflowRun,
   error: Schema.Union([WorkflowError, EnvironmentAuthorizationError]),
 });
 

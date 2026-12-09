@@ -26,6 +26,9 @@ vi.mock("~/state/entities", () => ({
     !state.projects.some(
       (project) => project.environmentId === ref.environmentId && project.id === ref.projectId,
     ),
+  readProject: (ref: { projectId: string }) =>
+    state.projects.find((project) => project.id === ref.projectId) ?? null,
+  readThreadShells: () => [],
   useProjects: () => state.projects,
   useThreadShells: () => [],
   useVisibleThreadShells: () => [],
@@ -40,10 +43,13 @@ vi.mock("~/state/environments", () => ({
       },
     ],
   }),
+  readEnvironment: () => ({ serverConfig: { settings: DEFAULT_SERVER_SETTINGS } }),
+  readEnvironmentProviders: () => [],
   usePrimaryEnvironmentId: () => "local",
   useEnvironmentProviders: () => new Map(),
 }));
 vi.mock("~/hooks/useSettings", () => ({
+  getClientSettings: () => ({ sidebarProjectSortOrder: "name" }),
   useClientSettings: (select: (value: unknown) => unknown) =>
     select({ sidebarProjectSortOrder: "name" }),
 }));
@@ -55,7 +61,8 @@ vi.mock("~/hooks/useScratchProject", () => ({
     openScratchProject: vi.fn(),
   }),
 }));
-vi.mock("~/logicalProject", () => ({
+vi.mock("@t3tools/client-runtime/state/project-grouping", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/project-grouping")>()),
   deriveLogicalProjectKeyFromSettings: (project: { id: string }) => project.id,
   selectProjectGroupingSettings: () => ({}),
 }));
@@ -77,8 +84,10 @@ vi.mock("~/sidebarProjectGrouping", () => ({
 vi.mock("../ProjectFavicon", () => ({ ProjectFavicon: () => null }));
 vi.mock("../ProjectEnvironmentBadge", () => ({ ProjectEnvironmentBadge: () => null }));
 vi.mock("~/lib/t3ProjectFileDefaults", () => ({
+  peekT3ProjectFile: () => undefined,
   readT3ProjectFile: () => state.readProjectFile(),
 }));
+vi.mock("~/state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
 vi.mock("~/state/server", () => ({ primaryServerKeybindingsAtom: "keybindings" }));
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
@@ -93,6 +102,8 @@ vi.mock("~/hooks/useStartTriage", () => ({
   isTriagePrompt: () => false,
   TRIAGE_CLI_COMMAND: "t3 triage",
 }));
+
+import { readPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 
 import { DraftHeroHeadline } from "./DraftHeroHeadline";
 
@@ -129,7 +140,13 @@ it("moves a typed Cloud draft to the target project's file-defined workspace def
   );
   await chooseProject(screen, "target");
   expect(state.readProjectFile).toHaveBeenCalledOnce();
-  await act(async () => finishRead({ defaultThreadEnvMode: "worktree" }));
+  expect(useComposerDraftStore.getState().getDraftSession(draftId)?.projectId).toBe("target");
+  const sendWaits = readPendingWorkspaceDefault(draftId);
+  expect(sendWaits).not.toBeNull();
+  await act(async () => {
+    finishRead({ defaultThreadEnvMode: "worktree" });
+    await sendWaits;
+  });
   const store = useComposerDraftStore.getState();
   expect(store.getDraftSession(draftId)).toMatchObject({
     projectId: "target",
@@ -140,36 +157,51 @@ it("moves a typed Cloud draft to the target project's file-defined workspace def
   expect(store.getComposerDraft(draftId)?.prompt).toBe("Keep this prompt");
 });
 
-it("keeps a later project choice when an earlier project's defaults finish loading", async () => {
-  using _state = setup();
+it.each(["local", "cloud"] as const)(
+  "keeps a later %s project choice while earlier defaults load",
+  async (destination) => {
+    using _state = setup();
 
-  let finishRead!: (file: T3ProjectFile | null) => void;
-  state.readProjectFile.mockReturnValue(
-    new Promise((resolve) => {
-      finishRead = resolve;
-    }),
-  );
-  const store = useComposerDraftStore.getState();
-  const otherRef = scopeProjectRef(environmentId, ProjectId.make("other"));
-  const saved = DraftId.make("other-saved");
-  store.setLogicalProjectDraftThreadId("other", otherRef, saved);
-  store.setDraftThreadContext(saved, { envMode: "local", rememberWorkspace: true });
-  await using screen = await render(
-    <DraftHeroHeadline
-      draftId={draftId}
-      activeProjectRef={sourceRef}
-      activeProjectTitle="source"
-    />,
-  );
-  await chooseProject(screen, "target");
-  await chooseProject(screen, "other");
-  await act(async () => finishRead({ defaultThreadEnvMode: "worktree" }));
-  expect(store.getDraftSession(draftId)).toMatchObject({
-    projectId: "other",
-    envMode: "local",
-    runDestination: null,
-  });
-});
+    let finishRead!: (file: T3ProjectFile | null) => void;
+    state.readProjectFile.mockReturnValue(
+      new Promise((resolve) => {
+        finishRead = resolve;
+      }),
+    );
+    const store = useComposerDraftStore.getState();
+    const otherRef = scopeProjectRef(environmentId, ProjectId.make("other"));
+    const saved = DraftId.make("other-saved");
+    store.setLogicalProjectDraftThreadId("other", otherRef, saved);
+    const cloud = {
+      kind: "codexCloud" as const,
+      accountId: "account",
+      environmentConfigId: "other-cloud",
+      name: "Other Cloud",
+      cwd: "/workspace",
+    };
+    store.setDraftThreadContext(
+      saved,
+      destination === "cloud"
+        ? { runDestination: cloud, environmentSelection: "manual" }
+        : { envMode: "local", rememberWorkspace: true },
+    );
+    await using screen = await render(
+      <DraftHeroHeadline
+        draftId={draftId}
+        activeProjectRef={sourceRef}
+        activeProjectTitle="source"
+      />,
+    );
+    await chooseProject(screen, "target");
+    await chooseProject(screen, "other");
+    await act(async () => finishRead({ defaultThreadEnvMode: "worktree" }));
+    expect(store.getDraftSession(draftId)).toMatchObject({
+      projectId: "other",
+      envMode: "local",
+      runDestination: destination === "cloud" ? cloud : null,
+    });
+  },
+);
 
 function setup() {
   useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);

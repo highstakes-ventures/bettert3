@@ -1,4 +1,6 @@
-import type { EnvironmentId, WorkflowDecisionInput, WorkflowRun } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+import type { EnvironmentId, WorkflowDecisionInput, BetterT3WorkflowRun } from "@t3tools/contracts";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
@@ -30,7 +32,7 @@ export function takeWorkflowAction() {
 
 /** Keep the original position when a decision removes the current ticket or its dependents. */
 export function nextRefinementRun(
-  runs: ReadonlyArray<WorkflowRun>,
+  runs: ReadonlyArray<BetterT3WorkflowRun>,
   currentRunId: string,
   eligibleRuns = runs,
 ) {
@@ -50,7 +52,7 @@ type TicketDecision = {
   decision: WorkflowDecisionInput["decision"];
   stagedAt: string;
   delayedUntil?: string;
-  result?: WorkflowRun;
+  result?: BetterT3WorkflowRun;
 };
 
 // Ephemeral on purpose. Reloading during the Undo window cancels the decision.
@@ -60,7 +62,7 @@ export const useWorkflowDecisions = create<{ decisions: ReadonlyArray<TicketDeci
 
 export function refinementQueueWithPendingDecisions(
   environmentId: EnvironmentId,
-  runs: ReadonlyArray<WorkflowRun>,
+  runs: ReadonlyArray<BetterT3WorkflowRun>,
   receipts = useWorkflowDecisions.getState().decisions,
   at = Date.now(),
 ) {
@@ -85,7 +87,10 @@ export function refinementQueueWithPendingDecisions(
   return projected.filter((run) => eligible.has(run.id));
 }
 
-export function useRefinementQueue(environmentId: EnvironmentId, runs: ReadonlyArray<WorkflowRun>) {
+export function useRefinementQueue(
+  environmentId: EnvironmentId,
+  runs: ReadonlyArray<BetterT3WorkflowRun>,
+) {
   const decisions = useWorkflowDecisions((state) => state.decisions);
   const now = useNowSecond();
   useThreadShells();
@@ -95,7 +100,7 @@ export function useRefinementQueue(environmentId: EnvironmentId, runs: ReadonlyA
 /** Read fresh chat state for navigation as well as the live ready count. */
 export function readyRefinementQueue(
   environmentId: EnvironmentId,
-  runs: ReadonlyArray<WorkflowRun>,
+  runs: ReadonlyArray<BetterT3WorkflowRun>,
   receipts = useWorkflowDecisions.getState().decisions,
   at = Date.now(),
 ) {
@@ -115,7 +120,7 @@ export function readyRefinementQueue(
 
 export function hasPendingWorkflowDecision(
   environmentId: EnvironmentId,
-  run: WorkflowRun,
+  run: BetterT3WorkflowRun,
   decisions = useWorkflowDecisions.getState().decisions,
 ) {
   const entry = decisions.find(
@@ -135,10 +140,10 @@ export function hasPendingWorkflowDecision(
 /** Stages one decision and lets the existing Undo notice own its commit timer. */
 export function stageWorkflowDecision(options: {
   environmentId: EnvironmentId;
-  run: WorkflowRun;
+  run: BetterT3WorkflowRun;
   decision: WorkflowDecisionInput["decision"];
   delayDuration?: WorkflowDecisionInput["delayDuration"];
-  commit: () => Promise<AtomCommandResult<WorkflowRun, unknown>>;
+  commit: () => Promise<AtomCommandResult<BetterT3WorkflowRun, unknown>>;
   restore: () => Promise<void>;
 }) {
   const { environmentId, run, decision } = options;
@@ -178,7 +183,7 @@ export function stageWorkflowDecision(options: {
     action: decision === "approve" ? "Approved" : decision === "reject" ? "Rejected" : "Delayed",
     group: false,
     claim: ThreadUndo.begin("ticket-decision", JSON.stringify([environmentId, run.id])),
-    failureTitle: "Could not reopen ticket",
+    failureTitle: m(msg("Could not reopen ticket")),
     undo: async () => {
       await restore();
       return AsyncResult.success(undefined);
@@ -187,8 +192,8 @@ export function stageWorkflowDecision(options: {
       const reportFailure = (error: unknown) =>
         toastManager.add({
           type: "error",
-          title: "Could not save ticket decision",
-          description: error instanceof Error ? error.message : "An error occurred.",
+          title: m(msg("Could not save ticket decision")),
+          description: error instanceof Error ? error.message : m(msg("An error occurred.")),
         });
       void (async () => {
         let result;

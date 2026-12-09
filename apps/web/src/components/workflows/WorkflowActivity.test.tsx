@@ -1,8 +1,8 @@
-import { EnvironmentId, ProjectId, ThreadId, type WorkflowRun } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, type BetterT3WorkflowRun } from "@t3tools/contracts";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ runs: [] as WorkflowRun[] }));
+const state = vi.hoisted(() => ({ runs: [] as BetterT3WorkflowRun[] }));
 vi.mock("~/state/server", () => ({
   serverEnvironment: { workflowLive: (input: unknown) => input },
 }));
@@ -27,7 +27,7 @@ afterEach(async () => {
 
 it("keeps completed scan and delayed-ticket history accessible when activity is expanded", async () => {
   const projectId = ProjectId.make("project");
-  const run: WorkflowRun = {
+  const run: BetterT3WorkflowRun = {
     id: "scan",
     projectId,
     kind: "performance",

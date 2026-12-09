@@ -7,7 +7,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { msg } from "gt-react";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { m } from "../i18n/messages";
 import { environmentSummaries } from "./presentation";
 
 const TodoList = Schema.Struct({
@@ -53,7 +55,7 @@ export const todoList = createEnvironmentQueryAtomFamily(connectionAtomRuntime, 
       request: { path: "todos", method: "GET" },
     });
     if (!("status" in reply) || reply.status !== 200)
-      return yield* new TodoUnavailable({ message: "Could not load personal todos." });
+      return yield* new TodoUnavailable({ message: m(msg("Could not load personal todos.")) });
     return yield* decodeList(reply.body);
   }),
   refreshIntervalMs: 30_000,

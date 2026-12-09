@@ -1,3 +1,4 @@
+import { T, Var, useGT, plural, part } from "gt-react";
 import { randomUUID } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -12,7 +13,7 @@ import type {
   ThreadId,
   WorkflowConfiguration,
   WorkflowConnection,
-  WorkflowRun,
+  BetterT3WorkflowRun,
   WorkflowListResult,
 } from "@t3tools/contracts";
 import { useParams } from "@tanstack/react-router";
@@ -169,6 +170,7 @@ function SidebarWorkflowSlots(props: { environmentId: EnvironmentId; projectId: 
 function WorkflowControls(
   input: Omit<Props, "modelSelection"> & { modelSelection: ModelSelection | undefined },
 ) {
+  const gt = useGT();
   const environmentSettings = useEnvironmentSettings(input.environmentId);
   const project = useProject(scopeProjectRef(input.environmentId, input.projectId));
   const defaults = resolveProjectSettings(
@@ -206,7 +208,7 @@ function WorkflowControls(
   const modifiers = useShortcutModifierState();
   const queue = useRefinementQueue(props.environmentId, live.data?.runs ?? []);
   const configured = live.data?.connected && live.data.configuration !== null;
-  async function openRun(run: WorkflowRun) {
+  async function openRun(run: BetterT3WorkflowRun) {
     if (!(await openWorkflowRun(run))) return;
     setOpen(false);
     if (isMobile) setOpenMobile(false);
@@ -224,7 +226,7 @@ function WorkflowControls(
       : (ready.find((entry) => entry.id === lastRunId) ??
         nextRefinementRun(tickets, lastRunId ?? "", ready));
     if (run) void openRun(run);
-    else toastManager.add({ type: "info", title: "No tickets ready to refine" });
+    else toastManager.add({ type: "info", title: gt`No tickets ready to refine` });
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers workflow keyboard and window-event listeners while controls are mounted
   useEffect(() => {
@@ -259,7 +261,7 @@ function WorkflowControls(
   const showShortcuts = modifiers.metaKey || modifiers.ctrlKey;
   const ticketShortcut = shortcutLabelForCommand(props.keybindings, "workflow.ticket");
   const refineShortcut = shortcutLabelForCommand(props.keybindings, "workflow.refine");
-  const refineLabel = `Refine ${queue.length} ${queue.length === 1 ? "ticket" : "tickets"}`;
+  const refineLabel = gt`Refine ${plural({ count: queue.length }, { one: part`${{ count: queue.length }} ticket`, other: part`${{ count: queue.length }} tickets` })}`;
   return (
     <SidebarMenuItem className="flex shrink-0 items-center">
       <span aria-hidden="true" className="mr-2 ml-1 h-3.5 w-px bg-sidebar-border" />
@@ -269,11 +271,15 @@ function WorkflowControls(
           className="pointer-events-none absolute right-0 bottom-full z-50 mb-2 space-y-1 whitespace-nowrap rounded-md border border-sidebar-border bg-sidebar p-2 text-xs text-sidebar-foreground shadow-sm"
         >
           <div className="flex items-center justify-between gap-4">
-            <span>+ Ticket</span>
+            <span>
+              <T>+ Ticket</T>
+            </span>
             <Kbd>{ticketShortcut}</Kbd>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span>Refine</span>
+            <span>
+              <T>Refine</T>
+            </span>
             <Kbd>{refineShortcut}</Kbd>
           </div>
         </div>
@@ -292,7 +298,7 @@ function WorkflowControls(
                   <SidebarMenuButton
                     size="icon"
                     className="mr-1"
-                    aria-label="Add ticket"
+                    aria-label={gt`Add ticket`}
                     data-workflow-action="ticket"
                   />
                 }
@@ -303,7 +309,8 @@ function WorkflowControls(
           </TooltipTrigger>
           <TooltipPopup side="top">
             <span className="flex items-center gap-2">
-              + Ticket <Kbd>{ticketShortcut}</Kbd>
+              <T>+ Ticket</T>
+              <Kbd>{ticketShortcut}</Kbd>
             </span>
           </TooltipPopup>
         </Tooltip>
@@ -317,19 +324,23 @@ function WorkflowControls(
         >
           <DialogHeader>
             <div className="flex items-center justify-between gap-4">
-              <DialogTitle>Add a ticket</DialogTitle>
+              <DialogTitle>
+                <T>Add a ticket</T>
+              </DialogTitle>
               <Button
                 size="xs"
                 variant="ghost"
                 onClick={() => setSettings(!settings)}
                 disabled={busy}
               >
-                {settings ? "Back" : "Workflow settings"}
+                {settings ? gt`Back` : gt`Workflow settings`}
               </Button>
             </div>
             <DialogDescription>
-              An agent checks existing work, prepares the ticket in Linear, and puts it in your
-              refinement queue.
+              <T>
+                An agent checks existing work, prepares the ticket in Linear, and puts it in your
+                refinement queue.
+              </T>
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -344,10 +355,10 @@ function WorkflowControls(
               />
             ) : (
               <label className="block space-y-2 text-sm">
-                What should we work on?
+                <T>What should we work on?</T>
                 <Textarea
                   ref={ticketRequestRef}
-                  aria-label="Ticket request"
+                  aria-label={gt`Ticket request`}
                   value={text}
                   maxLength={20_000}
                   disabled={busy || !canIntake}
@@ -381,11 +392,11 @@ function WorkflowControls(
           </DialogPanel>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-              Cancel
+              <T>Cancel</T>
             </Button>
             {configured && !settings && (
               <Button disabled={busy || !canIntake || !text.trim()} onClick={() => void submit()}>
-                {busy ? "Adding…" : "Add ticket"}
+                {busy ? gt`Adding…` : gt`Add ticket`}
               </Button>
             )}
           </DialogFooter>
@@ -432,6 +443,7 @@ function WorkflowSlots({
   environmentId: EnvironmentId;
   slots: WorkflowListResult["implementationSlots"] | undefined;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState("");
   const [busy, setBusy] = useState(false);
@@ -440,8 +452,8 @@ function WorkflowSlots({
   const value = Number(limit);
   const valid = limit.trim() !== "" && Number.isSafeInteger(value) && value >= 0;
   const label = slots
-    ? `Ticket slots: ${slots.used} of ${slots.limit} in use`
-    : "Loading ticket slots";
+    ? gt`Ticket slots: ${{ used: slots.used }} of ${{ limit: slots.limit }} in use`
+    : gt`Loading ticket slots`;
   return (
     <Popover
       open={open}
@@ -478,13 +490,19 @@ function WorkflowSlots({
             });
           }}
         >
-          <h2 className="text-sm font-medium">Ticket implementation slots</h2>
+          <h2 className="text-sm font-medium">
+            <T>Ticket implementation slots</T>
+          </h2>
           <p className="text-xs text-muted-foreground">
-            {slots?.used ?? "…"} in use across all projects. Your own chats and other automations do
-            not count.
+            <T>
+              <Var>{slots?.used ?? "…"}</Var> in use across all projects. Your own chats and other
+              automations do not count.
+            </T>
           </p>
           <label className="block space-y-1 text-xs text-muted-foreground">
-            <span>Maximum active tickets</span>
+            <span>
+              <T>Maximum active tickets</T>
+            </span>
             <Input
               type="number"
               min={0}
@@ -495,11 +513,11 @@ function WorkflowSlots({
             />
           </label>
           <p className="text-xs text-muted-foreground">
-            Set 0 to pause new starts. Existing chats can always resume.
+            <T>Set 0 to pause new starts. Existing chats can always resume.</T>
           </p>
           <div className="flex justify-end">
             <Button type="submit" size="sm" disabled={!valid || busy || !canSave}>
-              {busy ? "Saving…" : "Save"}
+              {busy ? gt`Saving…` : gt`Save`}
             </Button>
           </div>
         </form>
@@ -511,6 +529,7 @@ function WorkflowSlots({
 export function WorkflowSetup(
   props: Props & { configuration: WorkflowConfiguration | null; onSaved: () => void },
 ) {
+  const gt = useGT();
   const connection = useEnvironmentQuery(
     serverEnvironment.workflowConnection({ environmentId: props.environmentId, input: {} }),
   );
@@ -544,17 +563,17 @@ export function WorkflowSetup(
             } else {
               const error = squashAtomCommandFailure(result);
               setConnectError(
-                error instanceof Error ? error.message : "Could not connect to Linear.",
+                error instanceof Error ? error.message : gt`Could not connect to Linear.`,
               );
             }
           });
         }}
       >
         <p className="text-xs text-muted-foreground">
-          Connect Linear to this environment. The key stays in its secret store.
+          <T>Connect Linear to this environment. The key stays in its secret store.</T>
         </p>
         <label htmlFor={keyId} className="text-xs">
-          Linear API key
+          <T>Linear API key</T>
         </label>
         <Input
           id={keyId}
@@ -565,7 +584,7 @@ export function WorkflowSetup(
           onChange={(event) => setApiKey(event.target.value)}
         />
         <Button size="sm" type="submit" disabled={busy || !canConnect || !apiKey.trim()}>
-          {busy ? "Connecting…" : "Connect Linear"}
+          {busy ? gt`Connecting…` : gt`Connect Linear`}
         </Button>
         {(connectError ?? connection.error) && (
           <p role="alert" className="text-xs text-destructive">
@@ -594,7 +613,7 @@ export function WorkflowSetup(
           });
         }}
       >
-        Disconnect Linear
+        <T>Disconnect Linear</T>
       </Button>
     </>
   );
@@ -606,6 +625,7 @@ function ConfigurationForm(
     onSaved: () => void;
   },
 ) {
+  const gt = useGT();
   const [teamId, setTeamId] = useState(
     props.configuration?.linearTeamId ?? props.connection.teams[0]?.id ?? "",
   );
@@ -649,10 +669,12 @@ function ConfigurationForm(
       }}
     >
       <p className="text-muted-foreground">
-        Choose where incoming tickets wait. Each approved ticket can target another project.
+        <T>Choose where incoming tickets wait. Each approved ticket can target another project.</T>
       </p>
       <div className="space-y-1">
-        <span>Linear team</span>
+        <span>
+          <T>Linear team</T>
+        </span>
         <Select
           value={teamId}
           onValueChange={(value) => {
@@ -660,10 +682,10 @@ function ConfigurationForm(
             setProjectId("");
           }}
         >
-          <SelectTrigger size="sm" aria-label="Linear team">
+          <SelectTrigger size="sm" aria-label={gt`Linear team`}>
             <SelectValue>
               {(value: string) =>
-                props.connection.teams.find((entry) => entry.id === value)?.name ?? "Choose team"
+                props.connection.teams.find((entry) => entry.id === value)?.name ?? gt`Choose team`
               }
             </SelectValue>
           </SelectTrigger>
@@ -677,17 +699,22 @@ function ConfigurationForm(
         </Select>
       </div>
       <div className="space-y-1">
-        <span>Intake project</span>
+        <span>
+          <T>Intake project</T>
+        </span>
         <Select value={projectId} onValueChange={(value) => setProjectId(value ?? "")}>
-          <SelectTrigger size="sm" aria-label="Intake project">
+          <SelectTrigger size="sm" aria-label={gt`Intake project`}>
             <SelectValue>
               {(value: string) =>
-                props.connection.projects.find((entry) => entry.id === value)?.name ?? "No project"
+                props.connection.projects.find((entry) => entry.id === value)?.name ??
+                gt`No project`
               }
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            <SelectItem value="">No project</SelectItem>
+            <SelectItem value="">
+              <T>No project</T>
+            </SelectItem>
             {props.connection.projects
               .filter((entry) => entry.teamIds.includes(teamId))
               .map((entry) => (
@@ -699,7 +726,9 @@ function ConfigurationForm(
         </Select>
       </div>
       <label className="block space-y-1">
-        <span>Implementation base branch</span>
+        <span>
+          <T>Implementation base branch</T>
+        </span>
         <Input
           size="sm"
           value={baseBranch}
@@ -708,10 +737,14 @@ function ConfigurationForm(
         />
       </label>
       <fieldset className="space-y-2 border-t pt-3">
-        <legend className="pt-2 font-medium">Daily scanners</legend>
+        <legend className="pt-2 font-medium">
+          <T>Daily scanners</T>
+        </legend>
         <p className="text-muted-foreground">
-          07:00 Amsterdam time. A missed run starts once when this environment wakes. Every run
-          opens a fresh chat.
+          <T>
+            07:00 Amsterdam time. A missed run starts once when this environment wakes. Every run
+            opens a fresh chat.
+          </T>
         </p>
         <label className="flex items-center gap-2">
           <input
@@ -719,7 +752,7 @@ function ConfigurationForm(
             checked={performanceEnabled}
             onChange={(event) => setPerformanceEnabled(event.target.checked)}
           />
-          Performance
+          <T>Performance</T>
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -727,16 +760,16 @@ function ConfigurationForm(
             checked={refactorEnabled}
             onChange={(event) => setRefactorEnabled(event.target.checked)}
           />
-          Refactor
+          <T>Refactor</T>
         </label>
       </fieldset>
       {team && (!team.refinedStateId || !team.canceledStateId) && (
         <p role="status" className="text-muted-foreground">
-          This team needs Refined and Canceled states before review decisions can finish.
+          <T>This team needs Refined and Canceled states before review decisions can finish.</T>
         </p>
       )}
       <Button size="sm" type="submit" disabled={busy || !canConfigure || !teamId}>
-        {busy ? "Saving…" : "Save workflow"}
+        {busy ? gt`Saving…` : gt`Save workflow`}
       </Button>
     </form>
   );

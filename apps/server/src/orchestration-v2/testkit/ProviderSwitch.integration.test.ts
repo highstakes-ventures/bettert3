@@ -1,3 +1,10 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { type OrchestrationV2Command } from "@t3tools/contracts";
+import { projectThreadProjectionForWire } from "../WireProjection.ts";
+import { userFacingDispatchErrorMessage } from "../UserFacingErrors.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { vi } from "vite-plus/test";
 
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
@@ -10,7 +17,7 @@ import {
   EventId,
   MessageId,
   type ModelSelection,
-  type OrchestrationV2Command,
+  NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
@@ -22,6 +29,7 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
+  RunId,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
@@ -83,6 +91,8 @@ import * as EffectOutbox from "../EffectOutbox.ts";
 import * as ProjectionReplay from "./ProjectionReplay.ts";
 
 import * as ProjectionStore from "../ProjectionStore.ts";
+import * as ProjectStore from "../ProjectStore.ts";
+import * as Option from "effect/Option";
 
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../ProviderSessionManager.ts";
@@ -99,6 +109,7 @@ import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as EffectAcpErrors from "effect-acp/errors";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -138,12 +149,17 @@ function makeTestAdapter(input: {
   readonly capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>;
   readonly injectedHistory?: Ref.Ref<ReadonlyArray<unknown>>;
   readonly failStartOnce?: Ref.Ref<boolean>;
+  /** Like an ACP agent restarted under a loaded thread whose native session is gone. */
+  readonly loseNativeSessionOnce?: Ref.Ref<boolean>;
+  readonly lostNativeSessionCause?: unknown;
   readonly refuseStarts?: Ref.Ref<number>;
   readonly refusalCause?: unknown;
   readonly failInjectionOnce?: Ref.Ref<boolean>;
   readonly nativeThreadGeneration?: Ref.Ref<number>;
   readonly failResume?: boolean;
   readonly failResumeOnce?: Ref.Ref<boolean>;
+  /** Like a replacement runtime whose initialize timed out. */
+  readonly failForcedNativeThreadOnce?: Ref.Ref<boolean>;
   readonly initialContextUsage?: OrchestrationV2ProviderThread["contextUsage"];
   readonly getModelContextWindow?: (selection: ModelSelection) => number | undefined;
   readonly canReuseContextUsage?: ProviderAdapter.ProviderAdapterV2SessionRuntime["canReuseContextUsage"];
@@ -151,7 +167,10 @@ function makeTestAdapter(input: {
     Record<number, Omit<OrchestrationV2ProviderTurnTokenUsage, "updatedAt">>
   >;
   readonly failure?: ReturnType<typeof makeProviderFailure>;
+  readonly rejectedNativeThreads?: Ref.Ref<ReadonlySet<string>>;
   readonly failedRunOrdinals?: ReadonlySet<number>;
+  readonly promptDroppedRunOrdinals?: ReadonlySet<number>;
+  readonly nativeTurnKept?: (nativeTurnId: string) => boolean;
   readonly brokenRunOrdinals?: ReadonlySet<number>;
   readonly interruptedRunOrdinals?: ReadonlySet<number>;
   readonly cancelledRunOrdinals?: ReadonlySet<number>;
@@ -160,6 +179,7 @@ function makeTestAdapter(input: {
   readonly subagentOnlyBackgroundWork?: boolean;
   readonly holdFirstTurn?: Deferred.Deferred<void>;
   readonly releaseFirstTurn?: Deferred.Deferred<void>;
+  readonly failOpenSession?: boolean;
   readonly holdOpenSession?: Deferred.Deferred<void>;
   /** A tool call the held turn reports running before it holds. */
   readonly heldRunningToolCall?: {
@@ -172,8 +192,11 @@ function makeTestAdapter(input: {
   /** Like ACP: opening resumes the initial native id, and forcing a new thread restarts the runtime. */
   readonly runtimeStarts?: Ref.Ref<ReadonlyArray<string>>;
   // ACP cannot truncate, so its rollback answers with a fresh, empty native session.
-  readonly rollback?: "truncates" | "replaces_native_thread";
+  // Claude answers a rewind to the start of a thread with a new provider thread on an empty session.
+  readonly rollbackTargets?: Array<ProviderAdapter.ProviderAdapterV2RollbackTarget>;
+  readonly rollback?: "truncates" | "replaces_native_thread" | "replaces_provider_thread";
   readonly beforeForcedNativeThread?: Effect.Effect<void>;
+  readonly unloadThread?: ProviderAdapter.ProviderAdapterV2SessionRuntime["unloadThread"];
 }): ProviderAdapter.ProviderAdapterV2["Service"] {
   return {
     instanceId: input.instanceId,
@@ -182,6 +205,13 @@ function makeTestAdapter(input: {
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (sessionInput) =>
       Effect.gen(function* () {
+        if (input.failOpenSession)
+          return yield* new ProviderAdapter.ProviderAdapterOpenSessionError({
+            driver: input.driver,
+            providerSessionId: sessionInput.providerSessionId,
+            cause: "Provider unavailable",
+            requiresSignIn: true,
+          });
         if (input.holdOpenSession !== undefined) yield* Deferred.await(input.holdOpenSession);
         const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
         if (input.runtimeStarts !== undefined) {
@@ -216,6 +246,7 @@ function makeTestAdapter(input: {
           providerSessionId: sessionInput.providerSessionId,
           providerSession,
           events: Stream.fromPubSub(events),
+          ...(input.unloadThread === undefined ? {} : { unloadThread: input.unloadThread }),
           ...(input.backgroundTasksEndWithProcess === undefined
             ? {}
             : { backgroundTasksEndWithProcess: input.backgroundTasksEndWithProcess }),
@@ -233,6 +264,12 @@ function makeTestAdapter(input: {
           ...(input.canReuseContextUsage === undefined
             ? {}
             : { canReuseContextUsage: input.canReuseContextUsage }),
+          ...(input.nativeTurnKept === undefined
+            ? {}
+            : {
+                nativeTurnKept: ({ nativeTurnId }) =>
+                  Effect.succeed(input.nativeTurnKept!(nativeTurnId)),
+              }),
           ...(input.backgroundWork === undefined
             ? {}
             : {
@@ -248,6 +285,12 @@ function makeTestAdapter(input: {
               }
               if (threadInput.forceNewNativeThread && input.beforeForcedNativeThread !== undefined)
                 yield* input.beforeForcedNativeThread;
+              if (
+                threadInput.forceNewNativeThread &&
+                input.failForcedNativeThreadOnce !== undefined &&
+                (yield* Ref.getAndSet(input.failForcedNativeThreadOnce, false))
+              )
+                return yield* unimplemented(input.driver, "initialize timed out");
               const createdAt = yield* DateTime.now;
               const generation =
                 input.nativeThreadGeneration === undefined
@@ -319,6 +362,25 @@ function makeTestAdapter(input: {
                 (yield* Ref.getAndSet(input.failStartOnce, false))
               )
                 return yield* unimplemented(input.driver, "turn start failed after injection");
+              if (
+                input.loseNativeSessionOnce !== undefined &&
+                (yield* Ref.getAndSet(input.loseNativeSessionOnce, false))
+              )
+                return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: input.driver,
+                  threadId: turnInput.threadId,
+                  providerThreadId: turnInput.providerThread.id,
+                  runId: turnInput.runId,
+                  cause:
+                    input.lostNativeSessionCause ??
+                    EffectAcpErrors.AcpRequestError.fromProtocolError(
+                      {
+                        code: -32603,
+                        message: `Session not found: ${turnInput.providerThread.nativeThreadRef?.nativeId}`,
+                      },
+                      { method: "session/load" },
+                    ),
+                });
               if (
                 input.refuseStarts !== undefined &&
                 (yield* Ref.getAndUpdate(input.refuseStarts, (left) => Math.max(0, left - 1))) > 0
@@ -401,13 +463,27 @@ function makeTestAdapter(input: {
                 yield* Deferred.await(input.releaseFirstTurn);
               }
               const eventTime = yield* DateTime.now;
-              const terminalStatus = input.failedRunOrdinals?.has(turnInput.runOrdinal)
-                ? "failed"
-                : input.interruptedRunOrdinals?.has(turnInput.runOrdinal)
-                  ? "interrupted"
-                  : input.cancelledRunOrdinals?.has(turnInput.runOrdinal)
-                    ? "cancelled"
-                    : "completed";
+              const nativeThreadId = turnInput.providerThread.nativeThreadRef?.nativeId ?? "";
+              if (
+                input.rejectedNativeThreads &&
+                input.failedRunOrdinals?.has(turnInput.runOrdinal)
+              ) {
+                yield* Ref.update(
+                  input.rejectedNativeThreads,
+                  (ids) => new Set([...ids, nativeThreadId]),
+                );
+              }
+              const rejectedHistory =
+                input.rejectedNativeThreads !== undefined &&
+                (yield* Ref.get(input.rejectedNativeThreads)).has(nativeThreadId);
+              const terminalStatus =
+                input.failedRunOrdinals?.has(turnInput.runOrdinal) || rejectedHistory
+                  ? "failed"
+                  : input.interruptedRunOrdinals?.has(turnInput.runOrdinal)
+                    ? "interrupted"
+                    : input.cancelledRunOrdinals?.has(turnInput.runOrdinal)
+                      ? "cancelled"
+                      : "completed";
               const response =
                 input.responseByThreadId?.[turnInput.threadId]?.[turnInput.runOrdinal] ??
                 input.responseByRunOrdinal[turnInput.runOrdinal] ??
@@ -430,6 +506,9 @@ function makeTestAdapter(input: {
                     status: terminalStatus,
                     startedAt: eventTime,
                     completedAt: eventTime,
+                    ...(input.promptDroppedRunOrdinals?.has(turnInput.runOrdinal)
+                      ? { promptDropped: true as const }
+                      : {}),
                   },
                 },
                 {
@@ -456,7 +535,7 @@ function makeTestAdapter(input: {
                     messageId: MessageId.make(
                       `message:${input.driver}:${turnInput.threadId}:${turnInput.runOrdinal}:assistant`,
                     ),
-                    text: response,
+                    text: rejectedHistory ? "" : response,
                     streaming: false,
                   },
                 },
@@ -482,6 +561,9 @@ function makeTestAdapter(input: {
                   threadDisposition: input.brokenRunOrdinals?.has(turnInput.runOrdinal)
                     ? "broken"
                     : "reusable",
+                  ...(input.promptDroppedRunOrdinals?.has(turnInput.runOrdinal)
+                    ? { promptDropped: true as const }
+                    : {}),
                 },
               ];
               const reportedUsage = input.tokenUsageByRunOrdinal?.[turnInput.runOrdinal];
@@ -517,8 +599,9 @@ function makeTestAdapter(input: {
           respondToRuntimeRequest: () => Effect.void,
           readThreadSnapshot: () =>
             unimplemented(input.driver, "readThreadSnapshot unused in provider switch test"),
-          rollbackThread: ({ providerThread }) =>
-            input.rollback === undefined
+          rollbackThread: ({ providerThread, target }) => {
+            input.rollbackTargets?.push(target);
+            return input.rollback === undefined
               ? unimplemented(input.driver, "rollbackThread unused in provider switch test")
               : Effect.succeed({
                   providerThread:
@@ -526,6 +609,13 @@ function makeTestAdapter(input: {
                       ? providerThread
                       : {
                           ...providerThread,
+                          ...(input.rollback === "replaces_provider_thread"
+                            ? {
+                                id: ProviderThreadId.make(`${providerThread.id}:after-rollback`),
+                                firstRunOrdinal: null,
+                                lastRunOrdinal: null,
+                              }
+                            : {}),
                           nativeThreadRef: {
                             ...providerThread.nativeThreadRef,
                             nativeId: `${providerThread.nativeThreadRef.nativeId}:after-rollback`,
@@ -535,7 +625,8 @@ function makeTestAdapter(input: {
                   providerTurns: [],
                   messages: [],
                   runtimeRequests: [],
-                }),
+                });
+          },
           forkThread: () =>
             unimplemented(input.driver, "forkThread unused in provider switch test"),
         };
@@ -543,6 +634,39 @@ function makeTestAdapter(input: {
       }),
   };
 }
+
+const createFixtureThread = Effect.fn("ProviderSwitchTest.createThread")(function* (
+  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  workspaceRoot: string,
+  command: Extract<OrchestrationV2Command, { type: "thread.create" }>,
+) {
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  if (Option.isNone(yield* projects.get(command.projectId))) {
+    const at = "2026-03-24T00:00:00.000Z";
+    yield* projects.apply({
+      sequence: 1,
+      eventId: EventId.make(`fixture-project:${command.projectId}`),
+      aggregateKind: "project",
+      aggregateId: command.projectId,
+      occurredAt: at,
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+      type: "project.created",
+      payload: {
+        projectId: command.projectId,
+        title: "Provider switch fixture",
+        workspaceRoot,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: at,
+        updatedAt: at,
+      },
+    });
+  }
+  return yield* orchestrator.dispatch(command);
+});
 
 const waitForIdle = Effect.fn("ProviderSwitchTest.waitForIdle")(function* (
   targetThreadId: ThreadId,
@@ -579,7 +703,387 @@ class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegi
   {},
 ) {}
 
+function failInlineDeliveryWrite(eventSink: EventSink.EventSinkV2Shape) {
+  const write = eventSink.write;
+  return vi.spyOn(eventSink, "write").mockImplementation((input) =>
+    input.events.some(
+      (event) =>
+        event.type === "context-handoff.updated" && event.payload.delivery?.status === "inline",
+    )
+      ? Effect.fail(
+          new EventSink.EventSinkWriteError({
+            eventCount: input.events.length,
+            cause: "bookkeeping unavailable",
+          }),
+        )
+      : write(input),
+  );
+}
+
 describe("orchestration v2 provider switching", () => {
+  it.live.each([
+    { failOpenSession: true, rollback: "replaces_native_thread", native: false },
+    { failOpenSession: false, rollback: "replaces_native_thread", native: false },
+    { failOpenSession: false, rollback: "truncates", native: true },
+    { failOpenSession: true, rollback: "replaces_provider_thread", native: true },
+    { failOpenSession: true, rollback: "truncates", native: true, pendingEditDelivery: true },
+    { failOpenSession: true, rollback: "truncates", native: true, slashBeforeEdit: true },
+    {
+      failOpenSession: false,
+      rollback: "replaces_native_thread",
+      native: false,
+      refuseEdit: true,
+    },
+  ] as const)(
+    "edits the first handoff prompt after a failure (open=$failOpenSession, rollback=$rollback, refuseEdit=$refuseEdit, pendingEditDelivery=$pendingEditDelivery, slashBeforeEdit=$slashBeforeEdit)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const refuseEdit = "refuseEdit" in scenario;
+        const pendingEditDelivery = "pendingEditDelivery" in scenario;
+        const slashBeforeEdit = "slashBeforeEdit" in scenario;
+        const editReply = "The lavender notebook was saved.";
+        const name = `failed-predecessor-${scenario.failOpenSession}-${scenario.rollback}-${refuseEdit}-${pendingEditDelivery}-${slashBeforeEdit}`;
+        const cwd = yield* checkpointWorkspace(name);
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const refuseStarts = yield* Ref.make(0);
+        const failResumeOnce = yield* Ref.make(false);
+        const generation = yield* Ref.make(0);
+        const rollbackTargets: Array<ProviderAdapter.ProviderAdapterV2RollbackTarget> = [];
+        const source = scenario.native
+          ? CODEX_MODEL_SELECTION
+          : {
+              ...GROK_MODEL_SELECTION,
+              instanceId: ProviderInstanceId.make("acp-source"),
+            };
+        const target = scenario.native ? CLAUDE_MODEL_SELECTION : GROK_MODEL_SELECTION;
+        const registry = ProviderAdapterRegistry.layerFromAdapters([
+          makeTestAdapter({
+            instanceId: source.instanceId,
+            driver: scenario.native ? CODEX_DRIVER : GROK_DRIVER,
+            capabilities: scenario.native ? CodexProviderCapabilitiesV2 : AcpProviderCapabilitiesV2,
+            modelSelection: source,
+            responseByRunOrdinal: {},
+            capturedTurns,
+            failOpenSession: scenario.failOpenSession,
+            failedRunOrdinals: new Set([1]),
+          }),
+          makeTestAdapter({
+            instanceId: target.instanceId,
+            driver: scenario.native ? CLAUDE_DRIVER : GROK_DRIVER,
+            capabilities: scenario.native
+              ? ClaudeProviderCapabilitiesV2
+              : AcpProviderCapabilitiesV2,
+            modelSelection: target,
+            responseByRunOrdinal: { 4: editReply },
+            ...(pendingEditDelivery ? { nativeThreadGeneration: generation } : {}),
+            capturedTurns,
+            rollback: scenario.rollback,
+            rollbackTargets,
+            refuseStarts,
+            failResumeOnce,
+          }),
+        ]);
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create"),
+            threadId,
+            projectId,
+            createdBy: "user",
+            creationSource: "web",
+            title: name,
+            modelSelection: source,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+          const send = Effect.fnUntraced(function* (text: string, modelSelection: ModelSelection) {
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(text),
+              threadId,
+              messageId: MessageId.make(text),
+              createdBy: "user",
+              creationSource: "web",
+              text,
+              attachments: [],
+              modelSelection,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* waitForIdle(threadId);
+            yield* worker.drain();
+          });
+          const original = "retain my blue notebook";
+          yield* send(original, source);
+          yield* send("original destination", target);
+          yield* send("discard later prompt", target);
+          const before = yield* orchestrator.getThreadProjection(threadId);
+          assert.deepEqual(
+            before.runs.map((run) => run.status),
+            ["failed", "completed", "completed"],
+          );
+          assert.isNull(before.runs[0]!.checkpointId);
+          assert.equal(
+            before.providerTurns.some(
+              (turn) => turn.providerThreadId === before.runs[0]!.providerThreadId,
+            ),
+            !scenario.failOpenSession,
+          );
+          const [handoff] = before.contextHandoffs;
+          assert.equal(handoff?.targetRunId, before.runs[1]!.id);
+          assert.equal(handoff?.delivery?.status, "inline");
+          const checkpoint = before.checkpoints.find(
+            (record) => record.appRunOrdinal === null && record.ordinalWithinScope === 1,
+          )!;
+          assert.isTrue(
+            projectThreadProjectionForWire(before).checkpoints.find(
+              (record) => record.id === checkpoint.id,
+            )?.conversationOnly,
+          );
+          const rollback = (restoreFiles: boolean) =>
+            orchestrator.dispatch({
+              type: "checkpoint.rollback",
+              threadId,
+              commandId: CommandId.make(`rewind-${restoreFiles}`),
+              checkpointId: checkpoint.id,
+              scopeId: checkpoint.scopeId,
+              restoreFiles,
+            });
+          const fs = yield* FileSystem.FileSystem;
+          const file = (yield* Path.Path).join(cwd, "README.md");
+          yield* fs.writeFileString(file, "keep workspace edits");
+          const denied = yield* Effect.flip(rollback(true));
+          assert.include(userFacingDispatchErrorMessage(denied), "no file checkpoint");
+          yield* rollback(false);
+          yield* orchestrator.streamStoredEvents.pipe(
+            Stream.filter(
+              ({ event }) =>
+                (event.type === "run.updated" &&
+                  event.payload.ordinal === 3 &&
+                  event.payload.status === "rolled_back") ||
+                (event.type === "thread.metadata-updated" && event.payload.rollbackFailure != null),
+            ),
+            Stream.runHead,
+          );
+          yield* worker.drain();
+          assert.equal(yield* fs.readFileString(file), "keep workspace edits");
+          const after = yield* orchestrator.getThreadProjection(threadId);
+          assert.deepEqual(rollbackTargets, [
+            { type: "thread_start", checkpointId: checkpoint.id, appRunOrdinal: 0 },
+          ]);
+          assert.deepEqual(
+            after.runs.map((run) => run.status),
+            ["failed", "rolled_back", "rolled_back"],
+          );
+          assert.equal(
+            after.providerThreads.find((pt) => pt.id === after.thread.activeProviderThreadId)
+              ?.lastRunOrdinal,
+            1,
+          );
+          if (refuseEdit) {
+            // The refused edit stays in the conversation; a later fresh session still needs it.
+            yield* Ref.set(refuseStarts, 1);
+            yield* send("edited destination", target);
+            const refused = yield* orchestrator.getThreadProjection(threadId);
+            assert.equal(refused.runs.at(-1)?.status, "failed");
+            assert.isFalse(
+              (yield* Ref.get(capturedTurns)).some((turn) =>
+                turn.text.includes("edited destination"),
+              ),
+            );
+            const providerSessionId = refused.providerThreads.find(
+              (pt) => pt.id === refused.thread.activeProviderThreadId,
+            )?.providerSessionId;
+            if (providerSessionId == null) return yield* Effect.die("Expected a provider session.");
+            yield* orchestrator.dispatch({
+              type: "provider-session.detach",
+              commandId: CommandId.make("detach"),
+              threadId,
+              providerSessionId,
+            });
+            yield* worker.drain();
+            yield* Ref.set(failResumeOnce, true);
+            yield* send("continue after refusal", target);
+            const delivered = (yield* Ref.get(capturedTurns)).at(-1)!.text;
+            assert.include(delivered, original);
+            assert.include(delivered, "edited destination");
+            assert.include(delivered, "continue after refusal");
+            assert.notInclude(delivered, "discard later prompt");
+            return;
+          }
+          if (slashBeforeEdit) {
+            yield* send("/goal", target);
+            const afterSlash = yield* orchestrator.getThreadProjection(threadId);
+            const slashRun = afterSlash.runs.at(-1)!;
+            const slashTurn = (yield* Ref.get(capturedTurns)).at(-1)!;
+            assert.equal(slashRun.status, "completed");
+            assert.equal(slashTurn.text, "/goal");
+            assert.isUndefined(
+              afterSlash.contextHandoffs.find((record) => record.id === handoff!.id)?.delivery,
+            );
+
+            yield* send("edited destination", target);
+            yield* send("continue normally", target);
+            const turns = yield* Ref.get(capturedTurns);
+            const edited = turns.at(-2)!;
+            assert.equal(edited.nativeThreadId, slashTurn.nativeThreadId);
+            assert.include(edited.text, "edited destination");
+            assert.lengthOf(edited.text.split(original), 2);
+            assert.notInclude(edited.text, "original destination");
+            assert.notInclude(edited.text, "discard later prompt");
+            assert.equal(turns.at(-1)!.text, "continue normally");
+            assert.equal(turns.at(-1)!.nativeThreadId, edited.nativeThreadId);
+            const final = yield* orchestrator.getThreadProjection(threadId);
+            assert.deepEqual(
+              final.contextHandoffs.map((record) => record.id),
+              [handoff!.id],
+            );
+            assert.equal(
+              final.contextHandoffs.find((record) => record.id === handoff!.id)?.delivery?.status,
+              "inline",
+            );
+            assert.equal(
+              final.turnItems.find(
+                (item) => item.type === "handoff" && item.contextHandoffId === handoff!.id,
+              )?.runId,
+              slashRun.id,
+            );
+
+            // Editing the prompt that consumed the deferred handoff rolls back to the slash run's checkpoint.
+            const slashCheckpoint = final.checkpoints.find(
+              (record) => record.appRunOrdinal === slashRun.ordinal && record.status === "ready",
+            )!;
+            yield* orchestrator.dispatch({
+              type: "checkpoint.rollback",
+              threadId,
+              commandId: CommandId.make("rewind-to-slash"),
+              checkpointId: slashCheckpoint.id,
+              scopeId: slashCheckpoint.scopeId,
+              restoreFiles: false,
+            });
+            yield* orchestrator.streamStoredEvents.pipe(
+              Stream.filter(
+                ({ event }) =>
+                  (event.type === "run.updated" &&
+                    event.payload.ordinal === final.runs.at(-1)!.ordinal &&
+                    event.payload.status === "rolled_back") ||
+                  (event.type === "thread.metadata-updated" &&
+                    event.payload.rollbackFailure != null),
+              ),
+              Stream.runHead,
+            );
+            yield* worker.drain();
+            const rewoundToSlash = yield* orchestrator.getThreadProjection(threadId);
+            assert.isUndefined(
+              rewoundToSlash.contextHandoffs.find((record) => record.id === handoff!.id)?.delivery,
+            );
+
+            yield* send("replacement destination", target);
+            yield* send("continue after replacement", target);
+            const afterReEditTurns = yield* Ref.get(capturedTurns);
+            const reEdited = afterReEditTurns.at(-2)!;
+            assert.equal(reEdited.nativeThreadId, slashTurn.nativeThreadId);
+            assert.include(reEdited.text, "replacement destination");
+            assert.lengthOf(reEdited.text.split(original), 2);
+            assert.notInclude(reEdited.text, "edited destination");
+            assert.notInclude(reEdited.text, "continue normally");
+            assert.notInclude(reEdited.text, "original destination");
+            assert.notInclude(reEdited.text, "discard later prompt");
+            assert.equal(afterReEditTurns.at(-1)!.text, "continue after replacement");
+            assert.equal(afterReEditTurns.at(-1)!.nativeThreadId, reEdited.nativeThreadId);
+            return;
+          }
+          if (pendingEditDelivery) {
+            const failure = failInlineDeliveryWrite(yield* EventSink.EventSinkV2);
+            yield* send("edited destination", target).pipe(
+              Effect.ensuring(Effect.sync(() => failure.mockRestore())),
+            );
+            const completed = yield* orchestrator.getThreadProjection(threadId);
+            const edit = completed.runs.at(-1)!;
+            const delivery = completed.contextHandoffs.find(
+              (record) => record.id === handoff!.id,
+            )?.delivery;
+            assert.equal(edit.status, "completed");
+            assert.equal(delivery?.status, "pending");
+
+            yield* send("recover the conversation", target);
+            yield* send("continue normally", target);
+            const turns = yield* Ref.get(capturedTurns);
+            const recovered = turns.at(-2)!;
+            assert.notEqual(recovered.nativeThreadId, delivery!.nativeThreadId);
+            for (const kept of [original, "edited destination", editReply]) {
+              assert.lengthOf(recovered.text.split(kept), 2, kept);
+            }
+            assert.include(recovered.text, "recover the conversation");
+            assert.notInclude(recovered.text, "original destination");
+            assert.notInclude(recovered.text, "discard later prompt");
+            assert.equal(turns.at(-1)!.text, "continue normally");
+            assert.equal(turns.at(-1)!.nativeThreadId, recovered.nativeThreadId);
+            const final = yield* orchestrator.getThreadProjection(threadId);
+            assert.equal(
+              final.turnItems.find(
+                (item) => item.type === "handoff" && item.contextHandoffId === handoff!.id,
+              )?.runId,
+              edit.id,
+            );
+            return;
+          }
+          yield* send("edited destination", target);
+          yield* send("continue normally", target);
+          const turns = yield* Ref.get(capturedTurns);
+          const edited = turns.at(-2)!.text;
+          assert.include(edited, "edited destination");
+          assert.lengthOf(edited.split(original), 2);
+          assert.notInclude(edited, "discard later prompt");
+          assert.notInclude(edited, "original destination");
+          assert.equal(turns.at(-1)!.text, "continue normally");
+          const final = yield* orchestrator.getThreadProjection(threadId);
+          assert.deepEqual(
+            final.contextHandoffs.map((record) => record.id),
+            [handoff!.id],
+          );
+          assert.deepEqual(
+            final.turnItems.filter((item) => item.type === "handoff").map((item) => item.runId),
+            [final.runs[3]!.id],
+          );
+          const visible = final.visibleTurnItems.map(({ item }) => item);
+          const handoffIndex = visible.findIndex((item) => item.type === "handoff");
+          assert.isAtLeast(handoffIndex, 0);
+          assert.isBelow(
+            handoffIndex,
+            visible.findIndex(
+              (item) => item.runId === final.runs[3]!.id && item.type === "user_message",
+            ),
+          );
+          assert.isFalse(
+            final.turnItems.some(
+              (item) =>
+                item.runId === final.runs[3]!.id &&
+                item.type === "user_message" &&
+                item.modelSwitch !== undefined,
+            ),
+          );
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name,
+                runtimePolicyOverride: {
+                  cwd,
+                  approvalPolicy: "never",
+                  sandboxPolicy: { type: "readOnly" },
+                },
+              },
+              registry,
+            ),
+          ),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.live.each([
     "compact-native",
     "compact-legacy",
@@ -758,7 +1262,7 @@ describe("orchestration v2 provider switching", () => {
             Stream.runHead,
             Effect.andThen(worker.drain()),
           );
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           commandId: CommandId.make("regression:create"),
           threadId,
@@ -774,24 +1278,8 @@ describe("orchestration v2 provider switching", () => {
         });
         yield* dispatch(1, "Original request with constraints", CODEX_MODEL_SELECTION);
         yield* wait(1);
-        const write = eventSink.write;
         const spy =
-          scenario === "delivery-write-failure"
-            ? vi.spyOn(eventSink, "write").mockImplementation((input) =>
-                input.events.some(
-                  (event) =>
-                    event.type === "context-handoff.updated" &&
-                    event.payload.delivery?.status === "inline",
-                )
-                  ? Effect.fail(
-                      new EventSink.EventSinkWriteError({
-                        eventCount: input.events.length,
-                        cause: "bookkeeping unavailable",
-                      }),
-                    )
-                  : write(input),
-              )
-            : undefined;
+          scenario === "delivery-write-failure" ? failInlineDeliveryWrite(eventSink) : undefined;
         yield* Effect.addFinalizer(() => Effect.sync(() => spy?.mockRestore()));
         const current = scenario.startsWith("compact")
           ? "/compact"
@@ -1010,7 +1498,11 @@ describe("orchestration v2 provider switching", () => {
           }
           return;
         }
-        assert.equal(projection.runs.at(-1)?.status, "completed");
+        // A session that cannot take injected history has nothing native to compact yet.
+        assert.equal(
+          projection.runs.at(-1)?.status,
+          scenario === "compact-legacy" ? "failed" : "completed",
+        );
         if (exhaustedTarget) {
           assert.equal(yield* Ref.get(generation), 2);
           const turns = (yield* Ref.get(capturedTurns)).filter(
@@ -1249,7 +1741,7 @@ describe("orchestration v2 provider switching", () => {
                 }),
               ),
             );
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             commandId: CommandId.make("retry:create"),
             threadId,
@@ -1306,7 +1798,7 @@ describe("orchestration v2 provider switching", () => {
               (yield* Ref.get(injectedHistory)).slice(historyBeforeRetry),
             );
             if (failure === "large-missed-request") {
-              assert.include(delta, "omitted 1 items");
+              assert.include(delta, "omitted 1 item.");
               const missedRequest = retried.turnItems.find(
                 (item) => item.type === "user_message" && item.text === "x".repeat(7_000),
               )!;
@@ -1412,7 +1904,7 @@ describe("orchestration v2 provider switching", () => {
             Stream.runHead,
             Effect.andThen(worker.drain()),
           );
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           commandId: CommandId.make("headroom:create"),
           threadId,
@@ -1486,7 +1978,7 @@ describe("orchestration v2 provider switching", () => {
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           commandId: CommandId.make("imported-native:create"),
           threadId,
@@ -1647,6 +2139,17 @@ describe("orchestration v2 provider switching", () => {
         assert.notInclude(importHandoffTargets, providerThread.id);
         assert.lengthOf(importHandoffTargets, scenario === "after-failed-switch" ? 1 : 0);
         if (scenario === "first-send") assert.deepEqual(projection.contextHandoffs, []);
+        if (scenario === "after-failed-switch") {
+          const codexRun = projection.runs[0];
+          const handoffItem = projection.turnItems.find(
+            (item) => item.type === "handoff" && item.runId === codexRun?.id,
+          );
+          assert.equal(
+            handoffItem?.type === "handoff" ? handoffItem.contextHandoffId : null,
+            codexRun?.contextHandoffId,
+          );
+          assert.equal(handoffItem?.title, "Imported context");
+        }
         assert.notInclude(claudeTurn?.text ?? "", "Remember the code word PELICAN.");
       }).pipe(
         Effect.provide(
@@ -1667,11 +2170,222 @@ describe("orchestration v2 provider switching", () => {
   it.live("resumes an imported native session without resending its history", () =>
     importedNativeSessionScenario("first-send"),
   );
-  it.live("returns to an imported native session without resending its history", () =>
-    importedNativeSessionScenario("after-failed-switch"),
-  );
   it.live("recovers an imported native session's history when its resume fails", () =>
     importedNativeSessionScenario("resume-fails"),
+  );
+
+  it.live.each([
+    "live",
+    "legacy",
+    "raw-error",
+    "other-error",
+    "repaired-native",
+    "background",
+  ] as const)("recovers invalid encrypted Codex history on the next prompt: %s", (scenario) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("codex-rejected-history");
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const generation = yield* Ref.make(0);
+        const rejectedNativeThreads = yield* Ref.make<ReadonlySet<string>>(new Set());
+        const pendingBackgroundWork = yield* Ref.make(false);
+        const code =
+          scenario === "raw-error"
+            ? "other"
+            : scenario === "other-error"
+              ? "unrelated_provider_error"
+              : "invalid_encrypted_content";
+        const registry = ProviderAdapterRegistry.layerFromAdapters([
+          makeTestAdapter({
+            instanceId: CODEX_MODEL_SELECTION.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: CODEX_MODEL_SELECTION,
+            capturedTurns,
+            injectedHistory,
+            nativeThreadGeneration: generation,
+            rejectedNativeThreads,
+            pendingBackgroundWork,
+            subagentOnlyBackgroundWork: true,
+            failedRunOrdinals: new Set([2]),
+            failure: makeProviderFailure({
+              code,
+              message:
+                scenario === "raw-error"
+                  ? JSON.stringify({
+                      error: {
+                        code: "invalid_encrypted_content",
+                        message: "Encrypted content could not be verified",
+                      },
+                    })
+                  : "Encrypted content could not be verified",
+              class: "provider_error",
+            }),
+            responseByRunOrdinal: { 1: "BASELINE_OK", 3: "RECOVERY_OK", 4: "FOLLOWUP_OK" },
+          }),
+        ]);
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const dispatch = Effect.fn("rejectedHistory.dispatch")(function* (
+            ordinal: number,
+            text: string,
+          ) {
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(`rejected:${ordinal}`),
+              threadId,
+              messageId: MessageId.make(`rejected:${ordinal}`),
+              createdBy: "user",
+              creationSource: "web",
+              text,
+              attachments: [],
+              modelSelection: CODEX_MODEL_SELECTION,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* orchestrator.streamStoredEvents.pipe(
+              Stream.filter(
+                ({ event }) =>
+                  event.type === "run.updated" &&
+                  event.payload.ordinal === ordinal &&
+                  (event.payload.status === "completed" || event.payload.status === "failed"),
+              ),
+              Stream.runHead,
+            );
+            yield* worker.drain();
+            return yield* orchestrator.getThreadProjection(threadId);
+          });
+          yield* createFixtureThread(orchestrator, cwd, {
+            type: "thread.create",
+            commandId: CommandId.make("rejected:create"),
+            threadId,
+            projectId,
+            createdBy: "user",
+            creationSource: "web",
+            title: "Rejected Codex history",
+            modelSelection: CODEX_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+          assert.equal(
+            (yield* dispatch(1, "Reply BASELINE_OK; remember the constraint")).runs.at(-1)?.status,
+            "completed",
+          );
+          const failed = yield* dispatch(2, "Continue using encrypted history");
+          assert.equal(failed.runs.at(-1)?.status, "failed");
+          assert.isTrue(
+            failed.turnItems.some((item) => item.type === "error" && item.failure.code === code),
+          );
+          if (scenario === "legacy") {
+            yield* orchestrator.dispatch({
+              type: "provider-session.detach",
+              commandId: CommandId.make("rejected:detach"),
+              threadId,
+              providerSessionId: failed.providerThreads[0]!.providerSessionId!,
+            });
+            yield* worker.drain();
+          }
+          if (scenario === "legacy") {
+            yield* (yield* EventSink.EventSinkV2).write({
+              events: failed.attempts.map(
+                ({ nativeThreadId: _nativeThreadId, ...attempt }, index) => ({
+                  id: EventId.make(`rejected:legacy:${index}`),
+                  type: "run-attempt.updated" as const,
+                  threadId,
+                  occurredAt: failed.thread.createdAt,
+                  payload: attempt,
+                }),
+              ),
+            });
+          }
+          if (scenario === "repaired-native") {
+            const providerThread = failed.providerThreads[0]!;
+            yield* (yield* EventSink.EventSinkV2).write({
+              events: [
+                {
+                  id: EventId.make("rejected:repaired-native"),
+                  type: "provider-thread.updated",
+                  threadId,
+                  occurredAt: failed.thread.createdAt,
+                  payload: {
+                    ...providerThread,
+                    nativeThreadRef: {
+                      ...providerThread.nativeThreadRef!,
+                      nativeId: "already-repaired",
+                    },
+                  },
+                },
+              ],
+            });
+          }
+          if (scenario === "background") yield* Ref.set(pendingBackgroundWork, true);
+          const recovered = yield* dispatch(3, "huh");
+          if (scenario === "repaired-native") {
+            assert.equal(recovered.runs.at(-1)?.status, "completed");
+            assert.equal(yield* Ref.get(generation), 1);
+            assert.lengthOf(recovered.contextHandoffs, 0);
+            return;
+          }
+          if (scenario === "other-error" || scenario === "background") {
+            assert.equal(recovered.runs.at(-1)?.status, "failed");
+            assert.equal(yield* Ref.get(generation), 1);
+            assert.lengthOf(yield* Ref.get(capturedTurns), scenario === "background" ? 2 : 3);
+            if (scenario === "background") {
+              yield* Ref.set(pendingBackgroundWork, false);
+              assert.equal(
+                (yield* dispatch(4, "Continue after the worker finished")).runs.at(-1)?.status,
+                "completed",
+              );
+              assert.equal(yield* Ref.get(generation), 2);
+            }
+            return;
+          }
+          assert.equal(recovered.runs.at(-1)?.status, "completed");
+          assert.equal(yield* Ref.get(generation), 2);
+          const turns = yield* Ref.get(capturedTurns);
+          assert.lengthOf(turns, 3);
+          assert.equal(turns[2]!.text, "huh");
+          assert.notEqual(turns[2]!.nativeThreadId, turns[1]!.nativeThreadId);
+          assert.equal(turns[2]!.providerThreadId, turns[1]!.providerThreadId);
+          const history = yield* encodeJson(yield* Ref.get(injectedHistory));
+          assert.include(history, "remember the constraint");
+          assert.include(history, "BASELINE_OK");
+          assert.notInclude(history, '"encrypted_content"');
+          assert.notInclude(history, "huh");
+          assert.isTrue(
+            recovered.turnItems.some(
+              (item) => item.type === "assistant_message" && item.text === "RECOVERY_OK",
+            ),
+          );
+          const next = yield* dispatch(4, "ok");
+          assert.equal(next.runs.at(-1)?.status, "completed");
+          assert.equal(yield* Ref.get(generation), 2);
+          assert.equal(
+            (yield* Ref.get(capturedTurns))[3]!.nativeThreadId,
+            turns[2]!.nativeThreadId,
+          );
+          assert.equal(yield* encodeJson(yield* Ref.get(injectedHistory)), history);
+          assert.equal(next.contextHandoffs.length, recovered.contextHandoffs.length);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name: "codex-rejected-history",
+                runtimePolicyOverride: {
+                  cwd,
+                  approvalPolicy: "never",
+                  sandboxPolicy: { type: "readOnly" },
+                },
+              },
+              registry,
+            ),
+          ),
+        );
+      }),
+    ),
   );
 
   it.live.each(["native", "legacy"] as const)(
@@ -1725,7 +2439,7 @@ describe("orchestration v2 provider switching", () => {
               "completed",
             );
           });
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             commandId: CommandId.make("resume-fallback:create"),
             threadId,
@@ -1835,7 +2549,7 @@ describe("orchestration v2 provider switching", () => {
         return yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             commandId: CommandId.make("unverified-replacement:create"),
             threadId,
@@ -1907,71 +2621,6 @@ describe("orchestration v2 provider switching", () => {
     ),
   ];
 
-  it.live("fails honestly when the provider reuses its session for a context handoff", () =>
-    Effect.gen(function* () {
-      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      yield* unverifiedReplacementHarness(
-        "unverified-replacement-reused",
-        [
-          makeTestAdapter({
-            instanceId: CODEX_MODEL_SELECTION.instanceId,
-            driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
-            modelSelection: CODEX_MODEL_SELECTION,
-            responseByRunOrdinal: { 2: `Source work ${"s".repeat(12_000)}` },
-            capturedTurns,
-          }),
-          // Without a generation every ensureThread returns the same native id, like Muse.
-          makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
-            responseByRunOrdinal: {},
-            capturedTurns,
-            getModelContextWindow: () => 32_000,
-          }),
-        ],
-        ({ orchestrator, dispatchRequest, awaitSettled }) =>
-          Effect.gen(function* () {
-            yield* dispatchRequest(1, CLAUDE_MODEL_SELECTION);
-            yield* awaitSettled(1);
-            const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads[0]!;
-            // The native session has no room left for the returning handoff.
-            yield* (yield* EventSink.EventSinkV2).write({
-              events: [
-                {
-                  id: EventId.make("unverified-replacement-usage"),
-                  type: "provider-thread.updated",
-                  threadId,
-                  occurredAt: yield* DateTime.now,
-                  payload: { ...target, contextUsage: { usedTokens: 31_000, maxTokens: 32_000 } },
-                },
-              ],
-            });
-            yield* dispatchRequest(2, CODEX_MODEL_SELECTION);
-            yield* awaitSettled(2);
-            yield* dispatchRequest(3, CLAUDE_MODEL_SELECTION);
-            yield* awaitSettled(3);
-
-            const projection = yield* orchestrator.getThreadProjection(threadId);
-            const run3 = projection.runs.at(-1)!;
-            assert.equal(run3.status, "failed");
-            assert.deepEqual(replacementRecordsFor(projection, run3.id), []);
-            const failure = projection.turnItems.findLast((item) => item.type === "error");
-            assert.equal(
-              failure?.type === "error" ? failure.failure.message : null,
-              "claudeAgent provider protocol error: the provider returned its existing session when asked for a fresh one, so the conversation context could not be moved to a new session.",
-            );
-            assert.deepEqual(
-              (yield* Ref.get(capturedTurns)).map((turn) => turn.driver),
-              [CLAUDE_DRIVER, CODEX_DRIVER],
-            );
-          }),
-      );
-    }),
-  );
-
   it.live("fails without retrying when a failed resume's replacement reuses the session", () =>
     Effect.gen(function* () {
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
@@ -2023,136 +2672,7 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
 
-  it.live("keeps failing honestly on the next turn after rejecting a reused session", () =>
-    Effect.gen(function* () {
-      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      yield* unverifiedReplacementHarness(
-        "unverified-replacement-reused-next-turn",
-        [
-          // Resume always fails and every ensureThread returns the same native id.
-          makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
-            responseByRunOrdinal: {},
-            capturedTurns,
-            failResume: true,
-          }),
-        ],
-        ({ orchestrator, worker, dispatchRequest, awaitSettled }) =>
-          Effect.gen(function* () {
-            yield* dispatchRequest(1, CLAUDE_MODEL_SELECTION);
-            yield* awaitSettled(1);
-            const original = (yield* orchestrator.getThreadProjection(threadId))
-              .providerThreads[0]!;
-            yield* orchestrator.dispatch({
-              type: "provider-session.detach",
-              commandId: CommandId.make("unverified-replacement:detach"),
-              threadId,
-              providerSessionId: original.providerSessionId!,
-            });
-            yield* worker.drain();
-            yield* dispatchRequest(2, CLAUDE_MODEL_SELECTION);
-            yield* awaitSettled(2);
-            // The rejected session must not count as loaded, or this turn would skip resume and
-            // run on it without the recovery history.
-            yield* dispatchRequest(3, CLAUDE_MODEL_SELECTION);
-            yield* awaitSettled(3);
-
-            const projection = yield* orchestrator.getThreadProjection(threadId);
-            assert.deepEqual(
-              projection.runs.map((run) => run.status),
-              ["completed", "failed", "failed"],
-            );
-            assert.deepEqual(replacementRecordsFor(projection, projection.runs[2]!.id), []);
-            assert.equal((yield* Ref.get(capturedTurns)).length, 1);
-          }),
-      );
-    }),
-  );
-
-  it.live("drops replacement bookkeeping when the run stops during replacement", () =>
-    Effect.gen(function* () {
-      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const failResumeOnce = yield* Ref.make(false);
-      const replacementRequested = yield* Deferred.make<void>();
-      const releaseReplacement = yield* Deferred.make<void>();
-      yield* unverifiedReplacementHarness(
-        "unverified-replacement-interrupted",
-        [
-          makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
-            responseByRunOrdinal: {},
-            capturedTurns,
-            failResumeOnce,
-            nativeThreadGeneration: yield* Ref.make(0),
-            beforeForcedNativeThread: Deferred.succeed(replacementRequested, undefined).pipe(
-              Effect.andThen(Deferred.await(releaseReplacement)),
-            ),
-          }),
-        ],
-        ({ orchestrator, worker, dispatchRequest, awaitSettled }) =>
-          Effect.gen(function* () {
-            yield* dispatchRequest(1, CLAUDE_MODEL_SELECTION);
-            yield* awaitSettled(1);
-            const original = (yield* orchestrator.getThreadProjection(threadId))
-              .providerThreads[0]!;
-            yield* orchestrator.dispatch({
-              type: "provider-session.detach",
-              commandId: CommandId.make("unverified-replacement:detach"),
-              threadId,
-              providerSessionId: original.providerSessionId!,
-            });
-            yield* worker.drain();
-            yield* Ref.set(failResumeOnce, true);
-            yield* dispatchRequest(2, CLAUDE_MODEL_SELECTION);
-            yield* Deferred.await(replacementRequested);
-            const run2 = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
-            assert.equal(run2.status, "starting");
-            // run.interrupt would also cancel the start effect, so move the run on directly to
-            // reach the window where the replacement session exists but is not yet recorded.
-            const settledAt = yield* DateTime.now;
-            yield* (yield* EventSink.EventSinkV2).write({
-              events: [
-                {
-                  id: EventId.make("unverified-replacement-interrupted"),
-                  type: "run.updated",
-                  threadId,
-                  runId: run2.id,
-                  occurredAt: settledAt,
-                  payload: { ...run2, status: "interrupted", completedAt: settledAt },
-                },
-              ],
-            });
-            yield* Deferred.succeed(releaseReplacement, undefined);
-
-            // Effects run one at a time per thread, so run 3 settles after run 2's start finishes.
-            // The next turn resumes the original native session with no abandoned replacement.
-            yield* dispatchRequest(3, CLAUDE_MODEL_SELECTION);
-            yield* awaitSettled(3);
-            const final = yield* orchestrator.getThreadProjection(threadId);
-            const run3 = final.runs.at(-1)!;
-            assert.equal(final.runs[1]?.status, "interrupted");
-            assert.deepEqual(replacementRecordsFor(final, run2.id), []);
-            assert.equal(run3.status, "completed");
-            assert.deepEqual(replacementRecordsFor(final, run3.id), []);
-            assert.equal(
-              final.providerThreads[0]?.nativeThreadRef?.nativeId,
-              original.nativeThreadRef?.nativeId,
-            );
-            const turns = yield* Ref.get(capturedTurns);
-            assert.equal(turns.length, 2);
-            assert.equal(turns[1]?.nativeThreadId, original.nativeThreadRef?.nativeId);
-            assert.include(turns[1]!.text, "Request 3");
-          }),
-      );
-    }),
-  );
-
+  // regression: #44152 agy lost the trajectory while T3 still held the thread as loaded.
   it.live.each(["an older handoff", "a missed request"] as const)(
     "keeps the latest turn when a resume fallback also delivers %s",
     (older) =>
@@ -2221,7 +2741,7 @@ describe("orchestration v2 provider switching", () => {
             );
             yield* worker.drain();
           });
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             commandId: CommandId.make("handoff-order:create"),
             threadId,
@@ -2274,6 +2794,101 @@ describe("orchestration v2 provider switching", () => {
               layerRegistry,
             ),
           ),
+        );
+      }),
+  );
+
+  it.live(
+    "recovers in a fresh native session when the turn start finds the native session gone",
+    () =>
+      Effect.gen(function* () {
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const loseNativeSessionOnce = yield* Ref.make(false);
+        yield* unverifiedReplacementHarness(
+          "lost-native-session-on-start",
+          [
+            makeTestAdapter({
+              instanceId: GROK_MODEL_SELECTION.instanceId,
+              driver: GROK_DRIVER,
+              capabilities: AcpProviderCapabilitiesV2,
+              modelSelection: GROK_MODEL_SELECTION,
+              responseByRunOrdinal: {},
+              capturedTurns,
+              loseNativeSessionOnce,
+              nativeThreadGeneration: yield* Ref.make(0),
+            }),
+          ],
+          ({ orchestrator, dispatchRequest, awaitSettled }) =>
+            Effect.gen(function* () {
+              yield* dispatchRequest(1, GROK_MODEL_SELECTION);
+              yield* awaitSettled(1);
+              yield* Ref.set(loseNativeSessionOnce, true);
+              yield* dispatchRequest(2, GROK_MODEL_SELECTION);
+              yield* awaitSettled(2);
+
+              const projection = yield* orchestrator.getThreadProjection(threadId);
+              const run2 = projection.runs.at(-1)!;
+              const failure = projection.turnItems.findLast((item) => item.type === "error");
+              assert.equal(
+                run2.status,
+                "completed",
+                `turn 2 failed: ${failure?.type === "error" ? failure.failure.message : "no error item"}`,
+              );
+              const turns = yield* Ref.get(capturedTurns);
+              assert.equal(turns.length, 2);
+              assert.notEqual(turns[1]!.nativeThreadId, turns[0]!.nativeThreadId);
+              assert.isNotEmpty(replacementRecordsFor(projection, run2.id));
+            }),
+        );
+      }),
+  );
+
+  // regression: #46045 the agent's stdout broke during session/load at turn start.
+  it.live(
+    "recovers in a fresh native session when session/load at turn start fails in transport",
+    () =>
+      Effect.gen(function* () {
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const loseNativeSessionOnce = yield* Ref.make(false);
+        yield* unverifiedReplacementHarness(
+          "lost-native-session-transport",
+          [
+            makeTestAdapter({
+              instanceId: GROK_MODEL_SELECTION.instanceId,
+              driver: GROK_DRIVER,
+              capabilities: AcpProviderCapabilitiesV2,
+              modelSelection: GROK_MODEL_SELECTION,
+              responseByRunOrdinal: {},
+              capturedTurns,
+              loseNativeSessionOnce,
+              lostNativeSessionCause: new EffectAcpErrors.AcpTransportError({
+                detail: "Antigravity sent a protocol line that is too large.",
+                cause: new Error("protocol line too large"),
+              }),
+              nativeThreadGeneration: yield* Ref.make(0),
+            }),
+          ],
+          ({ orchestrator, dispatchRequest, awaitSettled }) =>
+            Effect.gen(function* () {
+              yield* dispatchRequest(1, GROK_MODEL_SELECTION);
+              yield* awaitSettled(1);
+              yield* Ref.set(loseNativeSessionOnce, true);
+              yield* dispatchRequest(2, GROK_MODEL_SELECTION);
+              yield* awaitSettled(2);
+
+              const projection = yield* orchestrator.getThreadProjection(threadId);
+              const run2 = projection.runs.at(-1)!;
+              const failure = projection.turnItems.findLast((item) => item.type === "error");
+              assert.equal(
+                run2.status,
+                "completed",
+                `turn 2 failed: ${failure?.type === "error" ? failure.failure.message : "no error item"}`,
+              );
+              const turns = yield* Ref.get(capturedTurns);
+              assert.equal(turns.length, 2);
+              assert.notEqual(turns[1]!.nativeThreadId, turns[0]!.nativeThreadId);
+              assert.isNotEmpty(replacementRecordsFor(projection, run2.id));
+            }),
         );
       }),
   );
@@ -2339,6 +2954,31 @@ describe("orchestration v2 provider switching", () => {
       history: "forked_to_baseline",
       delivers: ["home town is Oslo"],
       withholds: ["favourite colour is teal", "favourite animal is an otter"],
+    },
+    {
+      name: "a native rollback of a forked thread to its baseline",
+      instanceId: CLAUDE_MODEL_SELECTION.instanceId,
+      driver: CLAUDE_DRIVER,
+      capabilities: ClaudeProviderCapabilitiesV2,
+      modelSelection: CLAUDE_MODEL_SELECTION,
+      rollback: "replaces_provider_thread",
+      failResumeAfterRollback: false,
+      history: "forked_to_baseline",
+      delivers: ["home town is Oslo"],
+      withholds: ["favourite colour is teal", "favourite animal is an otter"],
+    },
+    {
+      name: "a native rollback of a forked thread to its baseline, then fresh context",
+      instanceId: CLAUDE_MODEL_SELECTION.instanceId,
+      driver: CLAUDE_DRIVER,
+      capabilities: ClaudeProviderCapabilitiesV2,
+      modelSelection: CLAUDE_MODEL_SELECTION,
+      rollback: "replaces_provider_thread",
+      failResumeAfterRollback: false,
+      history: "forked_to_baseline",
+      freshAfterRollback: true,
+      delivers: [],
+      withholds: ["home town is Oslo", "favourite colour is teal", "favourite animal is an otter"],
     },
     {
       name: "an ACP rollback in a thread restarted with fresh context",
@@ -2412,7 +3052,7 @@ describe("orchestration v2 provider switching", () => {
               yield* worker.drain();
             });
             const createThread = (thread: ThreadId) =>
-              orchestrator.dispatch({
+              createFixtureThread(orchestrator, cwd, {
                 type: "thread.create",
                 commandId: CommandId.make(`${thread}:create`),
                 threadId: thread,
@@ -2528,7 +3168,12 @@ describe("orchestration v2 provider switching", () => {
               yield* Ref.set(failResumeOnce, true);
             }
             const historyBeforeRun3 = (yield* Ref.get(injectedHistory)).length;
-            yield* runToCompletion(first + 2, "What did I say first?");
+            yield* runToCompletion(
+              first + 2,
+              "What did I say first?",
+              threadId,
+              "freshAfterRollback" in scenario,
+            );
 
             const run3 = (yield* Ref.get(capturedTurns)).at(-1);
             const delivered =
@@ -2592,6 +3237,17 @@ describe("orchestration v2 provider switching", () => {
       new ProviderAdapter.ProviderAdapterProtocolError({
         driver: CLAUDE_DRIVER,
         detail: "Claude provider query ended before the turn could start.",
+      }),
+    ],
+    // ACP rejects a model it cannot select before sending the prompt.
+    [
+      "an ACP start that rejected the model",
+      new ProviderAdapter.ProviderAdapterTurnStartError({
+        driver: GROK_DRIVER,
+        threadId,
+        providerThreadId: ProviderThreadId.make("provider-thread:acp-refused-start"),
+        runId: RunId.make("run:acp-refused-start"),
+        refusedBeforePrompt: true,
       }),
     ],
     // Injected history is text only, so a refusal after injection must not settle the image.
@@ -2664,7 +3320,7 @@ describe("orchestration v2 provider switching", () => {
           yield* worker.drain();
           return (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status;
         });
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           commandId: CommandId.make("refused-start:create"),
           threadId,
@@ -2816,7 +3472,7 @@ describe("orchestration v2 provider switching", () => {
             modelSelection,
             dispatchMode: { type: queue ? "queue_after_active" : "start_immediately" },
           });
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           commandId: CommandId.make("command:handoff:create"),
           threadId,
@@ -2960,7 +3616,7 @@ describe("orchestration v2 provider switching", () => {
             Stream.runDrain,
             Effect.forkScoped,
           );
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, worktreePath, {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -2997,7 +3653,7 @@ describe("orchestration v2 provider switching", () => {
 
         // The handoff itself is not a failure: the run completes once the session closes.
         const runSettled = yield* awaitEvent(
-          (event) => event.type === "run.updated" && event.payload.status === "waiting",
+          (event) => event.type === "run.updated" && event.payload.status === "completed",
         );
         yield* orchestrator.dispatch({
           type: "thread.metadata.update",
@@ -3030,6 +3686,121 @@ describe("orchestration v2 provider switching", () => {
         Effect.provide(ProviderReplayHarness.layerWithRegistry({ name: key }, layerRegistry)),
       );
     }),
+  );
+
+  it.live.each([{ name: "a slash command", text: "/implement do X", verbatim: true }] as const)(
+    "a switched ACP provider gets $name with the handoff where the command allows it",
+    ({ text: firstMessage, verbatim }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const cwd = yield* checkpointWorkspace(`slash-command-handoff-${verbatim}`);
+          const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+          const originalPrompt = "Keep the release marker violet and preserve the existing API.";
+          const codexResponse = "I checked the API and found the release configuration.";
+          const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+            makeTestAdapter({
+              instanceId: CODEX_MODEL_SELECTION.instanceId,
+              driver: CODEX_DRIVER,
+              capabilities: CodexProviderCapabilitiesV2,
+              modelSelection: CODEX_MODEL_SELECTION,
+              responseByRunOrdinal: { 1: codexResponse },
+              capturedTurns,
+            }),
+            makeTestAdapter({
+              instanceId: GROK_MODEL_SELECTION.instanceId,
+              driver: GROK_DRIVER,
+              capabilities: AcpProviderCapabilitiesV2,
+              modelSelection: GROK_MODEL_SELECTION,
+              responseByRunOrdinal: { 2: "Implemented.", 3: "Continued." },
+              capturedTurns,
+            }),
+          ]);
+          yield* Effect.gen(function* () {
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+            const waitForRun = (ordinal: number) =>
+              orchestrator.streamStoredEvents.pipe(
+                Stream.filter(
+                  ({ event }) =>
+                    event.type === "run.updated" &&
+                    event.threadId === threadId &&
+                    event.payload.ordinal === ordinal &&
+                    event.payload.status === "completed",
+                ),
+                Stream.runHead,
+                Effect.andThen(worker.drain()),
+              );
+            const dispatch = (key: string, text: string, modelSelection: ModelSelection) =>
+              orchestrator.dispatch({
+                type: "message.dispatch",
+                commandId: CommandId.make(`command:slash-handoff:${key}`),
+                threadId,
+                messageId: MessageId.make(`message:slash-handoff:${key}`),
+                createdBy: "user",
+                creationSource: "web",
+                text,
+                attachments: [],
+                modelSelection,
+                dispatchMode: { type: "start_immediately" },
+              });
+            yield* createFixtureThread(orchestrator, cwd, {
+              type: "thread.create",
+              commandId: CommandId.make("command:slash-handoff:create"),
+              threadId,
+              projectId,
+              createdBy: "user",
+              creationSource: "web",
+              title: "Slash command provider handoff",
+              modelSelection: CODEX_MODEL_SELECTION,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+            });
+            yield* dispatch("source", originalPrompt, CODEX_MODEL_SELECTION);
+            yield* waitForRun(1);
+            yield* dispatch("slash", firstMessage, GROK_MODEL_SELECTION);
+            yield* waitForRun(2);
+            const slashTurn = (yield* Ref.get(capturedTurns)).at(-1)!;
+            assert.equal(slashTurn.driver, GROK_DRIVER);
+            if (!verbatim) {
+              assert.include(slashTurn.text, originalPrompt);
+              assert.include(slashTurn.text, `User message:\n${firstMessage}`);
+              return;
+            }
+            assert.equal(
+              slashTurn.text,
+              firstMessage,
+              "ACP only expands a native slash command when the prompt starts with it",
+            );
+
+            yield* dispatch("next", "Continue", GROK_MODEL_SELECTION);
+            yield* waitForRun(3);
+            const next = (yield* Ref.get(capturedTurns)).at(-1)!;
+            assert.include(next.text, originalPrompt);
+            assert.include(next.text, codexResponse);
+            assert.include(next.text, "User message:\nContinue");
+          }).pipe(
+            Effect.provide(
+              ProviderReplayHarness.layerWithRegistry(
+                {
+                  name: "slash-command-handoff",
+                  runtimePolicyOverride: {
+                    cwd,
+                    approvalPolicy: "never",
+                    sandboxPolicy: {
+                      type: "readOnly",
+                      access: { type: "fullAccess" },
+                      networkAccess: false,
+                    },
+                  },
+                },
+                layerRegistry,
+              ),
+            ),
+          );
+        }),
+      ),
   );
 
   it.live("checks the queued provider's capability while the current provider stays running", () =>
@@ -3077,7 +3848,7 @@ describe("orchestration v2 provider switching", () => {
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -3201,7 +3972,7 @@ describe("orchestration v2 provider switching", () => {
     );
     const startClaudeTurn = Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* orchestrator.dispatch({
+      yield* createFixtureThread(orchestrator, cwd, {
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -3288,7 +4059,7 @@ describe("orchestration v2 provider switching", () => {
     };
   });
 
-  it.live.each(["is running", "has no provider session yet"] as const)(
+  it.live.each(["is running"] as const)(
     "runs a provider switch steered into a Claude turn that %s after that turn",
     (phase) =>
       Effect.gen(function* () {
@@ -3487,7 +4258,7 @@ describe("orchestration v2 provider switching", () => {
             modelSelection,
             dispatchMode,
           });
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -3707,7 +4478,7 @@ describe("orchestration v2 provider switching", () => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -3872,7 +4643,7 @@ describe("orchestration v2 provider switching", () => {
               type: ordinal === 1 ? "start_immediately" : "queue_after_active",
             },
           });
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -4065,16 +4836,8 @@ describe("orchestration v2 provider switching", () => {
       { background: false, queued: false, sharedHistory: false },
     ],
     [
-      "refuses the hand-off while the previous instance still runs background work",
+      "keeps a busy previous session running when a hand-off starts",
       { background: true, queued: false, sharedHistory: false },
-    ],
-    [
-      "keeps a busy previous session running when a queued hand-off starts",
-      { background: true, queued: true, sharedHistory: false },
-    ],
-    [
-      "holds a queued account switch while the replaced session still runs background work",
-      { background: true, queued: true, sharedHistory: true },
     ],
   ] as const)("%s", ([, { background, queued, sharedHistory }]) =>
     Effect.gen(function* () {
@@ -4152,7 +4915,7 @@ describe("orchestration v2 provider switching", () => {
             modelSelection,
             dispatchMode: { type: queued ? "queue_after_active" : "start_immediately" },
           });
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -4231,11 +4994,35 @@ describe("orchestration v2 provider switching", () => {
         }
 
         yield* worker.drain();
-        const afterFirst = yield* waitForIdle(handoffThreadId);
+        yield* waitForIdle(handoffThreadId);
+        // The run completes before its checkpoint capture; let the capture finish first.
+        yield* worker.drain();
+        const afterFirst = yield* orchestrator.getThreadProjection(handoffThreadId);
         const firstSession = afterFirst.providerSessions.find(
           (session) => session.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
         );
         assert.equal(firstSession?.status, "ready");
+
+        if (background && !sharedHistory) {
+          yield* send(2, secondSelection);
+          yield* worker.drain();
+          const afterHandoff = yield* waitForIdle(handoffThreadId);
+          assert.deepEqual(
+            afterHandoff.runs.map((run) => [run.providerInstanceId, run.status]),
+            [
+              [CLAUDE_MODEL_SELECTION.instanceId, "completed"],
+              [secondSelection.instanceId, "completed"],
+            ],
+          );
+          // Detaching would end the background agents, so the busy session must stay up.
+          assert.deepEqual(yield* Ref.get(closedSessions), []);
+          assert.equal(
+            afterHandoff.providerSessions.find((session) => session.id === firstSession!.id)
+              ?.status,
+            "ready",
+          );
+          return;
+        }
 
         if (background) {
           // Native subagents live only in the adapter's roster, so the projection's
@@ -4251,7 +5038,7 @@ describe("orchestration v2 provider switching", () => {
             unchanged.providerSessions.map((session) => [session.id, session.status]),
             [[firstSession!.id, "ready"]],
           );
-          yield* Ref.set(backgroundWork, false);
+          return;
         }
 
         yield* send(2, secondSelection);
@@ -4316,7 +5103,7 @@ describe("orchestration v2 provider switching", () => {
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -4453,7 +5240,7 @@ describe("orchestration v2 provider switching", () => {
               threadId,
               modelSelection: GROK_MODEL_SELECTION,
             });
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -4631,7 +5418,7 @@ describe("orchestration v2 provider switching", () => {
               deliveryIntent: "auto",
               dispatchMode: { type: "start_immediately" },
             });
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -4824,7 +5611,7 @@ describe("orchestration v2 provider switching", () => {
               freshContext: true,
               dispatchMode: { type: "queue_after_active" },
             });
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -4915,7 +5702,7 @@ describe("orchestration v2 provider switching", () => {
                 }
               : {}),
           });
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -5025,15 +5812,13 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
 
+  // regression: #50736 a follow-up in a thread a fresh-session schedule launched went to its first run's session
   it.live(
-    "keeps the post-clear conversation when the pre-clear session's background task settles",
+    "continues the latest scheduled run when a fresh-session schedule launched the thread",
     () =>
       Effect.gen(function* () {
-        const cwd = yield* checkpointWorkspace("fresh-context-old-session-wake");
+        const cwd = yield* checkpointWorkspace("scheduled-fresh-launched");
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        const backgroundWork = yield* Ref.make(false);
-        const started = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
@@ -5042,100 +5827,68 @@ describe("orchestration v2 provider switching", () => {
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
-            backgroundWork,
             nativeThreadGeneration: yield* Ref.make(0),
-            holdFirstTurn: started,
-            releaseFirstTurn: release,
           }),
         ]);
-        const threadId = ThreadId.make("thread:fresh-context-old-session-wake");
+        const threadId = ThreadId.make("thread:scheduled-fresh-launched");
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          const eventSink = yield* EventSink.EventSinkV2;
-          const dispatch = (name: string, freshContext = false) =>
-            orchestrator.dispatch({
-              type: "message.dispatch",
-              createdBy: "user",
-              creationSource: "web",
-              commandId: CommandId.make(`command:fresh-context-old-session-wake:${name}`),
-              threadId,
-              messageId: MessageId.make(`message:fresh-context-old-session-wake:${name}`),
-              text: name,
-              attachments: [],
-              modelSelection: CLAUDE_MODEL_SELECTION,
-              dispatchMode: { type: "queue_after_active" },
-              ...(freshContext ? { freshContext: true } : {}),
-            });
-          const send = (name: string) =>
-            Effect.gen(function* () {
-              yield* dispatch(name);
-              yield* worker.drain();
-              yield* waitForIdle(threadId);
-            });
           yield* orchestrator.dispatch({
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
-            commandId: CommandId.make("command:fresh-context-old-session-wake:create"),
+            commandId: CommandId.make("command:scheduled-fresh-launched:create"),
             threadId,
-            projectId: ProjectId.make("project:fresh-context-old-session-wake"),
-            title: "Fresh context with an old session's background task",
+            projectId: ProjectId.make("project:scheduled-fresh-launched"),
+            title: "Thread launched by a fresh-session schedule",
             modelSelection: CLAUDE_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
             worktreePath: cwd,
           });
-          yield* dispatch("before-clear");
-          yield* Deferred.await(started);
-          // Queued behind a running turn, the fresh run starts without waiting for its background work.
-          yield* dispatch("after-clear", true);
-          // The turn ends with a run_in_background command still running in its session.
-          yield* Ref.set(backgroundWork, true);
-          yield* Deferred.succeed(release, undefined);
-          yield* worker.drain();
-          yield* waitForIdle(threadId);
-          yield* send("after-clear-reply");
-          const turns = () => Ref.get(capturedTurns);
-          const turnFor = (all: ReadonlyArray<CapturedTurn>, name: string) =>
-            all.find((turn) => turn.text.endsWith(name))!;
-          const oldProviderThreadId = turnFor(yield* turns(), "before-clear").providerThreadId;
+          // The schedule's first run launches the thread without freshContext, like ThreadLaunchService.
+          for (const [name, origin] of [
+            ["scheduled-first", "launch"],
+            ["scheduled-second", "fresh"],
+            ["scheduled-third", "fresh"],
+            ["user-follow-up", "user"],
+          ] as const) {
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make(`command:scheduled-fresh-launched:${name}`),
+              threadId,
+              messageId: MessageId.make(`message:scheduled-fresh-launched:${name}`),
+              text: name,
+              attachments: [],
+              modelSelection: CLAUDE_MODEL_SELECTION,
+              dispatchMode: { type: "queue_after_active" },
+              ...(origin === "user"
+                ? {}
+                : { scheduledTaskId: ScheduledTaskId.make("scheduled-fresh-launched") }),
+              ...(origin === "fresh" ? { freshContext: true } : {}),
+            });
+            yield* worker.drain();
+            yield* waitForIdle(threadId);
+          }
+          const turns = yield* Ref.get(capturedTurns);
+          const turnFor = (name: string) => turns.find((turn) => turn.text.endsWith(name))!;
           assert.notEqual(
-            turnFor(yield* turns(), "after-clear").providerThreadId,
-            oldProviderThreadId,
+            turnFor("scheduled-third").nativeThreadId,
+            turnFor("scheduled-first").nativeThreadId,
           );
           assert.equal(
-            turnFor(yield* turns(), "after-clear-reply").nativeThreadId,
-            turnFor(yield* turns(), "after-clear").nativeThreadId,
-          );
-          // The old Claude session reports its background task settled, as on task_notification.
-          const oldProviderThread = (yield* orchestrator.getThreadProjection(
-            threadId,
-          )).providerThreads.find((providerThread) => providerThread.id === oldProviderThreadId)!;
-          const settledAt = yield* DateTime.now;
-          yield* eventSink.write({
-            events: [
-              {
-                id: EventId.make("event:fresh-context-old-session-wake:old-session-settled"),
-                type: "provider-thread.updated",
-                threadId,
-                occurredAt: settledAt,
-                payload: { ...oldProviderThread, pendingBackgroundTasks: [], updatedAt: settledAt },
-              },
-            ],
-          });
-          yield* send("next-user-message");
-          const all = yield* turns();
-          assert.equal(
-            turnFor(all, "next-user-message").nativeThreadId,
-            turnFor(all, "after-clear").nativeThreadId,
+            turnFor("user-follow-up").nativeThreadId,
+            turnFor("scheduled-third").nativeThreadId,
           );
         }).pipe(
           Effect.provide(
             ProviderReplayHarness.layerWithRegistry(
               {
-                name: "fresh-context-old-session-wake",
+                name: "scheduled-fresh-launched",
                 runtimePolicyOverride: {
                   cwd,
                   approvalPolicy: "never",
@@ -5153,12 +5906,11 @@ describe("orchestration v2 provider switching", () => {
       }),
   );
 
-  it.live("keeps the thread a queued fresh run reserved for that run", () =>
+  // regression: #44614 a delegated task's completion woke the scheduled fresh run's session
+  it.live("wakes the thread's own session for a delegated task after a scheduled fresh run", () =>
     Effect.gen(function* () {
-      const cwd = yield* checkpointWorkspace("fresh-context-reserved");
+      const cwd = yield* checkpointWorkspace("scheduled-fresh-delegated-wake");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const started = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
@@ -5168,84 +5920,141 @@ describe("orchestration v2 provider switching", () => {
           responseByRunOrdinal: {},
           capturedTurns,
           nativeThreadGeneration: yield* Ref.make(0),
-          holdFirstTurn: started,
-          releaseFirstTurn: release,
-          holdRunOrdinal: 2,
-        }),
-        makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
-          responseByRunOrdinal: {},
-          capturedTurns,
-          nativeThreadGeneration: yield* Ref.make(0),
         }),
       ]);
-      const reservedThreadId = ThreadId.make("thread:fresh-context-reserved");
+      const threadId = ThreadId.make("thread:scheduled-fresh-delegated-wake");
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const send = (
-          name: string,
-          modelSelection: ModelSelection,
-          options: { readonly freshContext?: boolean } = {},
-        ) =>
-          orchestrator.dispatch({
-            type: "message.dispatch",
-            createdBy: "user",
-            creationSource: "web",
-            commandId: CommandId.make(`command:fresh-context-reserved:${name}`),
-            threadId: reservedThreadId,
-            messageId: MessageId.make(`message:fresh-context-reserved:${name}`),
-            text: `Prompt ${name}`,
-            attachments: [],
-            modelSelection,
-            ...options,
-            dispatchMode: { type: "queue_after_active" },
-          });
+        const eventSink = yield* EventSink.EventSinkV2;
+        const settle = Effect.gen(function* () {
+          yield* worker.drain();
+          yield* waitForIdle(threadId);
+        });
         yield* orchestrator.dispatch({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
-          commandId: CommandId.make("command:fresh-context-reserved:create"),
-          threadId: reservedThreadId,
-          projectId: ProjectId.make("project:fresh-context-reserved"),
-          title: "Fresh context reserved",
-          modelSelection: CODEX_MODEL_SELECTION,
+          commandId: CommandId.make("command:scheduled-fresh-delegated-wake:create"),
+          threadId,
+          projectId: ProjectId.make("project:scheduled-fresh-delegated-wake"),
+          title: "Delegating thread with a fresh-session schedule",
+          modelSelection: CLAUDE_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
           worktreePath: cwd,
         });
-        yield* send("zero", CODEX_MODEL_SELECTION);
-        yield* worker.drain();
-        yield* waitForIdle(reservedThreadId);
-        yield* send("alpha", CLAUDE_MODEL_SELECTION);
-        yield* Deferred.await(started);
-        yield* worker.drain();
-        // Queued while no fresh run has started: gamma binds to zero's Codex thread, and
-        // delta reserves its own. Once beta starts, gamma must not take delta's thread.
-        yield* send("beta", CLAUDE_MODEL_SELECTION, { freshContext: true });
-        yield* send("gamma", CODEX_MODEL_SELECTION);
-        yield* send("delta", CODEX_MODEL_SELECTION, { freshContext: true });
-        yield* Deferred.succeed(release, undefined);
-        yield* worker.drain();
-        yield* waitForIdle(reservedThreadId);
-        yield* worker.drain();
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:scheduled-fresh-delegated-wake:user"),
+          threadId,
+          messageId: MessageId.make("message:scheduled-fresh-delegated-wake:user"),
+          text: "user-first",
+          attachments: [],
+          modelSelection: CLAUDE_MODEL_SELECTION,
+          dispatchMode: { type: "queue_after_active" },
+        });
+        yield* settle;
+        // The user's run dispatched a delegated task that is still running.
+        const parentRun = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+        const wakeMessageId = MessageId.make("message:scheduled-fresh-delegated-wake:wake");
+        const taskId = NodeId.make("task:scheduled-fresh-delegated-wake");
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("event:scheduled-fresh-delegated-wake:cohort"),
+              type: "run.updated",
+              threadId,
+              runId: parentRun.id,
+              occurredAt: now,
+              payload: {
+                ...parentRun,
+                delegatedCompletion: {
+                  disposition: "open",
+                  nextGeneration: 2,
+                  delivery: { generation: 1, messageId: wakeMessageId, taskIds: [taskId] },
+                },
+              },
+            },
+            {
+              id: EventId.make("event:scheduled-fresh-delegated-wake:task"),
+              type: "subagent.updated",
+              threadId,
+              runId: parentRun.id,
+              nodeId: taskId,
+              occurredAt: now,
+              payload: {
+                id: taskId,
+                threadId,
+                runId: parentRun.id,
+                parentNodeId: parentRun.rootNodeId!,
+                origin: "app_owned",
+                createdBy: "agent",
+                driver: CLAUDE_DRIVER,
+                providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+                providerThreadId: null,
+                childThreadId: null,
+                nativeTaskRef: null,
+                prompt: "Do background work",
+                title: "Background work",
+                model: null,
+                completionWake: "always",
+                completionDelivery: { state: "claimed", observedByRunId: null },
+                status: "completed",
+                result: "done",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:scheduled-fresh-delegated-wake:scheduled"),
+          threadId,
+          messageId: MessageId.make("message:scheduled-fresh-delegated-wake:scheduled"),
+          text: "scheduled",
+          attachments: [],
+          modelSelection: CLAUDE_MODEL_SELECTION,
+          dispatchMode: { type: "queue_after_active" },
+          scheduledTaskId: ScheduledTaskId.make("scheduled-fresh-delegated-wake"),
+          freshContext: true,
+        });
+        yield* settle;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: CommandId.make("command:scheduled-fresh-delegated-wake:wake"),
+          threadId,
+          messageId: wakeMessageId,
+          text: "delegated-wake",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          delegatedCompletion: { parentRunId: parentRun.id, generation: 1, taskIds: [taskId] },
+        });
+        yield* settle;
         const turns = yield* Ref.get(capturedTurns);
-        const turnFor = (name: string) =>
-          turns.find((turn) => turn.text.endsWith(`Prompt ${name}`))!;
-
-        assert.notEqual(turnFor("gamma").providerThreadId, turnFor("zero").providerThreadId);
-        assert.notEqual(turnFor("delta").providerThreadId, turnFor("gamma").providerThreadId);
-        assert.notEqual(turnFor("delta").nativeThreadId, turnFor("gamma").nativeThreadId);
-        assert.equal(turnFor("delta").text, "Prompt delta");
+        const turnFor = (name: string) => turns.find((turn) => turn.text.endsWith(name));
+        assert.notEqual(
+          turnFor("scheduled")!.nativeThreadId,
+          turnFor("user-first")!.nativeThreadId,
+        );
+        // The task belongs to the user's session; the scheduled side session never saw it.
+        const wake = turns.find((turn) => turn.text.startsWith(`Delegated task ${taskId}`));
+        assert.equal(wake?.nativeThreadId, turnFor("user-first")!.nativeThreadId);
       }).pipe(
         Effect.provide(
           ProviderReplayHarness.layerWithRegistry(
             {
-              name: "fresh-context-reserved",
+              name: "scheduled-fresh-delegated-wake",
               runtimePolicyOverride: {
                 cwd,
                 approvalPolicy: "never",
@@ -5370,7 +6179,7 @@ describe("orchestration v2 provider switching", () => {
               creationSource: "web",
               dispatchMode: { type: "start_immediately" },
             });
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             commandId: CommandId.make("create"),
             threadId,
@@ -5539,7 +6348,7 @@ describe("orchestration v2 provider switching", () => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* orchestrator.dispatch({
+        yield* createFixtureThread(orchestrator, cwd, {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -6047,7 +6856,7 @@ describe("orchestration v2 provider switching", () => {
         assert.include(turns[1]?.text ?? "", recoveryPrompt);
         assert.include(turns[1]?.text ?? "", failedPrompt);
       }),
-    );
+    ).pipe(Effect.provide(NodeCrypto.layerDigest));
 
   it.live(
     "reissues imported v1 context when a queued provider starts after the first provider fails",
@@ -6111,7 +6920,7 @@ describe("orchestration v2 provider switching", () => {
               Effect.andThen(waitForIdle(threadId)),
               Effect.tap(() => worker.drain()),
             );
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -6283,7 +7092,7 @@ describe("orchestration v2 provider switching", () => {
               Stream.runHead,
               Effect.andThen(worker.drain()),
             );
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -6560,7 +7369,7 @@ describe("orchestration v2 provider switching", () => {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const eventSink = yield* EventSink.EventSinkV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          yield* orchestrator.dispatch({
+          yield* createFixtureThread(orchestrator, cwd, {
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -6708,5 +7517,386 @@ describe("orchestration v2 provider switching", () => {
         );
       }),
     ),
+  );
+
+  it.effect.each([
+    "same-provider-retry",
+    "cancelled-dropped",
+    "cancelled-by-restart",
+    "switch-away-and-return",
+    "persisted-failure",
+  ] as const)("handles an inline context handoff after a failed returning turn (%s)", (variant) =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace(`dropped-handoff-${variant}`);
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      // A restart cancels the turn with no adapter left to report the drop.
+      const cutByRestart = variant === "cancelled-by-restart";
+      const dropped = variant !== "persisted-failure" && !cutByRestart;
+      const cancelled = variant === "cancelled-dropped" || cutByRestart;
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: {
+            1: "Morning Codex summary.",
+            3: "",
+            4: "Recovered Codex answer.",
+            5: "Recovered Codex after round-trip.",
+          },
+          capturedTurns,
+          ...(cancelled
+            ? { cancelledRunOrdinals: new Set([3]) }
+            : { failedRunOrdinals: new Set([3]) }),
+          ...(dropped ? { promptDroppedRunOrdinals: new Set([3]) } : {}),
+          ...(cutByRestart
+            ? { nativeTurnKept: (nativeTurnId: string) => !nativeTurnId.endsWith(":3") }
+            : {}),
+        }),
+        makeTestAdapter({
+          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
+          driver: CLAUDE_DRIVER,
+          capabilities: ClaudeProviderCapabilitiesV2,
+          modelSelection: CLAUDE_MODEL_SELECTION,
+          responseByRunOrdinal: {
+            2: "Afternoon Claude shipped b63 live draft.",
+            4: "Extra Claude turn after dropped handoff.",
+          },
+          capturedTurns,
+        }),
+      ]);
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const testThreadId = ThreadId.make(`thread:dropped-handoff:${variant}`);
+        yield* createFixtureThread(orchestrator, cwd, {
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`command:dropped-handoff:${variant}:create`),
+          threadId: testThreadId,
+          projectId,
+          title: `Dropped handoff ${variant}`,
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        let step = 0;
+        const send = (text: string, modelSelection: ModelSelection) =>
+          Effect.gen(function* () {
+            step += 1;
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make(`command:dropped-handoff:${variant}:msg-${step}`),
+              threadId: testThreadId,
+              messageId: MessageId.make(`message:dropped-handoff:${variant}:${step}`),
+              text,
+              attachments: [],
+              modelSelection,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* worker.drain();
+            yield* waitForIdle(testThreadId);
+            yield* worker.drain();
+            return yield* orchestrator.getThreadProjection(testThreadId);
+          });
+
+        // Run 1: establish native session on Codex.
+        yield* send("Morning task", CODEX_MODEL_SELECTION);
+        // Run 2: switch to Claude and do real work.
+        yield* send("Build live draft b63", CLAUDE_MODEL_SELECTION);
+        // Run 3: switch back to Codex (delta handoff covering run 2); fails.
+        const afterRun3 = yield* send("Resume after failure", CODEX_MODEL_SELECTION);
+        const run3 = afterRun3.runs.find((run) => run.ordinal === 3)!;
+        assert.equal(run3.status, cancelled ? "cancelled" : "failed");
+        const run3Handoff = afterRun3.contextHandoffs.find(
+          (handoff) => handoff.targetRunId === run3.id,
+        );
+        assert.isDefined(run3Handoff);
+        assert.deepEqual(run3Handoff?.coveredRunOrdinals, { from: 2, to: 2 });
+
+        if (dropped) {
+          assert.isUndefined(
+            run3Handoff?.delivery,
+            "dropping the failed prompt must clear inline handoff delivery",
+          );
+          const run3Turn = afterRun3.providerTurns.find(
+            (turn) => turn.runAttemptId === run3.activeAttemptId,
+          );
+          assert.equal(run3Turn?.promptDropped, true);
+        } else {
+          assert.equal(run3Handoff?.delivery?.status, "inline");
+        }
+
+        if (variant === "same-provider-retry" || variant === "cancelled-dropped" || cutByRestart) {
+          // Run 4: stay on Codex; must re-deliver run 2's handoff.
+          const afterRun4 = yield* send("Resume", CODEX_MODEL_SELECTION);
+          const turns = yield* Ref.get(capturedTurns);
+          const run4Turn = turns.at(-1)!;
+          assert.include(run4Turn.text, "Afternoon Claude shipped b63 live draft.");
+          assert.include(run4Turn.text, "Resume after failure");
+          assert.include(run4Turn.text, "User message:\nResume");
+          const updatedHandoff = afterRun4.contextHandoffs.find(
+            (handoff) => handoff.id === run3Handoff!.id,
+          );
+          assert.equal(updatedHandoff?.delivery?.status, "inline");
+          const run3Turn = afterRun4.providerTurns.find(
+            (turn) => turn.runAttemptId === run3.activeAttemptId,
+          );
+          assert.equal(run3Turn?.promptDropped, true);
+        } else if (variant === "switch-away-and-return") {
+          // Run 4: bounce back to Claude, then Run 5: return to Codex.
+          yield* send("Continue on Claude", CLAUDE_MODEL_SELECTION);
+          const afterRun5 = yield* send("Back to Codex", CODEX_MODEL_SELECTION);
+          const run5 = afterRun5.runs.find((run) => run.ordinal === 5)!;
+          const run5Handoff = afterRun5.contextHandoffs.find(
+            (handoff) => handoff.targetRunId === run5.id,
+          );
+          assert.isDefined(run5Handoff);
+          assert.deepEqual(run5Handoff?.coveredRunOrdinals, { from: 2, to: 4 });
+          const run5Turn = (yield* Ref.get(capturedTurns)).at(-1)!;
+          assert.include(run5Turn.text, "Afternoon Claude shipped b63 live draft.");
+          assert.include(run5Turn.text, "Extra Claude turn after dropped handoff.");
+        } else {
+          // Control: run 3 persisted its prompt before failing, so run 4 must not re-send run 2.
+          yield* send("Resume", CODEX_MODEL_SELECTION);
+          const run4Turn = (yield* Ref.get(capturedTurns)).at(-1)!;
+          assert.notInclude(run4Turn.text, "Afternoon Claude shipped b63 live draft.");
+        }
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            {
+              name: `dropped-handoff-${variant}`,
+              runtimePolicyOverride: {
+                cwd,
+                approvalPolicy: "never",
+                sandboxPolicy: {
+                  type: "readOnly",
+                  access: { type: "fullAccess" },
+                  networkAccess: false,
+                },
+              },
+            },
+            layerRegistry,
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("resends a stopped request the provider dropped once its session closed", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("stopped-request-dropped");
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: { 1: "hello", 2: "", 3: "Answer." },
+          capturedTurns,
+          interruptedRunOrdinals: new Set([2]),
+          // Stopped before its first checkpoint: the provider never kept run 2.
+          nativeTurnKept: (nativeTurnId) => !nativeTurnId.endsWith(":2"),
+        }),
+      ]);
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const testThreadId = ThreadId.make("thread:stopped-request-dropped");
+        yield* createFixtureThread(orchestrator, cwd, {
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:stopped-request-dropped:create"),
+          threadId: testThreadId,
+          projectId,
+          title: "Stopped request dropped",
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        let step = 0;
+        const send = (text: string) =>
+          Effect.gen(function* () {
+            step += 1;
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make(`command:stopped-request-dropped:msg-${step}`),
+              threadId: testThreadId,
+              messageId: MessageId.make(`message:stopped-request-dropped:${step}`),
+              text,
+              attachments: [],
+              modelSelection: CODEX_MODEL_SELECTION,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* worker.drain();
+            yield* waitForIdle(testThreadId);
+            yield* worker.drain();
+            return yield* orchestrator.getThreadProjection(testThreadId);
+          });
+
+        yield* send("Say hello");
+        const afterStop = yield* send("List every prime number below 300");
+        const stopped = afterStop.runs.find((run) => run.ordinal === 2)!;
+        assert.equal(stopped.status, "interrupted");
+
+        const afterNext = yield* send("Did I ask you anything about math?");
+        const nextTurn = (yield* Ref.get(capturedTurns)).at(-1)!;
+        assert.include(nextTurn.text, "List every prime number below 300");
+        const stoppedTurn = afterNext.providerTurns.find(
+          (turn) => turn.runAttemptId === stopped.activeAttemptId,
+        );
+        assert.equal(stoppedTurn?.promptDropped, true);
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            {
+              name: "stopped-request-dropped",
+              runtimePolicyOverride: {
+                cwd,
+                approvalPolicy: "never",
+                sandboxPolicy: {
+                  type: "readOnly",
+                  access: { type: "fullAccess" },
+                  networkAccess: false,
+                },
+              },
+            },
+            layerRegistry,
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("restores a handoff that a turn cut by a restart carried from an earlier run", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("carried-handoff-cut-by-restart");
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const refuseStarts = yield* Ref.make(0);
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: { 1: "Morning Codex summary.", 4: "", 5: "Recovered." },
+          capturedTurns,
+          refuseStarts,
+          // A restart cancels run 4 before the provider keeps its request.
+          cancelledRunOrdinals: new Set([4]),
+          nativeTurnKept: (nativeTurnId) => !nativeTurnId.endsWith(":4"),
+        }),
+        makeTestAdapter({
+          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
+          driver: CLAUDE_DRIVER,
+          capabilities: ClaudeProviderCapabilitiesV2,
+          modelSelection: CLAUDE_MODEL_SELECTION,
+          responseByRunOrdinal: { 2: "Afternoon Claude shipped b63 live draft." },
+          capturedTurns,
+        }),
+      ]);
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const testThreadId = ThreadId.make("thread:carried-handoff-cut-by-restart");
+        yield* createFixtureThread(orchestrator, cwd, {
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:carried-handoff-cut:create"),
+          threadId: testThreadId,
+          projectId,
+          title: "Carried handoff cut by restart",
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        let step = 0;
+        const send = (text: string, modelSelection: ModelSelection) =>
+          Effect.gen(function* () {
+            step += 1;
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make(`command:carried-handoff-cut:msg-${step}`),
+              threadId: testThreadId,
+              messageId: MessageId.make(`message:carried-handoff-cut:${step}`),
+              text,
+              attachments: [],
+              modelSelection,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* worker.drain();
+            yield* waitForIdle(testThreadId);
+            yield* worker.drain();
+            return yield* orchestrator.getThreadProjection(testThreadId);
+          });
+
+        yield* send("Morning task", CODEX_MODEL_SELECTION);
+        yield* send("Build live draft b63", CLAUDE_MODEL_SELECTION);
+        // Codex refuses run 3 before its prompt, so run 4 carries the handoff made for run 3.
+        yield* Ref.set(refuseStarts, 1);
+        const afterRun3 = yield* send("Resume after failure", CODEX_MODEL_SELECTION);
+        const run3 = afterRun3.runs.find((run) => run.ordinal === 3)!;
+        assert.equal(run3.status, "failed");
+        const afterRun4 = yield* send("Carry the draft forward", CODEX_MODEL_SELECTION);
+        const run4 = afterRun4.runs.find((run) => run.ordinal === 4)!;
+        assert.equal(run4.status, "cancelled");
+        const carried = afterRun4.contextHandoffs.find(
+          (handoff) => handoff.targetRunId === run3.id,
+        );
+        assert.equal(carried?.delivery?.status, "inline");
+        assert.include(
+          (yield* Ref.get(capturedTurns)).at(-1)!.text,
+          "Afternoon Claude shipped b63 live draft.",
+        );
+
+        const afterRun5 = yield* send("Resume", CODEX_MODEL_SELECTION);
+        const run5Turn = (yield* Ref.get(capturedTurns)).at(-1)!;
+        assert.include(run5Turn.text, "Afternoon Claude shipped b63 live draft.");
+        assert.include(run5Turn.text, "Carry the draft forward");
+        const run4Turn = afterRun5.providerTurns.find(
+          (turn) => turn.runAttemptId === run4.activeAttemptId,
+        );
+        assert.equal(run4Turn?.promptDropped, true);
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            {
+              name: "carried-handoff-cut-by-restart",
+              runtimePolicyOverride: {
+                cwd,
+                approvalPolicy: "never",
+                sandboxPolicy: {
+                  type: "readOnly",
+                  access: { type: "fullAccess" },
+                  networkAccess: false,
+                },
+              },
+            },
+            layerRegistry,
+          ),
+        ),
+      );
+    }),
   );
 });

@@ -1,3 +1,4 @@
+import { T, Var, msg, useGT, useMessages } from "gt-react";
 import { useDroppable } from "@dnd-kit/core";
 import {
   AuthOrchestrationOperateScope,
@@ -31,6 +32,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { m, type MessageResolver } from "../../i18n/messages";
 import { projectIconColorClassName, PROJECT_ICON_COLORS } from "../../projectIconColors";
 import { projectEnvironment } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
@@ -56,6 +58,7 @@ export function useSidebarThreadSections(
   projects: readonly EnvironmentProject[],
   scopedProjectKeys: ReadonlySet<string> | null,
 ) {
+  const gt = useGT();
   const sectionGrouping = useUiStateStore((state) => state.sidebarThreadGrouping);
   const persistedSectionFilter = useUiStateStore((state) => state.sidebarSectionFilter);
   const collapsedThreadSections = useUiStateStore((state) => state.collapsedThreadSections);
@@ -82,8 +85,8 @@ export function useSidebarThreadSections(
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: "Could not move chat",
-          description: error instanceof Error ? error.message : "Try again.",
+          title: gt`Could not move chat`,
+          description: error instanceof Error ? error.message : gt`Try again.`,
         });
       }
     });
@@ -101,17 +104,18 @@ export function threadSectionMenuItems(
   project: EnvironmentProject | undefined,
   thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "sectionId">,
   canOperate: boolean,
+  resolve: MessageResolver = m,
 ): ContextMenuItem[] {
   if (project?.sections === undefined) return [];
   return [
     {
       id: "assign-section",
-      label: "Category",
+      label: resolve(msg("Category")),
       disabled: !canOperate,
       children: [
         {
           id: "clear-section",
-          label: "Uncategorized",
+          label: resolve(msg("Uncategorized")),
           checked: resolveThreadSection(project, thread) === null,
         },
         ...project.sections.map((section) => ({
@@ -184,7 +188,8 @@ function SectionDot({ section }: { section: ProjectSection | null }) {
 }
 
 function useSectionChange(project: EnvironmentProject) {
-  const update = useOrchestrationCommand(projectEnvironment.update, "Could not update category");
+  const gt = useGT();
+  const update = useOrchestrationCommand(projectEnvironment.update, gt`Could not update category`);
   return (sectionChange: ProjectSectionChange) =>
     update({
       environmentId: project.environmentId,
@@ -203,6 +208,8 @@ function SectionEditor({
   onClose: () => void;
   onSaved?: (sectionId: string) => void;
 }) {
+  const gt = useGT();
+  const resolve = useMessages();
   const [name, setName] = useState(section?.name ?? "");
   const [color, setColor] = useState(section?.color ?? "blue");
   const [saving, setSaving] = useState(false);
@@ -234,19 +241,23 @@ function SectionEditor({
                 onClose();
               } else
                 setError(
-                  "Could not save this category. Check the name and connection, then try again.",
+                  gt`Could not save this category. Check the name and connection, then try again.`,
                 );
             });
           }}
         >
           <DialogHeader>
-            <DialogTitle>{section ? "Edit category" : "New category"}</DialogTitle>
-            <DialogDescription>Organize chats in {project.title}.</DialogDescription>
+            <DialogTitle>{section ? <T>Edit category</T> : <T>New category</T>}</DialogTitle>
+            <DialogDescription>
+              <T>
+                Organize chats in <Var>{project.title}</Var>.
+              </T>
+            </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-4">
               <label className="flex flex-col gap-2 text-sm">
-                Name
+                <T>Name</T>
                 <Input
                   autoFocus
                   maxLength={64}
@@ -255,13 +266,15 @@ function SectionEditor({
                 />
               </label>
               <fieldset>
-                <legend className="mb-2 text-sm">Color</legend>
+                <legend className="mb-2 text-sm">
+                  <T>Color</T>
+                </legend>
                 <div className="flex flex-wrap gap-2">
                   {PROJECT_ICON_COLORS.map((option) => (
                     <button
                       key={option.value}
                       type="button"
-                      aria-label={option.label}
+                      aria-label={resolve(option.label)}
                       aria-pressed={color === option.value}
                       className={cn(
                         "flex size-6 items-center justify-center rounded-full text-white -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
@@ -283,10 +296,10 @@ function SectionEditor({
           </DialogPanel>
           <DialogFooter>
             <Button variant="ghost" disabled={saving} onClick={onClose}>
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={saving || !name.trim() || !canChange}>
-              {saving ? "Saving…" : "Save"}
+              {saving ? <T>Saving…</T> : <T>Save</T>}
             </Button>
           </DialogFooter>
         </form>
@@ -306,42 +319,47 @@ function NewSectionItem({
   return (
     <MenuItem disabled={!canChange || project.sections === undefined} onClick={onCreate}>
       <PlusIcon />
-      New category in {project.title}
+      <T>
+        New category in <Var>{project.title}</Var>
+      </T>
     </MenuItem>
   );
 }
 
 export function SectionViewMenu({ projects }: { projects: readonly EnvironmentProject[] }) {
+  const gt = useGT();
   const grouping = useUiStateStore((state) => state.sidebarThreadGrouping);
   const setGrouping = useUiStateStore((state) => state.setSidebarThreadGrouping);
   const filter = useUiStateStore((state) => state.sidebarSectionFilter);
   const setFilter = useUiStateStore((state) => state.setSidebarSectionFilter);
   const [editingProject, setEditingProject] = useState<EnvironmentProject | null>(null);
+  const viewLabel =
+    grouping === "section"
+      ? filter
+        ? gt`View: By category, filtered`
+        : gt`View: By category`
+      : filter
+        ? gt`View: Chats, filtered`
+        : gt`View: Chats`;
   return (
     <>
       <Menu>
-        <MenuTrigger
-          render={
-            <SidebarHeaderIconButton
-              label={`View: ${grouping === "section" ? "By category" : "Chats"}${filter ? ", filtered" : ""}`}
-            />
-          }
-        >
+        <MenuTrigger render={<SidebarHeaderIconButton label={viewLabel} />}>
           {grouping === "section" ? <ListTreeIcon /> : <Rows3Icon />}
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuItem onClick={() => setGrouping("chats")}>
             <CheckIcon className={grouping === "chats" ? "opacity-100" : "opacity-0"} />
-            Chats
+            <T>Chats</T>
           </MenuItem>
           <MenuItem onClick={() => setGrouping("section")}>
             <CheckIcon className={grouping === "section" ? "opacity-100" : "opacity-0"} />
-            By category
+            <T>By category</T>
           </MenuItem>
           <MenuSeparator />
           <MenuItem onClick={() => setFilter(null)}>
             <CheckIcon className={filter === null ? "opacity-100" : "opacity-0"} />
-            All categories
+            <T>All categories</T>
           </MenuItem>
           {projects.flatMap((project) =>
             (project.sections ?? []).map((section) => (
@@ -382,6 +400,7 @@ export function ThreadSectionPicker({
   section: ProjectSection | null;
   onChange: (sectionId: string | null) => void;
 }) {
+  const gt = useGT();
   const canChange = useEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope);
   const [creating, setCreating] = useState(false);
   return (
@@ -396,7 +415,9 @@ export function ThreadSectionPicker({
             <button
               type="button"
               disabled={!canChange || project.sections === undefined}
-              aria-label={`Category: ${section?.name ?? "Uncategorized"}`}
+              aria-label={
+                section ? gt`Category: ${{ name: section.name }}` : gt`Category: Uncategorized`
+              }
               className="flex h-5 max-w-24 items-center gap-1 rounded px-1 text-3xs text-muted-foreground hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-ring"
             />
           }
@@ -410,7 +431,8 @@ export function ThreadSectionPicker({
         </MenuTrigger>
         <MenuPopup align="start">
           <MenuItem onClick={() => onChange(null)}>
-            Uncategorized{section === null ? <CheckIcon /> : null}
+            <T>Uncategorized</T>
+            {section === null ? <CheckIcon /> : null}
           </MenuItem>
           {(project.sections ?? []).map((candidate) => (
             <MenuItem key={candidate.id} onClick={() => onChange(candidate.id)}>
@@ -422,7 +444,7 @@ export function ThreadSectionPicker({
           <MenuSeparator />
           <MenuItem onClick={() => setCreating(true)}>
             <PlusIcon />
-            New category
+            <T>New category</T>
           </MenuItem>
         </MenuPopup>
       </Menu>
@@ -452,6 +474,7 @@ function ThreadSectionHeading({
   expandForDrop?: boolean;
   isDropTarget?: boolean;
 }) {
+  const gt = useGT();
   const key = threadSectionKey(project, section?.id ?? null);
   const { setNodeRef } = useDroppable({
     id: `category:${key}`,
@@ -492,11 +515,17 @@ function ThreadSectionHeading({
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
-          aria-label={`Category ${section?.name ?? "Uncategorized"} in ${project.title}`}
+          aria-label={
+            section
+              ? gt`Category ${{ name: section.name }} in ${{ project: project.title }}`
+              : gt`Category Uncategorized in ${{ project: project.title }}`
+          }
           aria-expanded={!collapsed}
           onClick={() => toggle(key)}
         >
-          <span className="max-w-1/2 truncate font-medium">{section?.name ?? "Uncategorized"}</span>
+          <span className="max-w-1/2 truncate font-medium">
+            {section ? section.name : <T>Uncategorized</T>}
+          </span>
           {showProject ? (
             <span className="truncate text-3xs opacity-60">{project.title}</span>
           ) : null}
@@ -512,7 +541,9 @@ function ThreadSectionHeading({
           size="icon-micro"
           variant="ghost-muted"
           disabled={!canChange || project.sections === undefined}
-          aria-label={`New chat in ${section?.name ?? "Uncategorized"}`}
+          aria-label={
+            section ? gt`New chat in ${{ name: section.name }}` : gt`New chat in Uncategorized`
+          }
           onClick={onNewThread}
         >
           <PlusIcon />
@@ -525,7 +556,7 @@ function ThreadSectionHeading({
                   size="icon-micro"
                   variant="ghost-muted"
                   disabled={!canChange || project.sections === undefined}
-                  aria-label={`Manage ${section.name}`}
+                  aria-label={gt`Manage ${{ name: section.name }}`}
                 />
               }
             >
@@ -533,16 +564,16 @@ function ThreadSectionHeading({
             </MenuTrigger>
             <MenuPopup align="end">
               <MenuItem disabled={!canChange} onClick={() => setEditing(true)}>
-                Edit category
+                <T>Edit category</T>
               </MenuItem>
               <MenuItem disabled={!canChange || index <= 0} onClick={() => move(-1)}>
-                Move up
+                <T>Move up</T>
               </MenuItem>
               <MenuItem
                 disabled={!canChange || index === sections.length - 1}
                 onClick={() => move(1)}
               >
-                Move down
+                <T>Move down</T>
               </MenuItem>
               <MenuSeparator />
               <MenuItem
@@ -552,7 +583,7 @@ function ThreadSectionHeading({
                   void change({ type: "delete", sectionId: section.id });
                 }}
               >
-                Delete category. Keep chats
+                <T>Delete category. Keep chats</T>
               </MenuItem>
             </MenuPopup>
           </Menu>

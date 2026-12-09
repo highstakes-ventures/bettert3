@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import { EventId, MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -58,7 +59,7 @@ it.effect("keeps ticket chats in the background until opened for refinement", ()
         delayedAt: "2026-10-22T07:00:00Z",
       },
     ]) {
-      yield* sql`INSERT INTO workflow_runs (id, project_id, run_json)
+      yield* sql`INSERT INTO bettert3_workflow_runs (id, project_id, run_json)
         VALUES (${run.id}, ${projectId}, ${JSON.stringify(run)})`;
     }
     const listed = (yield* store.getShellSnapshot()).threads;
@@ -106,7 +107,7 @@ it.effect("keeps ticket chats in the background until opened for refinement", ()
       candidates.filter((thread) => thread.ticketPreparationComplete).map((thread) => thread.id),
     ).toEqual(["prepare"]);
     for (const phase of ["queued", "preparing"]) {
-      yield* sql`UPDATE workflow_runs
+      yield* sql`UPDATE bettert3_workflow_runs
           SET run_json = json_set(run_json, '$.phase', ${phase}) WHERE id = 'ticket'`;
       expect(
         (yield* store.getSettlementCandidates(ThreadId.make("prepare")))[0]
@@ -116,7 +117,7 @@ it.effect("keeps ticket chats in the background until opened for refinement", ()
         "ticket",
       );
     }
-    yield* sql`UPDATE workflow_runs
+    yield* sql`UPDATE bettert3_workflow_runs
         SET run_json = json_set(run_json, '$.phase', 'done') WHERE id = 'ticket'`;
     expect(
       (yield* store.getSettlementCandidates(ThreadId.make("prepare")))[0]
@@ -124,7 +125,7 @@ it.effect("keeps ticket chats in the background until opened for refinement", ()
     ).toBe(true);
     // Approval and completion never turn the original chat into the implementation chat.
     for (const phase of ["review", "approved", "implementing", "done", "rejected"]) {
-      yield* sql`UPDATE workflow_runs SET run_json = json_set(run_json, '$.phase', ${phase}) WHERE id = 'ticket'`;
+      yield* sql`UPDATE bettert3_workflow_runs SET run_json = json_set(run_json, '$.phase', ${phase}) WHERE id = 'ticket'`;
       for (const name of ["prepare", "implementation", "manual"]) {
         const shell = yield* store.getThreadShell(ThreadId.make(name));
         expect(shell).not.toBeNull();
@@ -135,7 +136,7 @@ it.effect("keeps ticket chats in the background until opened for refinement", ()
         }
       }
     }
-    yield* sql`UPDATE workflow_runs
+    yield* sql`UPDATE bettert3_workflow_runs
         SET run_json = json_set(run_json, '$.error', 'Linear unavailable') WHERE id = 'ticket'`;
     expect(
       (yield* store.getSettlementCandidates(ThreadId.make("prepare")))[0]
@@ -171,14 +172,19 @@ it.effect("keeps ticket chats in the background until opened for refinement", ()
       );
     }
     const plan = yield* sql<{ detail: string }>`EXPLAIN QUERY PLAN
-      SELECT id FROM workflow_runs WHERE json_extract(run_json, '$.threadId') = 'scan'`;
+      SELECT id FROM bettert3_workflow_runs WHERE json_extract(run_json, '$.threadId') = 'scan'`;
     expect(
       plan.some((row) =>
-        row.detail.includes("SEARCH workflow_runs USING INDEX workflow_runs_thread"),
+        row.detail.includes("SEARCH bettert3_workflow_runs USING INDEX workflow_runs_thread"),
       ),
     ).toBe(true);
   }).pipe(
-    Effect.provide(ProjectionStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+    Effect.provide(
+      ProjectionStore.layer.pipe(
+        Layer.provide(NodeCrypto.layerDigest),
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
     Effect.scoped,
   ),
 );
@@ -218,7 +224,7 @@ it.effect("reveals a ticket when refinement opens and keeps its settled history 
         deletedAt: null,
       },
     });
-    yield* sql`INSERT INTO workflow_runs (id, project_id, run_json)
+    yield* sql`INSERT INTO bettert3_workflow_runs (id, project_id, run_json)
       VALUES ('ticket', 'project', ${JSON.stringify({ id: "ticket", kind: "tickets", threadId, phase: "preparing" })})`;
     yield* store.apply({
       id: EventId.make("visit-preparation"),
@@ -227,7 +233,7 @@ it.effect("reveals a ticket when refinement opens and keeps its settled history 
       occurredAt: now,
       payload: { ...(yield* store.getThreadProjection(threadId)).thread, lastVisitedAt: now },
     });
-    yield* sql`UPDATE workflow_runs SET run_json = json_set(run_json, '$.phase', 'review')
+    yield* sql`UPDATE bettert3_workflow_runs SET run_json = json_set(run_json, '$.phase', 'review')
       WHERE id = 'ticket'`;
     expect((yield* store.getThreadShell(threadId))?.backgroundWorkflowId).toBe("ticket");
     yield* store.apply({
@@ -269,7 +275,12 @@ it.effect("reveals a ticket when refinement opens and keeps its settled history 
     });
     expect((yield* store.getThreadShell(threadId))?.backgroundWorkflowId).toBeUndefined();
   }).pipe(
-    Effect.provide(ProjectionStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+    Effect.provide(
+      ProjectionStore.layer.pipe(
+        Layer.provide(NodeCrypto.layerDigest),
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
     Effect.scoped,
   ),
 );

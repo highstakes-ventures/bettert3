@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId, type WorkflowRun } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, type BetterT3WorkflowRun } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { undoLatestThreadAction, useThreadUndoNotice } from "~/hooks/showThreadUndoNotice";
@@ -10,7 +10,7 @@ import {
 
 const environment = EnvironmentId.make("first");
 const otherEnvironment = EnvironmentId.make("second");
-const run = (id: string): WorkflowRun => ({
+const run = (id: string): BetterT3WorkflowRun => ({
   id,
   projectId: ProjectId.make("project"),
   kind: "tickets",
@@ -76,10 +76,10 @@ it("isolates identical run IDs across environments and prevents duplicate stagin
 });
 
 it("keeps a decision out of the queue while its save is in flight and restores it on failure", async () => {
-  let finish!: (result: AsyncResult.Success<WorkflowRun>) => void;
+  let finish!: (result: AsyncResult.Success<BetterT3WorkflowRun>) => void;
   const commit = vi.fn(
     () =>
-      new Promise<AsyncResult.Success<WorkflowRun>>((resolve) => {
+      new Promise<AsyncResult.Success<BetterT3WorkflowRun>>((resolve) => {
         finish = resolve;
       }),
   );

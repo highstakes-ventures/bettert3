@@ -4,7 +4,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type WorkflowDetail,
-  type WorkflowRun,
+  type BetterT3WorkflowRun,
 } from "@t3tools/contracts";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   detail: null as WorkflowDetail | null,
-  queue: [] as WorkflowRun[],
+  queue: [] as BetterT3WorkflowRun[],
   shells: new Map<string, EnvironmentThreadShell | null>(),
   decision: vi.fn(),
   settle: vi.fn(),
@@ -133,7 +133,7 @@ import {
 } from "./workflowActions";
 const environmentId = EnvironmentId.make("test");
 const projectId = ProjectId.make("project");
-const run = (id: string): WorkflowRun => ({
+const run = (id: string): BetterT3WorkflowRun => ({
   id,
   projectId,
   kind: "tickets",
@@ -818,7 +818,7 @@ it("keeps committed decisions hidden across loading, fresh, and stale queue cons
   await render();
   await approve();
   await expire();
-  function Snapshot({ runs }: { runs: ReadonlyArray<WorkflowRun> }) {
+  function Snapshot({ runs }: { runs: ReadonlyArray<BetterT3WorkflowRun> }) {
     return (
       <output>
         {useRefinementQueue(environmentId, runs)
@@ -828,7 +828,7 @@ it("keeps committed decisions hidden across loading, fresh, and stale queue cons
     );
   }
   const stale = [run("current"), run("next")];
-  const loading: WorkflowRun[] = [];
+  const loading: BetterT3WorkflowRun[] = [];
   await act(async () => {
     renderer!.update(
       <>
@@ -838,7 +838,7 @@ it("keeps committed decisions hidden across loading, fresh, and stale queue cons
     );
   });
   expect(renderer!.root.findAllByType("output")[0]!.props.children).toBe("next");
-  const fresh: WorkflowRun[] = [{ ...run("current"), phase: "approved" }, run("next")];
+  const fresh: BetterT3WorkflowRun[] = [{ ...run("current"), phase: "approved" }, run("next")];
   await act(async () => {
     renderer!.update(
       <>

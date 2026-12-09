@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
@@ -5,7 +6,7 @@ import type {
   WorkflowDelayDuration,
   WorkflowDecisionInput,
   WorkflowDetail,
-  WorkflowRun,
+  BetterT3WorkflowRun,
 } from "@t3tools/contracts";
 import { RefinementPanel } from "@t3tools/workflows/tickets/panel";
 import { workflowDelayOptions } from "@t3tools/workflows/tickets";
@@ -39,6 +40,7 @@ export function WorkflowTicketPanel(props: {
   cwd: string | undefined;
   visible: boolean;
 }) {
+  const gt = useGT();
   const live = useEnvironmentQuery(
     serverEnvironment.workflowLive({
       environmentId: props.environmentId,
@@ -66,9 +68,9 @@ export function WorkflowTicketPanel(props: {
   if (!detail.data)
     return (
       <div role="status" className="p-5 text-sm text-muted-foreground">
-        {detail.error ?? "Loading ticket…"}
+        {detail.error ?? gt`Loading ticket…`}
         <Button variant="ghost" size="xs" onClick={refresh}>
-          Refresh
+          <T>Refresh</T>
         </Button>
       </div>
     );
@@ -103,10 +105,11 @@ function Ticket({
   projectError: string | null;
   projectsLoading: boolean;
   intakeProjectId: string | null | undefined;
-  queue: ReadonlyArray<WorkflowRun>;
+  queue: ReadonlyArray<BetterT3WorkflowRun>;
   cwd: string | undefined;
   refresh: () => void;
 }) {
+  const gt = useGT();
   const [target, setTarget] = useState(detail.ticket?.project?.id ?? "");
   const [delayDuration, setDelayDuration] = useState<WorkflowDelayDuration>("1-week");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records directly opened refinement routes in the session navigation registry
@@ -127,9 +130,9 @@ function Ticket({
   const projectNotice =
     projectError ??
     (projectsLoading
-      ? "Loading delivery projects…"
+      ? gt`Loading delivery projects…`
       : deliveryProjects.length === 0
-        ? "No delivery projects are available for this ticket's team."
+        ? gt`No delivery projects are available for this ticket's team.`
         : null);
   const busy = useWorkflowDecisions((state) =>
     hasPendingWorkflowDecision(environmentId, detail.run, state.decisions),
@@ -190,7 +193,7 @@ function Ticket({
           `ticket:${detail.run.id}`,
         );
     if (!next) {
-      toastManager.add({ type: "info", title: "No tickets ready to refine" });
+      toastManager.add({ type: "info", title: gt`No tickets ready to refine` });
       refresh();
     }
   }
@@ -200,7 +203,7 @@ function Ticket({
         detail.run.phase === "review" && !selectedTarget
           ? {
               ...detail,
-              questions: ["Choose a delivery project before approval.", ...detail.questions],
+              questions: [gt`Choose a delivery project before approval.`, ...detail.questions],
             }
           : detail
       }
@@ -216,7 +219,7 @@ function Ticket({
       )}
       refreshControl={
         <Button variant="ghost" size="xs" onClick={refresh}>
-          Refresh
+          <T>Refresh</T>
         </Button>
       }
       projectControl={
@@ -234,16 +237,18 @@ function Ticket({
               deliveryProjects.length === 0
             }
           >
-            <SelectTrigger size="sm" aria-label="Target project">
+            <SelectTrigger size="sm" aria-label={gt`Target project`}>
               <SelectValue>
                 {(value: string) =>
                   deliveryProjects.find((project) => project.id === value)?.name ??
-                  "Choose delivery project"
+                  gt`Choose delivery project`
                 }
               </SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              <SelectItem value="">Choose delivery project</SelectItem>
+              <SelectItem value="">
+                <T>Choose delivery project</T>
+              </SelectItem>
               {deliveryProjects.map((project) => (
                 <SelectItem key={project.id} value={project.id}>
                   {project.name}
@@ -267,7 +272,7 @@ function Ticket({
               disabled={busy || !canDecide}
               onClick={() => void submit("reject")}
             >
-              Reject
+              <T>Reject</T>
             </Button>
             <div className="flex items-center gap-1">
               <Select
@@ -277,7 +282,7 @@ function Ticket({
                 }}
                 disabled={busy || !canDecide}
               >
-                <SelectTrigger size="sm" aria-label="Delay duration">
+                <SelectTrigger size="sm" aria-label={gt`Delay duration`}>
                   <SelectValue>
                     {(value: WorkflowDelayDuration) =>
                       workflowDelayOptions.find((option) => option.value === value)?.label
@@ -298,7 +303,7 @@ function Ticket({
                 disabled={busy || !canDecide}
                 onClick={() => void submit("delay")}
               >
-                Delay
+                <T>Delay</T>
               </Button>
             </div>
             <Button
@@ -306,15 +311,15 @@ function Ticket({
               disabled={busy || !canDecide || !selectedTarget || detail.questions.length > 0}
               onClick={() => void submit("approve")}
             >
-              {busy ? "Pending…" : "Approve"}
+              {busy ? gt`Pending…` : gt`Approve`}
             </Button>
           </>
         ) : (
           <span className="text-xs text-muted-foreground">
             {detail.run.phase === "rejected"
-              ? "Canceled"
+              ? gt`Canceled`
               : detail.run.phase === "approved"
-                ? "Waiting to implement"
+                ? gt`Waiting to implement`
                 : detail.run.phase}
           </span>
         )

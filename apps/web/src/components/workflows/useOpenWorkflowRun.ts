@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, WorkflowRun } from "@t3tools/contracts";
+import type { EnvironmentId, BetterT3WorkflowRun } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -18,7 +18,7 @@ export function useOpenWorkflowRun(environmentId: EnvironmentId) {
     },
     [],
   );
-  return async (run: WorkflowRun) => {
+  return async (run: BetterT3WorkflowRun) => {
     const request = ++latestOpen.current;
     const threadId = run.threadId ?? run.implementationThreadId;
     if (!threadId) return false;

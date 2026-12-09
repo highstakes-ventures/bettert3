@@ -82,7 +82,7 @@ export const reconcileBetterT3MigrationHistory = Effect.fn("reconcileBetterT3Mig
 
       const objects = yield* sql<{ readonly name: string }>`
           SELECT name FROM sqlite_schema WHERE name IN (
-            'workflow_configurations', 'workflow_runs', 'workflow_runs_project',
+            'workflow_configurations', 'workflow_runs', 'bettert3_workflow_runs', 'workflow_runs_project',
             'workflow_runs_thread', 'orchestration_v2_projection_turn_items_email_review_idx'
           )
         `;
@@ -91,9 +91,11 @@ export const reconcileBetterT3MigrationHistory = Effect.fn("reconcileBetterT3Mig
         yield* sql`SELECT name FROM pragma_table_info('projection_projects') WHERE name = 'sections_json'`;
       if (
         (sections.length === 1) !== appliedCustom >= 1 ||
-        ["workflow_configurations", "workflow_runs", "workflow_runs_project"].some(
-          (name) => present.has(name) !== appliedCustom >= 2,
-        ) ||
+        [
+          "workflow_configurations",
+          appliedCustom >= 7 ? "bettert3_workflow_runs" : "workflow_runs",
+          "workflow_runs_project",
+        ].some((name) => present.has(name) !== appliedCustom >= 2) ||
         present.has("workflow_runs_thread") !== appliedCustom >= 3 ||
         present.has("orchestration_v2_projection_turn_items_email_review_idx") !==
           appliedCustom >= 4

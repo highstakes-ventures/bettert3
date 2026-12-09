@@ -16,9 +16,9 @@ import * as Layer from "effect/Layer";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadLifecycleService from "../orchestration-v2/ThreadLifecycleService.ts";
-import { assertFullAccess, readCaller } from "./threadAccess.ts";
+import { firstLineTitle } from "./firstLineTitle.ts";
 import * as McpInvocation from "./McpInvocationContext.ts";
-import { threadNotFound } from "./threadAccess.ts";
+import { assertFullAccess, readCaller, threadNotFound } from "./threadAccess.ts";
 
 export class ThreadMetadataMcpService extends Context.Service<
   ThreadMetadataMcpService,
@@ -82,7 +82,7 @@ function metadataCommand(input: {
         type: "thread.metadata.update",
         commandId: input.commandId,
         threadId: input.threadId,
-        title: input.update.title!,
+        title: firstLineTitle(input.update.title) ?? input.update.title!,
       };
     case "regenerate_title":
       return {

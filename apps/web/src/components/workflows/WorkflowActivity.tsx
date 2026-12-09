@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProjectId, WorkflowRun } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
+import type { EnvironmentId, ProjectId, BetterT3WorkflowRun } from "@t3tools/contracts";
 import { useState } from "react";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentQuery } from "~/state/query";
@@ -11,8 +12,9 @@ export function WorkflowActivity({
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId;
-  onOpenRun: (run: WorkflowRun) => void;
+  onOpenRun: (run: BetterT3WorkflowRun) => void;
 }) {
+  const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const activity = useEnvironmentQuery(
     expanded
@@ -27,14 +29,20 @@ export function WorkflowActivity({
       className="border-t pt-2 text-xs"
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer text-muted-foreground">Workflow activity</summary>
+      <summary className="cursor-pointer text-muted-foreground">
+        <T>Workflow activity</T>
+      </summary>
       {expanded && (
         <div className="mt-2 max-h-48 space-y-2 overflow-x-hidden overflow-y-auto">
           {activity.error ? <p role="alert">{activity.error}</p> : null}
           {!activity.data && !activity.error ? (
-            <p role="status">Loading workflow activity…</p>
+            <p role="status">
+              <T>Loading workflow activity…</T>
+            </p>
           ) : activity.data?.runs.length === 0 ? (
-            <p>No workflow activity yet.</p>
+            <p>
+              <T>No workflow activity yet.</T>
+            </p>
           ) : (
             activity.data?.runs
               .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -52,7 +60,7 @@ export function WorkflowActivity({
                   <p className="text-muted-foreground">
                     {run.error ?? run.phase}
                     {run.phase === "review" && run.delayedAt
-                      ? ` · Delayed on ${new Date(run.delayedAt).toLocaleDateString()}`
+                      ? gt` · Delayed on ${{ date: new Date(run.delayedAt).toLocaleDateString() }}`
                       : ""}
                   </p>
                 </div>

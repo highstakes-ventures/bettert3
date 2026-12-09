@@ -1,9 +1,10 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import { T, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode } from "react";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { matchesKeybindingShortcut, parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { formatShortcutLabel } from "../keybindings";
-import { requestCustomSnooze } from "./CustomSnoozeDialog";
+import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut } from "./ui/menu";
 
@@ -24,10 +25,11 @@ export function SnoozeMenu({
   anchor?: ComponentProps<typeof MenuPopup>["anchor"];
   children?: ReactNode;
 }) {
+  const resolve = useMessages();
   const presets =
     open && environmentId
       ? // oxlint-disable-next-line react/purity -- Keep the clock inside the open-dependent expression so the compiler cannot cache it at mount.
-        resolveSnoozePresets(new Date(Date.now()), timestampFormat, environmentId)
+        resolveSnoozePresets(new Date(Date.now()), timestampFormat, environmentId, resolve)
       : [];
   const choices = presets.map((preset, index) => ({
     preset,
@@ -78,7 +80,7 @@ export function SnoozeMenu({
             if (choice) onSnooze(choice);
           }}
         >
-          Custom…
+          <T context="snooze duration menu option">Custom…</T>
         </MenuItem>
       </MenuPopup>
     </Menu>

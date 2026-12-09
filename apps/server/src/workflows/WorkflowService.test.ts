@@ -195,6 +195,7 @@ const harness = Effect.gen(function* () {
           faviconPath: null,
           projectIcon: null,
           scripts: [],
+          trackedFolders: [],
           createdAt: "2026-10-20T00:00:00Z",
           updatedAt: "2026-10-20T00:00:00Z",
           deletedAt: null,
@@ -1476,11 +1477,11 @@ it.effect("recovers persisted scanner findings without creating duplicate intake
     const database = Option.getOrThrow(sql);
     const rows = yield* database<{
       run_json: string;
-    }>`SELECT run_json FROM workflow_runs WHERE id = ${scanner.id}`;
+    }>`SELECT run_json FROM bettert3_workflow_runs WHERE id = ${scanner.id}`;
     const record = JSON.parse(rows[0]!.run_json);
     record.pendingResult = result;
     record.findingIds = [{ key: "slow-query", id: "durable-finding" }];
-    yield* database`UPDATE workflow_runs SET run_json = ${JSON.stringify(record)} WHERE id = ${scanner.id}`;
+    yield* database`UPDATE bettert3_workflow_runs SET run_json = ${JSON.stringify(record)} WHERE id = ${scanner.id}`;
     const restored = yield* h.restart();
     yield* restored.resume();
     yield* restored.resume();

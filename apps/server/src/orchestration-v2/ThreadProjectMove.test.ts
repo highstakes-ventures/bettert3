@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -36,7 +37,7 @@ const layer = Layer.mergeAll(
   database,
   NodeServices.layer,
   ProjectStore.layer.pipe(Layer.provide(database)),
-  ProjectionStore.layer.pipe(Layer.provide(database)),
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(database)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "project-move" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),

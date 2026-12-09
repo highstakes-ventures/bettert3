@@ -1,3 +1,14 @@
+import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
+import * as ThreadViewers from "../../../orchestration-v2/ThreadViewers.ts";
+import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
+import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
+import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
+import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import * as Workflows from "../../../workflows/Workflows.ts";
+import * as FeedbackStore from "../../../feedback/FeedbackStore.ts";
+import * as MilestoneHub from "../../../milestones/MilestoneHub.ts";
+import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
@@ -55,6 +66,13 @@ import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as PreviewBrowser from "../../../preview/PreviewBrowser.ts";
 
 const layerStubServices = Layer.mergeAll(
+  Layer.mock(HandoffImport.HandoffImport)({}),
+  Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(McpSignIn.McpSignIn)({}),
+  Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+  Layer.mock(ThreadImportService.ThreadImportService)({}),
+  Layer.mock(ThreadViewers.ThreadViewers)({ isViewed: () => false, previewTheme: () => undefined }),
+  Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
   Layer.mock(GitManager.GitManager)({}),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
@@ -92,6 +110,10 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
+  Layer.mock(FeedbackStore.FeedbackStore)({}),
+  Layer.mock(MilestoneHub.MilestoneHub)({}),
+  Layer.mock(TaskFolders.TaskFolders)({}),
+  Layer.succeed(Workflows.Workflows, Workflows.off),
 );
 
 const ToolsListPayload = Schema.fromJsonString(

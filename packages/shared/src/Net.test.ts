@@ -1,10 +1,14 @@
+import * as NodeDns from "node:dns";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
 
 import * as NetService from "./Net.ts";
+
+vi.mock("node:os", { spy: true });
 
 const closeServer = (server: NodeNet.Server) =>
   Effect.sync(() => {
@@ -44,10 +48,107 @@ const openServer = (host?: string): Effect.Effect<NodeNet.Server, NetService.Net
     return closeServer(server);
   });
 
+const ownIpv4 = Object.values(NodeOS.networkInterfaces())
+  .flatMap((entries) => entries ?? [])
+  .find((entry) => entry.family === "IPv4" && !entry.internal)?.address;
+
 it.layer(NetService.layer)("NetService", (it) => {
   describe("Net helpers", () => {
+    it.effect.each(["0.0.0.0", "::", "[::]"])(
+      "uses only local interfaces and one normalized bind for wildcard %s",
+      (host) =>
+        Effect.gen(function* () {
+          const preferred = 3773;
+          const interfaces = vi.mocked(NodeOS.networkInterfaces);
+          const originalInterfaces = interfaces.getMockImplementation()!;
+          interfaces.mockReturnValue({
+            en0: [
+              {
+                address: "192.0.2.10",
+                family: "IPv4",
+                internal: false,
+                netmask: "255.255.255.0",
+                cidr: "192.0.2.10/24",
+                mac: "00:00:00:00:00:00",
+              },
+              {
+                address: "fe80::abcd",
+                family: "IPv6",
+                scopeid: 7,
+                internal: false,
+                netmask: "ffff:ffff:ffff:ffff::",
+                cidr: "fe80::abcd/64",
+                mac: "00:00:00:00:00:00",
+              },
+            ],
+          });
+          try {
+            using dns = vi.spyOn(NodeDns.promises, "lookup").mockImplementation((async (
+              _hostname: string,
+              options: NodeDns.LookupOptions | number = {},
+            ) => {
+              const address = { address: "203.0.113.250", family: 4 };
+              return typeof options === "object" && options.all ? [address] : address;
+            }) as typeof NodeDns.promises.lookup);
+            const connections: string[] = [];
+            using _connect = vi
+              .spyOn(NodeNet.Socket.prototype, "connect")
+              .mockImplementation(function (this: NodeNet.Socket, ...args) {
+                const raw = args[0];
+                const options = Array.isArray(raw) ? raw[0] : raw;
+                const target =
+                  options && typeof options === "object" && "host" in options
+                    ? String(options.host)
+                    : "";
+                const port =
+                  options && typeof options === "object" && "port" in options
+                    ? Number(options.port)
+                    : 0;
+                connections.push(target);
+                process.nextTick(() =>
+                  target === "203.0.113.250" && port === preferred
+                    ? this.emit("connect")
+                    : this.emit(
+                        "error",
+                        Object.assign(new Error("No listener"), { code: "ECONNREFUSED" }),
+                      ),
+                );
+                return this;
+              });
+            const binds: string[] = [];
+            const listen = NodeNet.Server.prototype.listen;
+            using _listen = vi
+              .spyOn(NodeNet.Server.prototype, "listen")
+              .mockImplementation(function (this: NodeNet.Server, ...args) {
+                const [options] = args;
+                if (options?.port === preferred) {
+                  binds.push(String(options.host));
+                  process.nextTick(() =>
+                    String(options.host).includes("[")
+                      ? this.emit(
+                          "error",
+                          Object.assign(new Error("Invalid host"), { code: "EINVAL" }),
+                        )
+                      : this.emit("listening"),
+                  );
+                  return this;
+                }
+                return listen.apply(this, args);
+              });
+            const net = yield* NetService.NetService;
+            assert.equal(yield* net.findAvailablePort(preferred, host), preferred);
+            assert.notInclude(connections, "203.0.113.250");
+            assert.include(connections, "fe80::abcd%7");
+            assert.equal(dns.mock.calls.length, 0);
+            assert.deepEqual(binds, [host === "[::]" ? "::" : host]);
+          } finally {
+            interfaces.mockImplementation(originalInterfaces);
+          }
+        }),
+    );
+
     it.effect.each(["EAFNOSUPPORT", "EADDRNOTAVAIL"])(
-      "keeps ports available when IPv6 binds fail with %s",
+      "keeps optional IPv6 probes available on %s while failing explicit bind hosts",
       (code) =>
         Effect.gen(function* () {
           const net = yield* NetService.NetService;
@@ -58,7 +159,12 @@ it.layer(NetService.layer)("NetService", (it) => {
             ...args
           ) {
             const [options] = args;
-            if (options?.host === "::1" || options?.host === "::") {
+            if (
+              options?.host === "::1" ||
+              options?.host === "::" ||
+              options?.host === "192.0.2.123" ||
+              options?.host === "2001:db8::1"
+            ) {
               process.nextTick(() => this.emit("error", Object.assign(new Error(code), { code })));
               return this;
             }
@@ -67,6 +173,14 @@ it.layer(NetService.layer)("NetService", (it) => {
           try {
             assert.equal(yield* net.isPortAvailableOnLoopback(port), true);
             assert.equal(yield* net.canListenOnHost(port, "::"), true);
+            for (const host of ["192.0.2.123", "2001:db8::1"]) {
+              assert.equal(yield* net.canListenOnHost(port, host), false);
+              const error = yield* net.probeListenOnHost(port, host).pipe(Effect.flip);
+              assert.deepStrictEqual(
+                [error._tag, error.host, error.code],
+                ["NetListenError", host, code],
+              );
+            }
           } finally {
             spy.mockRestore();
           }
@@ -99,6 +213,7 @@ it.layer(NetService.layer)("NetService", (it) => {
             const resolved = yield* net.findAvailablePort(preferred);
             assert.ok(resolved > 0);
             assert.notEqual(resolved, preferred);
+            assert.notEqual(yield* net.findAvailablePort(preferred, ownIpv4), preferred);
           }),
         closeServer,
       ),
