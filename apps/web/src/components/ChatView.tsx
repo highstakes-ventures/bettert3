@@ -1,3 +1,4 @@
+import { ChatUsageLimitsCorner } from "~/bettert3/chat/ChatUsageLimitsCorner";
 import {
   ChatViewMarketingAutoOpen,
   getChatMarketingPanelProps,
@@ -4564,6 +4565,17 @@ export default function ChatView(props: ChatViewProps) {
                     contextWindow: activeContextWindow,
                   }}
                   taskList={detailsTaskList}
+                />
+
+                <ChatUsageLimitsCorner
+                  environmentId={detailsEnvironmentId}
+                  threadRef={activeThreadRef}
+                  providerInstanceId={activeProviderInstanceId}
+                  model={activeUsageModel}
+                  providers={providerStatuses}
+                  sources={serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES}
+                  canvasStore={chatCanvasStore}
+                  rightPanelOverlayOpen={rightPanelControlsInPanel}
                 />
 
                 <PullRequestThreadDialogHost
