@@ -48,6 +48,12 @@ const ProfileSettingsFile = Schema.Struct({
     }),
   ),
 });
+const AntigravityOAuthTokenFile = Schema.fromJsonString(
+  Schema.Struct({
+    id_token_email: Schema.optional(Schema.String),
+  }),
+);
+const decodeAntigravityOAuthToken = Schema.decodeUnknownOption(AntigravityOAuthTokenFile);
 const encodeProfileSettings = Schema.encodeSync(Schema.fromJsonString(ProfileSettingsFile));
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 const isAcpTransportError = Schema.is(AcpErrors.AcpTransportError);
@@ -107,6 +113,20 @@ const ANTIGRAVITY_PERSONAL_AUTH: AntigravityAuthConfig = {
 export function antigravityAuthUsesBrowser(authMethod: AntigravityAuthMethod): boolean {
   return authMethod === "oauth-personal" || authMethod === "oauth-business";
 }
+
+export const readAntigravityAuthEmail = Effect.fn("readAntigravityAuthEmail")(function* (
+  profileDirectory: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const tokenPath = path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token");
+  const raw = yield* fs.readFileString(tokenPath).pipe(Effect.orElseSucceed(() => undefined));
+  if (!raw) return undefined;
+  const parsed = decodeAntigravityOAuthToken(raw.trim());
+  if (Option.isNone(parsed)) return undefined;
+  const email = parsed.value.id_token_email?.trim();
+  return email && email.length > 0 ? email : undefined;
+});
 
 export function antigravityAuthLabel(authMethod: AntigravityAuthMethod): string {
   switch (authMethod) {

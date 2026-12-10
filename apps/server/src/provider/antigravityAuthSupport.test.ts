@@ -23,6 +23,7 @@ import {
   antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
   prepareAntigravityProfile,
+  readAntigravityAuthEmail,
 } from "./antigravityAuthSupport.ts";
 
 const authorizationUrl =
@@ -574,6 +575,27 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       expect(decodeJson(yield* fs.readFileString(settingsPath))).toEqual({
         auth: { type: "oauth-personal" },
       });
+    }),
+  );
+
+  it.effect("reads id_token_email from the profile oauth token and ignores invalid files", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
+      expect(yield* readAntigravityAuthEmail(temporaryDirectory)).toBeUndefined();
+
+      const acpDirectory = path.join(temporaryDirectory, "antigravity-acp");
+      const tokenPath = path.join(acpDirectory, "antigravity-oauth-token");
+      yield* fs.makeDirectory(acpDirectory, { recursive: true });
+      yield* fs.writeFileString(tokenPath, "not-json");
+      expect(yield* readAntigravityAuthEmail(temporaryDirectory)).toBeUndefined();
+
+      yield* fs.writeFileString(
+        tokenPath,
+        JSON.stringify({ token: "opaque", id_token_email: "  user@example.com  " }),
+      );
+      expect(yield* readAntigravityAuthEmail(temporaryDirectory)).toBe("user@example.com");
     }),
   );
 });

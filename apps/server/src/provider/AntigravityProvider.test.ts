@@ -137,6 +137,7 @@ type ProbeError = EffectAcpErrors.AcpError | ProviderSetupError;
 const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
   options: {
     readonly auth?: { readonly type: string; readonly label: string };
+    readonly readAuthEmail?: Effect.Effect<string | undefined>;
     readonly enabled?: boolean;
     readonly safe?: boolean;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
@@ -157,6 +158,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     {
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
+      ...(options.readAuthEmail ? { readAuthEmail: options.readAuthEmail } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
       usageAccess: options.usageAccess ?? Effect.succeed(true),
       ...(options.rememberedRuntimeModes
@@ -993,6 +995,31 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         yield* Effect.yieldNow;
         expect(yield* Ref.get(reads)).toBe(3);
       }),
+  );
+
+  it.effect("publishes the OAuth account email and clears it on sign-out", () =>
+    Effect.gen(function* () {
+      const email = yield* Ref.make<string | undefined>("user@example.com");
+      const harness = yield* makeHarness({
+        readAuthEmail: Ref.get(email),
+      });
+      yield* harness.initialize;
+      expect((yield* harness.provider.snapshot.getSnapshot).auth.email).toBe("user@example.com");
+
+      yield* harness.provider.onSessionStarted(started, "/workspace");
+      expect((yield* harness.provider.snapshot.getSnapshot).auth).toMatchObject({
+        status: "authenticated",
+        email: "user@example.com",
+      });
+
+      yield* harness.provider.onSignedOut;
+      expect((yield* harness.provider.snapshot.getSnapshot).auth.email).toBeUndefined();
+
+      yield* Ref.set(email, "second@example.com");
+      yield* harness.provider.onSignedIn;
+      yield* harness.provider.onSessionStarted(started, "/workspace");
+      expect((yield* harness.provider.snapshot.getSnapshot).auth.email).toBe("second@example.com");
+    }),
   );
 });
 
