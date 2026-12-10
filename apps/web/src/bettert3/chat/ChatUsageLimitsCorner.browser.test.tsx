@@ -125,7 +125,20 @@ it("shows active model limits at rest, all providers on hover, and navigates to 
       usageLimits: {
         checkedAt,
         windows: [
-          { id: "gemini-5h", kind: "session", label: "Gemini · 5h", usedPercent: 25 },
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5h",
+            usedPercent: 25,
+            windowDurationMins: 300,
+          },
+          {
+            id: "gemini-7d",
+            kind: "weekly",
+            label: "Gemini · Weekly",
+            usedPercent: 40,
+            windowDurationMins: 7 * 24 * 60,
+          },
           { id: "3p-5h", kind: "session", label: "Claude/GPT · 5h", usedPercent: 92 },
         ],
       },
@@ -209,8 +222,15 @@ it("shows active model limits at rest, all providers on hover, and navigates to 
 
   const trigger = screen.getByRole("link", { name: /Antigravity usage limits/ });
   await expect.element(trigger).toBeVisible();
-  await expect.element(trigger).toHaveTextContent("75%");
-  expect(trigger.element().textContent?.trim()).toBe("75%");
+  await expect.element(trigger).toHaveTextContent("75%·60%");
+  const svg = trigger.element().querySelector("svg[data-concentric-usage-rings]");
+  expect(svg).not.toBeNull();
+  expect(svg?.querySelector("[data-usage-ring='outer']")?.getAttribute("data-window-id")).toBe(
+    "gemini-5h",
+  );
+  expect(svg?.querySelector("[data-usage-ring='inner']")?.getAttribute("data-window-id")).toBe(
+    "gemini-7d",
+  );
 
   await userEvent.hover(trigger);
 
@@ -227,8 +247,9 @@ it("shows active model limits at rest, all providers on hover, and navigates to 
   const sections = dialog.element().querySelectorAll("section[data-provider-driver]");
   expect(sections[0]?.getAttribute("data-provider-driver")).toBe("antigravity");
   const activeRows = dialog.element().querySelectorAll("[data-active-model-window='true']");
-  expect(activeRows).toHaveLength(1);
+  expect(activeRows).toHaveLength(2);
   expect(activeRows[0]?.textContent).toContain("Gemini · 5h");
+  expect(activeRows[1]?.textContent).toContain("Gemini · Weekly");
 
   await userEvent.click(trigger);
   await vi.waitFor(() => {

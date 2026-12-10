@@ -30,9 +30,11 @@ import {
   cornerUsageTone,
   resolveChatUsageLimitsCornerLayout,
   resolveChatUsageLimitsCornerModel,
+  type ConcentricRingWindows,
   type CornerUsageTone,
   type HoverPoolWindowSummary,
   type HoverProviderPoolSummary,
+  type RestingUsageWindow,
 } from "./ChatUsageLimitsCorner.logic";
 
 const EMPTY_CANVAS_STORE = createChatCanvasStore();
@@ -46,6 +48,93 @@ export interface ChatUsageLimitsCornerProps {
   readonly sources: UsageLimitSourceSnapshots;
   readonly canvasStore?: ChatCanvasStore;
   readonly rightPanelOverlayOpen?: boolean;
+}
+
+function ringStrokeClassName(tone: CornerUsageTone, position: "outer" | "inner"): string {
+  if (tone === "error") return "text-error";
+  if (tone === "warning") return "text-warning";
+  return position === "outer" ? "text-foreground/85" : "text-foreground/55";
+}
+
+function ConcentricRingArc({
+  window,
+  position,
+  radius,
+  strokeWidth,
+}: {
+  readonly window: RestingUsageWindow;
+  readonly position: "outer" | "inner";
+  readonly radius: number;
+  readonly strokeWidth: number;
+}) {
+  const center = 12;
+  const clampedFill = Math.max(0, Math.min(100, window.remainingPercent));
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - clampedFill / 100);
+  const tickAngle =
+    window.paceRemainingPercent !== null
+      ? ((Math.max(0, Math.min(100, window.paceRemainingPercent)) / 100) * 360 - 90) *
+        (Math.PI / 180)
+      : null;
+  const tickHalfLength = strokeWidth * 0.75;
+
+  return (
+    <g data-usage-ring={position} data-window-id={window.id}>
+      <circle
+        cx={center}
+        cy={center}
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        className="text-muted-foreground/25 dark:text-muted-foreground/20"
+      />
+      {clampedFill > 0 ? (
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          transform={`rotate(-90 ${center} ${center})`}
+          className={ringStrokeClassName(window.tone, position)}
+        />
+      ) : null}
+      {tickAngle !== null ? (
+        <line
+          x1={center + (radius - tickHalfLength) * Math.cos(tickAngle)}
+          y1={center + (radius - tickHalfLength) * Math.sin(tickAngle)}
+          x2={center + (radius + tickHalfLength) * Math.cos(tickAngle)}
+          y2={center + (radius + tickHalfLength) * Math.sin(tickAngle)}
+          stroke="currentColor"
+          strokeWidth={1}
+          strokeLinecap="round"
+          className="text-foreground/75"
+        />
+      ) : null}
+    </g>
+  );
+}
+
+function ConcentricUsageRings({ rings }: { readonly rings: ConcentricRingWindows }) {
+  const hasInner = rings.inner !== null;
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-6 shrink-0" data-concentric-usage-rings>
+      <ConcentricRingArc
+        window={rings.outer}
+        position="outer"
+        radius={hasInner ? 9.75 : 9.25}
+        strokeWidth={hasInner ? 2 : 2.25}
+      />
+      {rings.inner !== null ? (
+        <ConcentricRingArc window={rings.inner} position="inner" radius={5.5} strokeWidth={2} />
+      ) : null}
+    </svg>
+  );
 }
 
 function HairlineBar({
@@ -370,14 +459,7 @@ export function ChatUsageLimitsCorner({
             <GaugeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           )}
 
-          {primary !== null ? (
-            <HairlineBar
-              fill={primary.remainingPercent}
-              tick={primary.paceRemainingPercent}
-              tone={primary.tone}
-              className="w-8 shrink-0"
-            />
-          ) : null}
+          {cornerModel.rings !== null ? <ConcentricUsageRings rings={cornerModel.rings} /> : null}
 
           {restingWindows.length > 0 ? (
             <span className="flex min-w-0 items-center gap-1 overflow-hidden font-medium tabular-nums">

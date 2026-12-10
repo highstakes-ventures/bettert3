@@ -15,7 +15,9 @@ import {
   cornerUsageTone,
   resolveChatUsageLimitsCornerLayout,
   resolveChatUsageLimitsCornerModel,
+  resolveConcentricRingWindows,
   selectActiveModelWindows,
+  type RestingUsageWindow,
 } from "./ChatUsageLimitsCorner.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
@@ -137,6 +139,49 @@ describe("cornerUsageTone", () => {
     expect(cornerUsageTone(11)).toBe("warning");
     expect(cornerUsageTone(20)).toBe("warning");
     expect(cornerUsageTone(21)).toBeNull();
+  });
+});
+
+describe("resolveConcentricRingWindows", () => {
+  const win = (
+    id: string,
+    kind: RestingUsageWindow["kind"],
+    label: string,
+    remainingPercent: number,
+    windowDurationMins?: number,
+  ): RestingUsageWindow => ({
+    key: `${kind}:${id}`,
+    id,
+    kind,
+    label,
+    remainingPercent,
+    paceRemainingPercent: null,
+    windowDurationMins,
+    tone: cornerUsageTone(remainingPercent),
+  });
+
+  it("places daily/session on the outer ring and weekly on the inner ring regardless of input order", () => {
+    const weekly = win("seven_day", "weekly", "Weekly", 62, 7 * 24 * 60);
+    const daily = win("five_hour", "session", "Session", 75, 5 * 60);
+    const rings = resolveConcentricRingWindows([weekly, daily]);
+    expect(rings?.outer.id).toBe("five_hour");
+    expect(rings?.inner?.id).toBe("seven_day");
+  });
+
+  it("picks the most constraining weekly window for the inner ring when multiple weekly windows apply", () => {
+    const session = win("five_hour", "session", "Session", 80, 300);
+    const weekly = win("seven_day", "weekly", "Weekly", 55, 7 * 24 * 60);
+    const opusWeekly = win("seven_day_opus", "weekly", "Weekly · Opus", 15, 7 * 24 * 60);
+    const rings = resolveConcentricRingWindows([session, weekly, opusWeekly]);
+    expect(rings?.outer.id).toBe("five_hour");
+    expect(rings?.inner?.id).toBe("seven_day_opus");
+  });
+
+  it("uses only the outer ring when there is a single active window", () => {
+    const only = win("five_hour", "session", "Session", 75, 300);
+    const rings = resolveConcentricRingWindows([only]);
+    expect(rings?.outer.id).toBe("five_hour");
+    expect(rings?.inner).toBeNull();
   });
 });
 

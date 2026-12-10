@@ -230,7 +230,15 @@ export interface RestingUsageWindow {
   readonly label: string;
   readonly remainingPercent: number;
   readonly paceRemainingPercent: number | null;
+  readonly windowDurationMins?: number | undefined;
   readonly tone: CornerUsageTone;
+}
+
+export interface ConcentricRingWindows {
+  /** Shorter-term window (e.g. daily / 5h session), or the sole active window. */
+  readonly outer: RestingUsageWindow;
+  /** Longer-term window (e.g. weekly / monthly), rendered inside the outer ring. */
+  readonly inner: RestingUsageWindow | null;
 }
 
 export interface HoverPoolWindowSummary {
@@ -259,6 +267,7 @@ export interface ChatUsageLimitsCornerModel {
   readonly activeAccentColor: string | undefined;
   readonly restingWindows: readonly RestingUsageWindow[];
   readonly primaryWindow: RestingUsageWindow | null;
+  readonly rings: ConcentricRingWindows | null;
   readonly pools: readonly HoverProviderPoolSummary[];
   readonly httpQuotaSources: ReturnType<typeof collectHttpQuotaSources>;
   readonly notices: readonly string[];
@@ -311,12 +320,18 @@ function toRestingWindowFromRaw(
     label: window.label,
     remainingPercent: left,
     paceRemainingPercent: paceRemainingPercent(window, now),
+    ...(window.windowDurationMins !== undefined
+      ? { windowDurationMins: window.windowDurationMins }
+      : {}),
     tone: cornerUsageTone(left),
   };
 }
 
 function toRestingWindowFromPool(window: LimitPoolWindow): RestingUsageWindow {
   const left = window.remainingPercent;
+  const durationMins = window.members.find(
+    (member) => member.window.windowDurationMins !== undefined,
+  )?.window.windowDurationMins;
   return {
     key: `${window.kind}:${window.id}`,
     id: window.id,
@@ -324,8 +339,59 @@ function toRestingWindowFromPool(window: LimitPoolWindow): RestingUsageWindow {
     label: window.label,
     remainingPercent: left,
     paceRemainingPercent: window.paceRemainingPercent,
+    ...(durationMins !== undefined ? { windowDurationMins: durationMins } : {}),
     tone: cornerUsageTone(left),
   };
+}
+
+const DAILY_DURATION_MAX_MINS = 24 * 60;
+
+function windowTimeframeBucket(window: RestingUsageWindow): "short" | "long" {
+  if (window.kind === "session") return "short";
+  if (window.kind === "weekly" || window.kind === "monthly") return "long";
+  if (window.windowDurationMins !== undefined) {
+    return window.windowDurationMins <= DAILY_DURATION_MAX_MINS ? "short" : "long";
+  }
+  if (/\b(7d|week|weekly|month|monthly)\b/i.test(window.label)) return "long";
+  return "short";
+}
+
+function pickLowestRemaining(windows: readonly RestingUsageWindow[]): RestingUsageWindow {
+  let lowest = windows[0]!;
+  for (const window of windows) {
+    if (window.remainingPercent < lowest.remainingPercent) {
+      lowest = window;
+    }
+  }
+  return lowest;
+}
+
+/**
+ * Maps active-model windows onto one concentric ring graphic:
+ * daily/session sits on the outer ring and weekly/monthly sits on the inner ring.
+ */
+export function resolveConcentricRingWindows(
+  windows: readonly RestingUsageWindow[],
+): ConcentricRingWindows | null {
+  if (windows.length === 0) return null;
+  if (windows.length === 1) return { outer: windows[0]!, inner: null };
+
+  const shortWindows = windows.filter((window) => windowTimeframeBucket(window) === "short");
+  const longWindows = windows.filter((window) => windowTimeframeBucket(window) === "long");
+
+  if (shortWindows.length > 0 && longWindows.length > 0) {
+    return {
+      outer: pickLowestRemaining(shortWindows),
+      inner: pickLowestRemaining(longWindows),
+    };
+  }
+
+  const ordered = [...windows].sort(
+    (left, right) =>
+      (left.windowDurationMins ?? Number.POSITIVE_INFINITY) -
+      (right.windowDurationMins ?? Number.POSITIVE_INFINITY),
+  );
+  return { outer: ordered[0]!, inner: ordered[1] ?? null };
 }
 
 function pickPrimaryRestingWindow(
@@ -497,6 +563,7 @@ export function resolveChatUsageLimitsCornerModel(input: {
     activeAccentColor: activeProvider?.accentColor,
     restingWindows,
     primaryWindow: pickPrimaryRestingWindow(restingWindows),
+    rings: resolveConcentricRingWindows(restingWindows),
     pools,
     httpQuotaSources,
     notices,
