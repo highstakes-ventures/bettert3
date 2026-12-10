@@ -46,7 +46,7 @@ import {
 import { TooltipProvider } from "~/components/ui/tooltip";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
-import { isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
+import { blockConfirmationShortcut, isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
 import { timerThreadKeysAtom } from "~/state/presentation";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { todoThreadKeysAtom } from "~/state/todos";
@@ -201,6 +201,7 @@ export function useSidebarKeyboardSnooze(input: {
         readContext: () => threadShortcutContext(routeThreadRef),
       });
       if (command !== "thread.snooze") return;
+      if (blockConfirmationShortcut(event)) return;
       if (!routeThreadRef || !canSnoozeRouteThread) return;
       event.preventDefault();
       event.stopPropagation();

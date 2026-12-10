@@ -8573,52 +8573,74 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ...(yield* Ref.get(settledTurns)),
               ...(yield* Ref.get(activeTurns)),
             ]);
-            const notifications = cloudNotifications.beginTurnStart(threadId, turnInput);
-            pendingTurn.startSent = true;
-            const started = yield* client
-              .request("turn/start", turnStartParams)
-              .pipe(withAppServerDeadline("turn/start"));
-            const previousTurn =
-              previousTurns.get(started.turn.id) ??
-              (yield* Ref.get(activeTurns)).get(started.turn.id);
-            if (
-              previousTurn !== undefined &&
-              previousTurn.input.attemptId !== turnInput.attemptId
-            ) {
-              return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                driver: CODEX_PROVIDER,
-                detail:
-                  "Codex returned a turn belonging to an earlier run. Stop the existing turn before retrying this message.",
+            const executeStart = Effect.gen(function* () {
+              const notifications = cloudNotifications.beginTurnStart(threadId, turnInput);
+              pendingTurn.startSent = true;
+              const started = yield* client
+                .request("turn/start", turnStartParams)
+                .pipe(withAppServerDeadline("turn/start"));
+              const previousTurn =
+                previousTurns.get(started.turn.id) ??
+                (yield* Ref.get(activeTurns)).get(started.turn.id);
+              if (
+                previousTurn !== undefined &&
+                previousTurn.input.attemptId !== turnInput.attemptId
+              ) {
+                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CODEX_PROVIDER,
+                  detail:
+                    "Codex returned a turn belonging to an earlier run. Stop the existing turn before retrying this message.",
+                });
+              }
+              // A turn/started notification may have registered and completed this turn already.
+              if ((yield* Ref.get(pendingRootTurns)).get(threadId) !== pendingTurn) return;
+              yield* registerRootTurn({
+                ...pendingTurn,
+                nativeTurnId: started.turn.id,
+                startedAt: codexTimestamp(started.turn.startedAt),
+                waitForNativeStart:
+                  !input.runtimePolicy.runDestination && started.turn.startedAt === null,
               });
-            }
-            // A turn/started notification may have registered and completed this turn already.
-            if ((yield* Ref.get(pendingRootTurns)).get(threadId) !== pendingTurn) return;
-            yield* registerRootTurn({
-              ...pendingTurn,
-              nativeTurnId: started.turn.id,
-              startedAt: codexTimestamp(started.turn.startedAt),
-              waitForNativeStart:
-                !input.runtimePolicy.runDestination && started.turn.startedAt === null,
+              for (const notification of notifications) yield* notification;
+              cloudNotifications.clear(threadId, turnInput);
             });
-            for (const notification of notifications) yield* notification;
-            cloudNotifications.clear(threadId, turnInput);
+            if (input.runtimePolicy.runDestination) {
+              yield* CodexCloudExecution.runCorrelatedCloudTurnStart(
+                scope,
+                executeStart,
+                Effect.sync(() => {
+                  cloudNotifications.clear(threadId, turnInput);
+                }).pipe(
+                  Effect.andThen(
+                    Ref.update(pendingRootTurns, (current) => {
+                      if (current.get(threadId)?.turnInput !== turnInput) return current;
+                      const updated = new Map(current);
+                      updated.delete(threadId);
+                      return updated;
+                    }),
+                  ),
+                ),
+              );
+            } else {
+              yield* executeStart;
+            }
           },
           (effect, turnInput) =>
             effect.pipe(
               Effect.onExit((exit) =>
-                Effect.flatMap(getNativeThreadId(turnInput.providerThread), (threadId) => {
-                  cloudNotifications.clear(threadId, turnInput);
-                  return Ref.update(pendingRootTurns, (current) => {
+                Effect.flatMap(getNativeThreadId(turnInput.providerThread), (threadId) =>
+                  Ref.update(pendingRootTurns, (current) => {
                     const pending = current.get(threadId);
                     if (pending?.turnInput !== turnInput) return current;
                     // Codex may have accepted an interrupted turn/start; its late turn/started
-                    // must still register as this root turn so Stop can reach it.
+                    // (or correlated Cloud reply) must still register as this root turn so Stop can reach it.
                     if (pending.startSent === true && Exit.hasInterrupts(exit)) return current;
+                    cloudNotifications.clear(threadId, turnInput);
                     const updated = new Map(current);
                     updated.delete(threadId);
                     return updated;
-                  });
-                }).pipe(Effect.ignore),
+                  }),
+                ).pipe(Effect.ignore),
               ),
             ),
         );

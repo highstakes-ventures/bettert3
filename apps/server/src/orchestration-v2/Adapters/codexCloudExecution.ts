@@ -11,9 +11,11 @@ import { isProviderNativeImageAttachment } from "@t3tools/provider-core/server/a
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { SelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 
 import type * as CodexCloudChats from "../../provider/CodexCloudChats.ts";
 
@@ -168,6 +170,27 @@ export function createCloudNotificationGate(
     },
   };
 }
+
+/**
+ * Runs a Cloud `turn/start` in the session scope so interrupting the caller
+ * (e.g. Stop during start) keeps the start reply correlated, retains buffered
+ * notifications until registration, and always runs cleanup on exit.
+ */
+export const runCorrelatedCloudTurnStart = Effect.fn("CodexAdapterV2.runCorrelatedCloudTurnStart")(
+  function* <A, E, R>(
+    scope: Scope.Scope,
+    effect: Effect.Effect<A, E, R>,
+    cleanup: Effect.Effect<void>,
+  ) {
+    const fiber = yield* effect.pipe(
+      Effect.ensuring(cleanup),
+      Effect.exit,
+      Effect.forkIn(scope, { startImmediately: true }),
+    );
+    const exit = yield* Fiber.join(fiber);
+    return yield* exit;
+  },
+);
 
 export function cloudTurnAttachments(
   isCloud: boolean,

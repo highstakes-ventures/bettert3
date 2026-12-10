@@ -7967,15 +7967,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
     const isLocalRecovery = command.recoverLocalProviderThreadId !== undefined;
-    yield* mapDispatchError(command)(
-      CloudExecution.validateLocalRecoveryDispatch({
-        command,
-        projection,
-        isActiveRun,
-        hasPendingFork: pendingForkTransferForThread(projection) !== undefined,
-        hasPendingMergeBack: pendingMergeBackTransfersForThread(projection).length > 0,
-      }),
-    );
+    if (isLocalRecovery) {
+      yield* mapDispatchError(command)(
+        CloudExecution.validateLocalRecoveryDispatch({
+          command,
+          projection,
+          isActiveRun,
+          hasPendingFork: pendingForkTransferForThread(projection) !== undefined,
+          hasPendingMergeBack: pendingMergeBackTransfersForThread(projection).length > 0,
+        }),
+      );
+    }
     yield* mapDispatchError(command)(
       CloudExecution.validateCloudMessageDispatch(projection.thread, command),
     );

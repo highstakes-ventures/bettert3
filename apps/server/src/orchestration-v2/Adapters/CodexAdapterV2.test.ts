@@ -13951,6 +13951,194 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect(
+    "registers late Cloud turn/start reply after start interruption despite replayed turn start",
+    () =>
+      Effect.gen(function* () {
+        const nativeThreadId = "cloud-interrupted-start";
+        const firstId = "cloud-interrupted-first-turn";
+        const secondId = "cloud-interrupted-second-turn";
+        const secondAttemptId = RunAttemptId.make("cloud-interrupted-second-attempt");
+        const secondPreamble = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId: secondId,
+          prompt: "Stop during start",
+        });
+        const secondRequest = secondPreamble.find(
+          (entry) => entry.type === "expect_outbound" && entry.label === "turn/start",
+        )!;
+        const secondStartSent = yield* Deferred.make<void>();
+        const secondRegistered = yield* Deferred.make<ProviderTurnId>();
+        const interruptedTargets: Array<{ threadId: string; turnId: string }> = [];
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario: "cloud-interrupted-start",
+            entries: [
+              ...codexReplayPreamble({
+                nativeThreadId,
+                nativeTurnId: firstId,
+                prompt: "First message",
+              }),
+              {
+                type: "emit_inbound",
+                frame: {
+                  method: "turn/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: firstId, status: "completed" }),
+                  },
+                },
+              },
+              withReplayRequestId(secondRequest, 4),
+              {
+                type: "emit_inbound",
+                afterMs: 50,
+                frame: {
+                  method: "turn/started",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: firstId, status: "inProgress" }),
+                  },
+                },
+              },
+              {
+                type: "emit_inbound",
+                frame: {
+                  method: "turn/started",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: secondId, status: "inProgress" }),
+                  },
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "turn/start",
+                afterMs: 50,
+                frame: {
+                  id: 4,
+                  result: {
+                    turn: {
+                      ...makeCodexReplayTurn({ id: secondId, status: "inProgress" }),
+                      startedAt: null,
+                    },
+                  },
+                },
+              },
+              {
+                type: "expect_outbound",
+                label: "turn/interrupt",
+                frame: {
+                  id: 5,
+                  method: "turn/interrupt",
+                  params: { threadId: nativeThreadId, turnId: secondId },
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "turn/interrupt",
+                frame: { id: 5, result: {} },
+              },
+              {
+                type: "emit_inbound",
+                frame: {
+                  method: "turn/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: secondId, status: "interrupted" }),
+                  },
+                },
+              },
+            ],
+          }),
+          (event) =>
+            event.type === "provider_turn.updated" &&
+            event.providerTurn.runAttemptId === secondAttemptId
+              ? Deferred.succeed(secondRegistered, event.providerTurn.id)
+              : Effect.void,
+          (method, params) =>
+            Effect.gen(function* () {
+              if (method === "turn/start") {
+                const text =
+                  typeof params === "object" && params !== null && "input" in params
+                    ? JSON.stringify(params.input)
+                    : "";
+                if (text.includes("Stop during start")) {
+                  yield* Deferred.succeed(secondStartSent, undefined);
+                }
+              }
+              if (method === "turn/interrupt" && typeof params === "object" && params !== null) {
+                interruptedTargets.push(params as { threadId: string; turnId: string });
+              }
+            }),
+          undefined,
+          {
+            destination: {
+              kind: "codexCloud",
+              accountId: "account",
+              environmentConfigId: "workspace",
+              name: "Cloud",
+              cwd: "/workspace",
+            },
+            disconnected: yield* Deferred.make<void>(),
+          },
+        );
+        yield* harness.runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("cloud-interrupted-first-attempt"),
+            text: "First message",
+          }),
+        );
+        yield* harness.firstTerminal;
+        const boundary = harness.events.length;
+        const secondStartFiber = yield* harness.runtime
+          .startTurn(
+            makeCodexTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: secondAttemptId,
+              text: "Stop during start",
+            }),
+          )
+          .pipe(Effect.forkScoped);
+        yield* Deferred.await(secondStartSent);
+        yield* Fiber.interrupt(secondStartFiber);
+        yield* TestClock.adjust("150 millis");
+        const secondProviderTurnId = yield* Deferred.await(secondRegistered);
+        yield* harness.runtime.interruptTurn({
+          providerThread: harness.providerThread,
+          providerTurnId: secondProviderTurnId,
+        });
+        yield* harness.awaitTerminal(2);
+        assert.deepEqual(interruptedTargets, [{ threadId: nativeThreadId, turnId: secondId }]);
+        const turnUpdates = harness.events
+          .slice(boundary)
+          .flatMap((event) => (event.type === "provider_turn.updated" ? [event.providerTurn] : []));
+        assert.isNotEmpty(turnUpdates);
+        assert.isTrue(
+          turnUpdates.every(
+            (turn) =>
+              turn.nativeTurnRef?.nativeId === secondId && turn.runAttemptId === secondAttemptId,
+          ),
+        );
+        assert.equal(harness.terminalEvents().at(-1)?.status, "interrupted");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect("sends Cloud image bytes without local attachment paths", () =>
     Effect.gen(function* () {
       const bytes = Buffer.from("cloud-image-bytes");

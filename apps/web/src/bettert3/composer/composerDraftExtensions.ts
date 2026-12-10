@@ -200,16 +200,12 @@ export function updateNewDraftRunDestinationPreferences(
   };
 }
 
-export function restoreDraftContextOptions<T extends Parameters<typeof restoreLocalWorkspace>[2]>(
+export function restoreDraftContextOptions(
   preferences: RunDestinationPreferencesMap,
   existing: DraftSessionState,
-  requestedOptions: T,
-): T {
-  return restoreLocalWorkspace(
-    preferences[existing.logicalProjectKey],
-    existing,
-    requestedOptions,
-  ) as T;
+  requestedOptions: Parameters<typeof restoreLocalWorkspace>[2],
+): ReturnType<typeof restoreLocalWorkspace> {
+  return restoreLocalWorkspace(preferences[existing.logicalProjectKey], existing, requestedOptions);
 }
 
 export function updateDraftRunDestinationPreferences(
