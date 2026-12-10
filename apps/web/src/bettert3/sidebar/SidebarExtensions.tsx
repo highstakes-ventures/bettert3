@@ -1,11 +1,11 @@
 import type { DragOverEvent } from "@dnd-kit/core";
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   scopeProjectRef,
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -17,6 +17,8 @@ import {
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  type ContextMenuItem,
+  type ContextMenuSource,
   type EnvironmentId,
   type ResolvedKeybindingsConfig,
   type ScopedProjectRef,
@@ -24,19 +26,11 @@ import {
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
-import {
-  useState,
-  type Dispatch,
-  type MouseEventHandler,
-  type ReactNode,
-  type RefObject,
-  type SetStateAction,
-} from "react";
+import { useEffect, useState, type MouseEventHandler, type ReactNode, type RefObject } from "react";
 
-import {
-  createSidebarCollisionDetection,
-  resolveSidebarCategoryTarget,
-} from "~/components/Sidebar.drag";
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { type createSidebarCollisionDetection } from "~/components/Sidebar.drag";
+import { threadShortcutContext } from "~/components/Sidebar.logic";
 import { useSidebarShelves } from "~/components/Sidebar.shelves";
 import type { SnoozePreset } from "~/components/Sidebar.snooze";
 import { SnoozeMenu } from "~/components/SnoozeMenu";
@@ -50,13 +44,13 @@ import {
   useSidebarThreadSections,
 } from "~/components/sidebar/ThreadSections";
 import { TooltipProvider } from "~/components/ui/tooltip";
-import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
-import { threadShortcutContext } from "~/components/Sidebar.logic";
-import { shortcutLabelForCommand } from "~/keybindings";
+import { isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
 import { timerThreadKeysAtom } from "~/state/presentation";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { todoThreadKeysAtom } from "~/state/todos";
+import { resolveSidebarCategoryTarget } from "./sidebarDragExtensions";
 
 export { SectionViewMenu };
 
@@ -76,10 +70,32 @@ export function SidebarHoverBoundary({
   );
 }
 
+export interface SidebarBetterT3ThreadsInput {
+  readonly partition: {
+    readonly timerThreadKeys: ReadonlySet<string>;
+    readonly todoThreadKeys: ReadonlySet<string>;
+    readonly sectionFilter: string | null;
+    readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
+    readonly primaryEnvironmentId: EnvironmentId | null;
+  };
+  readonly shelves: {
+    readonly settledShelfExpanded: boolean;
+    readonly snoozedShelfExpanded: boolean;
+    readonly workingShelfExpanded: boolean;
+    readonly timerShelfExpanded: boolean;
+    readonly toggleSettledShelf: () => void;
+    readonly toggleSnoozedShelf: () => void;
+    readonly toggleWorkingShelf: () => void;
+    readonly toggleTimerShelf: () => void;
+  };
+}
+
 export function useSidebarBetterT3State(input: {
   isMobile: boolean;
   projects: readonly EnvironmentProject[];
   scopedProjectKeys: ReadonlySet<string> | null;
+  projectByKey: ReadonlyMap<string, EnvironmentProject>;
+  primaryEnvironmentId: EnvironmentId | null;
 }) {
   const timerThreadKeys = useAtomValue(timerThreadKeysAtom);
   const todoThreadKeys = useAtomValue(todoThreadKeysAtom);
@@ -93,22 +109,43 @@ export function useSidebarBetterT3State(input: {
     sectionProjects,
     assignThreadSection,
   } = useSidebarThreadSections(input.projects, input.scopedProjectKeys);
+  const shelves = {
+    settledShelfExpanded: expandedShelf === "settled",
+    snoozedShelfExpanded: expandedShelf === "snoozed",
+    workingShelfExpanded: expandedShelf === "working",
+    timerShelfExpanded: expandedShelf === "timer",
+    toggleSettledShelf: () => toggleShelf("settled"),
+    toggleSnoozedShelf: () => toggleShelf("snoozed"),
+    toggleWorkingShelf: () => toggleShelf("working"),
+    toggleTimerShelf: () => toggleShelf("timer"),
+  };
+  const threadsInput: SidebarBetterT3ThreadsInput = {
+    partition: {
+      timerThreadKeys,
+      todoThreadKeys,
+      sectionFilter,
+      projectByKey: input.projectByKey,
+      primaryEnvironmentId: input.primaryEnvironmentId,
+    },
+    shelves,
+  };
   return {
-    timerThreadKeys,
-    todoThreadKeys,
-    expandedShelf,
-    toggleShelf,
+    threadsInput,
+    shelves,
     onThreadOpen,
     onMouseLeave,
     automaticShelfOpen: expandedShelf === "automatic",
     toggleAutomaticShelf: () => toggleShelf("automatic"),
     sectionGrouping,
+    isSectionGrouped: sectionGrouping === "section",
     sectionFilter,
     collapsedThreadSections,
     sectionProjects,
     assignThreadSection,
   };
 }
+
+type SidebarBetterT3State = ReturnType<typeof useSidebarBetterT3State>;
 
 export function isSidebarSnoozeMenuOpenInDom(): boolean {
   return Boolean(document.querySelector("[data-snooze-menu]"));
@@ -124,20 +161,19 @@ export function useSidebarKeyboardSnooze(input: {
   showJumpHints: boolean;
   attemptSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
 }) {
+  const { routeThreadRef, keybindings } = input;
   const [keyboardSnoozeThread, setKeyboardSnoozeThread] = useState<ScopedThreadRef | null>(null);
   const canOperateRouteThread = useEnvironmentScope(
-    input.routeThreadRef?.environmentId ?? null,
+    routeThreadRef?.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
-  const snoozeRouteThread = input.routeThreadRef
-    ? input.readThreadShell(input.routeThreadRef)
-    : null;
+  const snoozeRouteThread = routeThreadRef ? input.readThreadShell(routeThreadRef) : null;
   const canSnoozeRouteThread = Boolean(
-    input.routeThreadRef &&
+    routeThreadRef &&
     snoozeRouteThread &&
     canOperateRouteThread &&
-    input.serverConfigs.get(input.routeThreadRef.environmentId)?.environment.capabilities
-      .threadSnooze === true &&
+    input.serverConfigs.get(routeThreadRef.environmentId)?.environment.capabilities.threadSnooze ===
+      true &&
     canSnooze(snoozeRouteThread, { now: input.snoozeNow }),
   );
   if (
@@ -146,23 +182,49 @@ export function useSidebarKeyboardSnooze(input: {
   ) {
     setKeyboardSnoozeThread(null);
   }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for keyboard snooze shortcut
+  useEffect(() => {
+    const onBubbleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        isCommandPaletteOpen() ||
+        isModelPickerOpen() ||
+        isSidebarSnoozeMenuOpenInDom()
+      ) {
+        return;
+      }
+      if (isInsideKeybindingCapture(event.target)) return;
+      const command = resolveShortcutCommand(event, keybindings, {
+        platform: navigator.platform,
+        matchCommand: (candidate) => candidate === "thread.snooze",
+        readContext: () => threadShortcutContext(routeThreadRef),
+      });
+      if (command !== "thread.snooze") return;
+      if (!routeThreadRef || !canSnoozeRouteThread) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setKeyboardSnoozeThread(routeThreadRef);
+    };
+    window.addEventListener("keydown", onBubbleKeyDown);
+    return () => window.removeEventListener("keydown", onBubbleKeyDown);
+  }, [canSnoozeRouteThread, keybindings, routeThreadRef]);
+
   const snoozeShortcutLabel =
     canSnoozeRouteThread &&
-    !threadShortcutContext(input.routeThreadRef).terminalFocus &&
+    !threadShortcutContext(routeThreadRef).terminalFocus &&
     keyboardSnoozeThread === null &&
     !isCommandPaletteOpen() &&
     !isModelPickerOpen() &&
     input.showJumpHints
-      ? shortcutLabelForCommand(input.keybindings, "thread.snooze", {
+      ? shortcutLabelForCommand(keybindings, "thread.snooze", {
           platform: navigator.platform,
-          context: threadShortcutContext(input.routeThreadRef),
+          context: threadShortcutContext(routeThreadRef),
         })
       : null;
 
   return {
-    canSnoozeRouteThread,
     snoozeShortcutLabel,
-    openKeyboardSnooze: setKeyboardSnoozeThread,
     menuProps: {
       environmentId: keyboardSnoozeThread?.environmentId ?? null,
       open:
@@ -190,39 +252,41 @@ export function SidebarKeyboardSnoozeMenu(props: {
   return <SnoozeMenu {...props} />;
 }
 
-interface SidebarCategoryDragState {
-  readonly activeKey: string;
-  readonly targetCategoryKey: string | null;
-  readonly expandedCategoryKeys: readonly string[];
-}
-
-export function createSidebarCategoryDragControls<
-  TDragState extends SidebarCategoryDragState,
->(input: {
-  sectionProjects: readonly EnvironmentProject[];
+export function useSidebarCategoryDrag(input: {
+  betterT3: SidebarBetterT3State;
   activeThreads: readonly EnvironmentThreadShell[];
-  sectionGrouping: string;
-  sectionFilter: string | null;
-  collapsedThreadSections: readonly string[];
-  dragState: TDragState | null;
+  dragState: { readonly activeKey: string } | null;
   isContextDrag: boolean;
   threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
   checkThreadOperations: (threads: readonly EnvironmentThreadShell[]) => boolean;
-  assignThreadSection: (threadRef: ScopedThreadRef, sectionId: string | null) => void;
-  setDragState: Dispatch<SetStateAction<TDragState | null>>;
+  threadListRef: RefObject<HTMLUListElement | null>;
+  threadByKeyRef: RefObject<ReadonlyMap<string, EnvironmentThreadShell>>;
+  contextDragKeyRef: RefObject<string | null>;
 }) {
-  const categoryGroups = groupThreadsBySection(input.sectionProjects, input.activeThreads, {
+  const { betterT3 } = input;
+  const [categoryDragState, setCategoryDragState] = useState<{
+    readonly activeKey: string;
+    readonly targetCategoryKey: string | null;
+    readonly expandedCategoryKeys: readonly string[];
+  } | null>(null);
+  if (input.dragState === null && categoryDragState !== null) {
+    setCategoryDragState(null);
+  }
+  const activeCategoryState =
+    input.dragState !== null && categoryDragState?.activeKey === input.dragState.activeKey
+      ? categoryDragState
+      : null;
+  if (input.isContextDrag && activeCategoryState?.targetCategoryKey != null) {
+    setCategoryDragState({ ...activeCategoryState, targetCategoryKey: null });
+  }
+
+  const categoryGroups = groupThreadsBySection(betterT3.sectionProjects, input.activeThreads, {
     includeEmpty: true,
   });
 
-  const resolveCategoryAtPoint = (
-    point: { x: number; y: number },
-    context: {
-      list: HTMLUListElement | null;
-      source: EnvironmentThreadShell | undefined;
-    },
-  ) => {
-    const { list, source } = context;
+  const resolveCategoryAtPoint = (point: { x: number; y: number }) => {
+    const list = input.threadListRef.current;
+    const source = input.threadByKeyRef.current.get(input.contextDragKeyRef.current ?? "");
     if (!list || !source) return null;
     const listRect = list.getBoundingClientRect();
     const viewport = list.closest('[data-slot="scroll-area-viewport"]')?.getBoundingClientRect();
@@ -250,18 +314,13 @@ export function createSidebarCategoryDragControls<
       : null;
   };
 
-  const dropCategoryAtPoint = (
-    point: { x: number; y: number },
-    context: {
-      list: HTMLUListElement | null;
-      source: EnvironmentThreadShell | undefined;
-    },
-  ): boolean => {
-    if (input.sectionGrouping !== "section") return false;
-    const target = resolveCategoryAtPoint(point, context);
-    if (context.source && target && input.checkThreadOperations([context.source])) {
-      input.assignThreadSection(
-        scopeThreadRef(context.source.environmentId, context.source.id),
+  const dropAtPoint = (point: { x: number; y: number }): boolean => {
+    if (!betterT3.isSectionGrouped) return false;
+    const source = input.threadByKeyRef.current.get(input.contextDragKeyRef.current ?? "");
+    const target = resolveCategoryAtPoint(point);
+    if (source && target && input.checkThreadOperations([source])) {
+      betterT3.assignThreadSection(
+        scopeThreadRef(source.environmentId, source.id),
         target.section?.id ?? null,
       );
     }
@@ -269,19 +328,19 @@ export function createSidebarCategoryDragControls<
   };
 
   const categoryDrag =
-    input.sectionGrouping === "section" && input.dragState !== null && !input.isContextDrag;
+    betterT3.isSectionGrouped && input.dragState !== null && !input.isContextDrag;
   // Heading targets share the sortable context so the lifted chat keeps its
   // normal pointer transform while hovering a category instead of a chat.
-  const sortableCategoryIds =
-    input.sectionGrouping === "section"
-      ? categoryGroups.map((group) => `category:${group.key}`)
-      : [];
+  const sortableCategoryIds = betterT3.isSectionGrouped
+    ? categoryGroups.map((group) => `category:${group.key}`)
+    : [];
   const categoryDropTarget = (() => {
-    if (!categoryDrag || input.dragState === null || input.dragState.targetCategoryKey === null) {
+    const targetCategoryKey = activeCategoryState?.targetCategoryKey ?? null;
+    if (!categoryDrag || input.dragState === null || targetCategoryKey === null) {
       return null;
     }
     const source = input.threadByKey.get(input.dragState.activeKey);
-    const target = categoryGroups.find((group) => group.key === input.dragState?.targetCategoryKey);
+    const target = categoryGroups.find((group) => group.key === targetCategoryKey);
     if (!source || !target) return null;
     const assignment = resolveThreadSectionDrop(source, target.project, target.section?.id ?? null);
     return assignment ? target : null;
@@ -294,119 +353,137 @@ export function createSidebarCategoryDragControls<
     return targets;
   })();
 
-  const handleCategoryDragOver = (event: DragOverEvent): boolean => {
-    if (input.sectionGrouping !== "section") return false;
+  const handleDragOver = (event: DragOverEvent): boolean => {
+    if (!betterT3.isSectionGrouped) return false;
+    const activeKey = String(event.active.id);
     const target = event.over ? categoryTargets.get(String(event.over.id)) : undefined;
-    input.setDragState((current) => {
-      if (current === null || current.activeKey !== String(event.active.id)) return current;
+    setCategoryDragState((current) => {
+      const base =
+        current !== null && current.activeKey === activeKey
+          ? current
+          : { activeKey, targetCategoryKey: null, expandedCategoryKeys: [] };
       const targetCategoryKey = target?.key ?? null;
-      return current.targetCategoryKey === targetCategoryKey
-        ? current
+      return base.targetCategoryKey === targetCategoryKey
+        ? base
         : {
-            ...current,
+            ...base,
             targetCategoryKey,
             // Do not collapse earlier targets under a stationary pointer.
             expandedCategoryKeys:
-              targetCategoryKey !== null &&
-              !current.expandedCategoryKeys.includes(targetCategoryKey)
-                ? [...current.expandedCategoryKeys, targetCategoryKey]
-                : current.expandedCategoryKeys,
+              targetCategoryKey !== null && !base.expandedCategoryKeys.includes(targetCategoryKey)
+                ? [...base.expandedCategoryKeys, targetCategoryKey]
+                : base.expandedCategoryKeys,
           };
     });
     return true;
   };
 
-  const detectCategoryCollision = (
+  const detectCollision = (
     args: Parameters<ReturnType<typeof createSidebarCollisionDetection>>[0],
-    context: {
-      list: HTMLUListElement | null;
-      source: EnvironmentThreadShell | undefined;
-    },
   ) => {
-    const target = args.pointerCoordinates
-      ? resolveCategoryAtPoint(args.pointerCoordinates, context)
-      : null;
+    const target = args.pointerCoordinates ? resolveCategoryAtPoint(args.pointerCoordinates) : null;
     // Keep the card following the pointer in gaps and over invalid targets.
     // The source is a no-op drop target and never shows an insertion line.
     return [{ id: target ? `category:${target.key}` : args.active.id }];
   };
 
-  const renderCategorySectionItems = (handlers: {
+  const withSortableIds = (ids: string[]): string[] =>
+    sortableCategoryIds.length === 0 ? ids : [...ids, ...sortableCategoryIds];
+
+  const renderItems = (
     handleNewThread: (
       projectRef: ScopedProjectRef,
       options?: { sectionId?: string | null },
-    ) => Promise<unknown>;
-    renderThread: (thread: EnvironmentThreadShell) => ReactNode;
-  }): ReactNode[] =>
+    ) => Promise<unknown>,
+    renderThread: (thread: EnvironmentThreadShell) => ReactNode,
+  ): ReactNode[] =>
     renderThreadSectionItems({
       groups: categoryGroups,
-      filter: input.sectionFilter,
-      collapsedKeys: input.collapsedThreadSections,
-      showProject: input.sectionProjects.length > 1,
+      filter: betterT3.sectionFilter,
+      collapsedKeys: betterT3.collapsedThreadSections,
+      showProject: betterT3.sectionProjects.length > 1,
       drag:
         categoryDrag && input.dragState !== null
           ? {
               source: input.threadByKey.get(input.dragState.activeKey),
-              expandedKeys: input.dragState.expandedCategoryKeys,
+              expandedKeys: activeCategoryState?.expandedCategoryKeys ?? [],
               targetKey: categoryDropTarget?.key ?? null,
             }
           : null,
       onNewThread: (project, sectionId) => {
-        void handlers.handleNewThread(scopeProjectRef(project.environmentId, project.id), {
+        void handleNewThread(scopeProjectRef(project.environmentId, project.id), {
           sectionId,
         });
       },
-      renderThread: handlers.renderThread,
+      renderThread,
     });
 
   return {
-    dropCategoryAtPoint,
-    sortableCategoryIds,
-    handleCategoryDragOver,
-    detectCategoryCollision,
-    renderCategorySectionItems,
+    dropAtPoint,
+    withSortableIds,
+    handleDragOver,
+    detectCollision,
+    renderItems,
   };
 }
 
-export function resolveSidebarSectionContextMenuItems(
+type SidebarSectionMenuAction = "clear-section" | `assign-section:${string}`;
+
+export function showSidebarThreadContextMenu<TAction extends string>(
+  contextMenu: {
+    show: <T extends string>(
+      items: readonly ContextMenuItem<T>[],
+      position?: { x: number; y: number },
+      source?: ContextMenuSource,
+    ) => Promise<T | null>;
+  },
   project: EnvironmentProject | undefined,
   thread: EnvironmentThreadShell,
-) {
-  return threadSectionMenuItems(
+  items: readonly ContextMenuItem<TAction>[],
+  position?: { x: number; y: number },
+  source?: ContextMenuSource,
+): Promise<TAction | SidebarSectionMenuAction | null> {
+  const sectionItems = threadSectionMenuItems(
     project,
     thread,
     readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope),
+  ) as ReadonlyArray<ContextMenuItem<SidebarSectionMenuAction>>;
+  return contextMenu.show<TAction | SidebarSectionMenuAction>(
+    [...sectionItems, ...items],
+    position,
+    source,
   );
 }
 
-export function tryHandleSidebarSectionContextMenuAction(input: {
-  action: string;
-  thread: EnvironmentThreadShell;
-  threadRef: ScopedThreadRef;
-  checkThreadOperations: (threads: readonly EnvironmentThreadShell[]) => boolean;
-  assignThreadSection: (threadRef: ScopedThreadRef, sectionId: string | null) => void;
-}): boolean {
-  if (input.action !== "clear-section" && !input.action.startsWith("assign-section:")) {
+export function tryHandleSidebarSectionContextMenuAction(
+  action: string,
+  input: {
+    thread: EnvironmentThreadShell;
+    threadRef: ScopedThreadRef;
+    checkThreadOperations: (threads: readonly EnvironmentThreadShell[]) => boolean;
+    assignThreadSection: (threadRef: ScopedThreadRef, sectionId: string | null) => void;
+  },
+): action is SidebarSectionMenuAction {
+  if (action !== "clear-section" && !action.startsWith("assign-section:")) {
     return false;
   }
   if (!input.checkThreadOperations([input.thread])) return true;
   input.assignThreadSection(
     input.threadRef,
-    input.action === "clear-section" ? null : input.action.slice("assign-section:".length),
+    action === "clear-section" ? null : action.slice("assign-section:".length),
   );
   return true;
 }
 
 export function SidebarTimerShelfHeader({
   count,
-  expanded,
-  onToggle,
+  shelves,
 }: {
   count: number;
-  expanded: boolean;
-  onToggle: () => void;
+  shelves: SidebarBetterT3ThreadsInput["shelves"];
 }) {
   const gt = useGT();
+  const expanded = shelves.timerShelfExpanded;
   return (
     <SidebarSectionHeader
       marker="timer-header"
@@ -415,22 +492,18 @@ export function SidebarTimerShelfHeader({
       label={expanded ? gt`Waiting` : gt`Waiting (${{ count }})`}
       toggle={{
         expanded,
-        onToggle,
+        onToggle: shelves.toggleTimerShelf,
       }}
     />
   );
 }
 
 export function SidebarListFooterExtensions({
-  automaticShelfOpen,
-  toggleAutomaticShelf,
+  betterT3,
   onAutomaticLayoutChange,
-  onThreadOpen,
 }: {
-  automaticShelfOpen: boolean;
-  toggleAutomaticShelf: () => void;
+  betterT3: SidebarBetterT3State;
   onAutomaticLayoutChange: () => void;
-  onThreadOpen: () => void;
 }) {
   return (
     <>
@@ -438,10 +511,10 @@ export function SidebarListFooterExtensions({
         <SidebarThreadUndoNotice />
       </li>
       <AutomaticChatsSection
-        expanded={automaticShelfOpen}
-        onToggle={toggleAutomaticShelf}
+        expanded={betterT3.automaticShelfOpen}
+        onToggle={betterT3.toggleAutomaticShelf}
         onLayoutChange={onAutomaticLayoutChange}
-        onThreadOpen={onThreadOpen}
+        onThreadOpen={betterT3.onThreadOpen}
       />
     </>
   );

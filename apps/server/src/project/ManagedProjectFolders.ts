@@ -23,6 +23,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import { makeEnsureCloudProject } from "../bettert3/cloudProjectFolder.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -310,52 +311,6 @@ const make = Effect.gen(function* () {
       .makeDirectory(folder, { recursive: true })
       .pipe(Effect.mapError((cause) => new ScratchFolderError({ folder, cause })));
 
-  const ensureProject = Effect.fn("ManagedProjectFolders.ensureProject")(function* (
-    workspaceRoot: string,
-    title: string,
-  ) {
-    // Re-made on every call, so a deleted Scratch folder still runs threads.
-    yield* makeScratchFolder(workspaceRoot);
-    const id = yield* random
-      .uuidV4()
-      .pipe(Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })));
-    const bootstrapped = yield* projects
-      .bootstrap({
-        commandId: CommandId.make(`scratch-project:${id}`),
-        projectId: ProjectId.make(id),
-        title,
-        workspaceRoot,
-      })
-      .pipe(
-        // bootstrap looks the root up before taking the workspace lock, so a
-        // racing create loses with a conflict that names the winner.
-        Effect.catchTags({
-          ProjectConflictError: (conflict) =>
-            Effect.succeed({
-              project: { id: conflict.conflictingProjectId },
-              created: false,
-            }),
-        }),
-        Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })),
-      );
-    if (bootstrapped.created) {
-      // A dashed chat bubble in neutral gray marks Scratch. Set once at
-      // create, so a user's own icon choice is never overwritten.
-      yield* projects
-        .update({
-          commandId: CommandId.make(`scratch-project-icon:${id}`),
-          projectId: bootstrapped.project.id,
-          projectIcon: {
-            kind: "lucide",
-            name: title === "Codex Cloud" ? "cloud" : "message-square-dashed",
-            color: "gray",
-          },
-        })
-        .pipe(Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })));
-    }
-    return { projectId: bootstrapped.project.id };
-  });
-
   const ensureScratchProject: ManagedProjectFolders["Service"]["ensureScratchProject"] = Effect.gen(
     function* () {
       const probedRoot = yield* scratchProbe.pipe(Effect.flatMap(Effect.fromResult));
@@ -395,9 +350,14 @@ const make = Effect.gen(function* () {
       return { projectId: bootstrapped.project.id };
     },
   );
-  // Cloud never runs local checkpoints or commands, so this project can live
-  // inside a development checkout even when local Scratch is unavailable.
-  const ensureCloudProject = ensureProject(path.resolve(config.baseDir, "cloud"), "Codex Cloud");
+  const ensureCloudProject = makeEnsureCloudProject({
+    baseDir: config.baseDir,
+    path,
+    projects,
+    random,
+    makeScratchFolder,
+    makeProjectError: (workspaceRoot, cause) => new ScratchProjectError({ workspaceRoot, cause }),
+  });
 
   const isScratchRoot = (projectId: ProjectId, root: string) =>
     projects.getById(projectId).pipe(

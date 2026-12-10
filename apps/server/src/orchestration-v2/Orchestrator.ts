@@ -92,8 +92,9 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { isProviderNativeImageAttachment } from "@t3tools/provider-core/server/attachmentPrompt";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { closeRunningRetryTurnItems } from "./capacityRetryHelpers.ts";
+import * as CloudExecution from "./cloudExecutionHelpers.ts";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
   contextBoundaryOrdinal,
@@ -217,8 +218,8 @@ import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
-import { ProviderSessionManagerV2, ProviderSessionOpenError } from "./ProviderSessionManager.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
+import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
@@ -1926,46 +1927,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
-  const ensureNativeExecutionDestination = (
-    source: OrchestrationV2ProviderThread | undefined,
-    destination: OrchestrationV2AppThread["runDestination"],
-  ) =>
-    source?.nativeThreadRef != null &&
-    source.providerSessionId != null &&
-    !IdAllocator.sharedSessionMatchesDestination(source.providerSessionId, destination)
-      ? Effect.fail(
-          new ProviderSessionOpenError({
-            instanceId: source.providerInstanceId,
-            providerSessionId: source.providerSessionId,
-            cause:
-              "This chat belongs to a legacy or different execution runtime. Preserve its previous workspace and recover its conversation before continuing at the selected destination.",
-          }),
-        )
-      : Effect.void;
-
-  const providerSessionIdFor = Effect.fn("Orchestrator.providerSessionIdFor")(function* (input: {
+  const providerSessionIdFor = (input: {
     readonly adapter: ProviderAdapter.ProviderAdapterV2["Service"];
     readonly providerInstanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
     readonly runDestination: OrchestrationV2AppThread["runDestination"];
     readonly existingProviderSessionId?: OrchestrationV2ProviderThread["providerSessionId"];
     readonly nativeSource?: OrchestrationV2ProviderThread | undefined;
-  }) {
-    yield* ensureNativeExecutionDestination(input.nativeSource, input.runDestination);
-    const capabilities = yield* input.adapter.getCapabilities();
-    if (capabilities.sessions.supportsMultipleProviderThreadsPerSession) {
-      return idAllocator.derive.providerSession({
-        providerInstanceId: input.providerInstanceId,
-        ...(input.runDestination ? { runDestination: input.runDestination } : {}),
-      });
-    }
-    return input.existingProviderSessionId != null
-      ? input.existingProviderSessionId
-      : yield* idAllocator.allocate.providerSession({
-          providerInstanceId: input.providerInstanceId,
-          threadId: input.threadId,
-        });
-  });
+  }) => CloudExecution.resolveProviderSessionId({ ...input, idAllocator });
 
   const makeEvent =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -3281,20 +3250,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               );
       // The thread may have moved between worktree and checkout while this message waited.
       const reusableCheckpointScope =
-        storedCheckpointScope?.cwd === executionCwd ? storedCheckpointScope : undefined;
-      const checkpointScope = projection.thread.runDestination
-        ? null
-        : (reusableCheckpointScope ??
-          (yield* checkpointService
-            .prepareRootRunScope({
-              threadId,
-              runId: queuedRun.id,
-              rootNodeId: rootNode.id,
-              providerThreadId: queuedProviderThread.id,
-              cwd: executionCwd,
-              createdAt: now,
-            })
-            .pipe(mapQueuedStartError)));
+        projection.thread.runDestination || storedCheckpointScope?.cwd !== executionCwd
+          ? undefined
+          : storedCheckpointScope;
+      const checkpointScope =
+        reusableCheckpointScope ??
+        (yield* checkpointService
+          .prepareRootRunScope({
+            threadId,
+            runId: queuedRun.id,
+            rootNodeId: rootNode.id,
+            providerThreadId: queuedProviderThread.id,
+            cwd: executionCwd,
+            createdAt: now,
+          })
+          .pipe(CloudExecution.skipIfCloud(projection.thread.runDestination), mapQueuedStartError));
       const providerSessionId = yield* providerAdapters.get(queuedRun.providerInstanceId).pipe(
         Effect.flatMap((adapter) =>
           providerSessionIdFor({
@@ -4377,24 +4347,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       { concurrency: 1, discard: true },
     );
 
-  const validateSection = Effect.fn("orchestrationV2.validateSection")(function* (
-    command: OrchestrationV2Command,
-    projectId: ProjectId,
-    sectionId: string | null | undefined,
-  ) {
-    if (sectionId == null) return;
-    const project = yield* projects.get(projectId).pipe(mapDispatchError(command));
-    if (
-      Option.isNone(project) ||
-      !project.value.sections?.some((section) => section.id === sectionId)
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "The section does not belong to this thread's project.",
-      });
-    }
-  });
   const nativeImportProviderThreadId = (
     instanceId: ProviderInstanceId,
     ref: { readonly driver: ProviderDriverKind; readonly nativeId: string },
@@ -4425,23 +4377,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
-    if (
-      command.runDestination &&
-      (command.worktreePath !== null ||
-        command.branch !== null ||
-        (command.importedNativeThread !== undefined &&
-          (command.importedNativeThread.ref.driver !== "codex" ||
-            command.importedNativeThread.ref.nativeId !== command.runDestination.existingThreadId)))
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Cloud threads cannot bind local workspace state.",
-      });
-    }
+    yield* mapDispatchError(command)(CloudExecution.validateCloudThreadCreate(command));
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
-    yield* validateSection(command, command.projectId, command.sectionId);
+    yield* mapDispatchError(command)(
+      CloudExecution.validateThreadSection(projects, command.projectId, command.sectionId),
+    );
     const thread: OrchestrationV2AppThread = {
       ...(command.automationOrigin === undefined
         ? {}
@@ -4842,17 +4783,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }),
       ),
     );
-    if (
-      thread.runDestination &&
-      command.type === "thread.metadata.update" &&
-      (command.branch != null || command.worktreePath != null)
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Cloud threads cannot bind local workspace state.",
-      });
-    }
+    yield* mapDispatchError(command)(CloudExecution.validateCloudMetadataUpdate(thread, command));
     if (thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -4860,75 +4791,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} is deleted.`,
       });
     }
-    let movedSectionId = thread.sectionId;
-    if (command.type === "thread.project.move") {
-      const source = yield* projects.get(command.sourceProjectId).pipe(mapDispatchError(command));
-      const target = yield* projects.get(command.targetProjectId).pipe(mapDispatchError(command));
-      if (
-        Option.isNone(source) ||
-        Option.isNone(target) ||
-        source.value.deletedAt !== null ||
-        target.value.deletedAt !== null
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Both move projects must exist and be active.",
-        });
-      }
-      if (
-        thread.projectId !== command.sourceProjectId &&
-        thread.projectId !== command.targetProjectId
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The chat no longer belongs to the expected source project.",
-        });
-      }
-      const sourceRoot = yield* fileSystem
-        .realPath(source.value.workspaceRoot)
-        .pipe(mapDispatchError(command));
-      const targetRoot = yield* fileSystem
-        .realPath(target.value.workspaceRoot)
-        .pipe(mapDispatchError(command));
-      if (sourceRoot !== targetRoot) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Project moves require the same checkout.",
-        });
-      }
-      const records = yield* projectionStore
-        .getThreadRecords(command.threadId, [
-          "runs",
-          "runtimeRequests",
-          "providerThreads",
-          "turnItems",
-        ])
-        .pipe(mapDispatchError(command));
-      if (
-        records.runs.some((run) => isActiveRun(run) || run.status === "queued") ||
-        records.runtimeRequests.some((request) => request.status === "pending") ||
-        derivePendingBackgroundWork({
-          latestRun: latestExecutedRun(records.runs),
-          runs: records.runs,
-          providerThreads: records.providerThreads,
-          turnItems: records.turnItems,
-          activeProviderThreadId: thread.activeProviderThreadId,
-          pullRequests: thread.pullRequests,
-        }).length > 0
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Stop all chat work before moving it to another project.",
-        });
-      }
-      movedSectionId = target.value.sections?.some((section) => section.id === thread.sectionId)
-        ? thread.sectionId
-        : null;
-    }
+    const movedSectionId =
+      command.type === "thread.project.move"
+        ? yield* mapDispatchError(command)(
+            CloudExecution.validateThreadProjectMove({
+              command,
+              thread,
+              projects,
+              fileSystem,
+              projectionStore,
+              isActiveRun,
+              latestExecutedRun,
+              derivePendingBackgroundWork,
+            }),
+          )
+        : thread.sectionId;
     if (
       command.type === "thread.pull-request.watch" &&
       command.watching &&
@@ -4983,7 +4860,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     if (command.type === "thread.metadata.update" && command.sectionId !== undefined) {
-      yield* validateSection(command, thread.projectId, command.sectionId);
+      yield* mapDispatchError(command)(
+        CloudExecution.validateThreadSection(projects, thread.projectId, command.sectionId),
+      );
     }
     if (
       command.type === "thread.metadata.update" &&
@@ -5721,19 +5600,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           };
         }
         case "thread.project.move":
-          return {
-            ...thread,
-            projectId: command.targetProjectId,
-            sectionId: movedSectionId,
-            ...(thread.linkedPullRequest
-              ? {
-                  linkedPullRequest: {
-                    ...thread.linkedPullRequest,
-                    projectId: command.targetProjectId,
-                  },
-                }
-              : {}),
-          };
+          return CloudExecution.applyThreadProjectMove(thread, command, movedSectionId);
         case "thread.workspace.move":
           return {
             ...thread,
@@ -6448,28 +6315,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           payload: { ...node, status: "cancelled", completedAt: now },
         });
       }
-      for (const item of projection.turnItems) {
-        if (
-          item.runId === null ||
-          !activeRunIds.has(item.runId) ||
-          item.type !== "error" ||
-          item.status !== "running" ||
-          item.retry === undefined
-        )
-          continue;
+      for (const payload of closeRunningRetryTurnItems({
+        turnItems: projection.turnItems,
+        runIds: activeRunIds,
+        status: "cancelled",
+        title: "Provider retry stopped",
+        now,
+      })) {
         yield* emitEvent({
           type: "turn-item.updated",
           threadId: command.threadId,
-          runId: item.runId,
+          runId: payload.runId!,
           providerInstanceId: thread.providerInstanceId,
           occurredAt: now,
-          payload: {
-            ...item,
-            status: "cancelled",
-            title: "Provider retry stopped",
-            completedAt: now,
-            updatedAt: now,
-          },
+          payload,
         });
       }
       yield* disposeAllDelegatedCompletionCohorts({
@@ -6764,14 +6623,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-    // Only side chat forks lock the source; validate the modes copied here, not an earlier read.
-    if (sourceProjection.thread.runDestination) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Cloud threads do not support local forks or merge-back yet.",
-      });
-    }
+    // Read under the source's lock; validate the modes copied here, not an earlier read.
+    yield* mapDispatchError(command)(
+      CloudExecution.rejectCloudThreadAction(
+        sourceProjection.thread.runDestination,
+        "Cloud threads do not support local forks or merge-back yet.",
+      ),
+    );
     yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
     if (sourceProjection.thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
@@ -6906,13 +6764,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     // The source is unlocked; validate the modes copied here, not an earlier read.
-    if (sourceProjection.thread.runDestination) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Cloud threads do not support local forks or merge-back yet.",
-      });
-    }
+    yield* mapDispatchError(command)(
+      CloudExecution.rejectCloudThreadAction(
+        sourceProjection.thread.runDestination,
+        "Cloud threads do not support local forks or merge-back yet.",
+      ),
+    );
     yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
     const targetProjection = yield* projectionStore
       .getThreadRecords(command.targetThreadId, ["runs", "contextTransfers"])
@@ -7681,7 +7538,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       restartSessionTransition = { type: "detach" };
     } else if (requiresProviderSessionRestart) {
       yield* mapDispatchError(input.command)(
-        ensureNativeExecutionDestination(providerThread, input.projection.thread.runDestination),
+        CloudExecution.ensureNativeExecutionDestination(
+          providerThread,
+          input.projection.thread.runDestination,
+        ),
       );
       const nextProviderSessionId = yield* mapDispatchError(input.command)(
         idAllocator.allocate.providerSession({
@@ -7713,30 +7573,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-    const checkpointScope = input.projection.thread.runDestination
-      ? null
-      : yield* checkpointService
-          .prepareRootRunScope({
-            threadId: input.command.threadId,
-            runId: targetRun.id,
-            rootNodeId: nextRootNodeId,
-            providerThreadId: restartProviderThread.id,
-            cwd:
-              resolvedRuntimePolicy.cwd ??
-              input.projection.thread.worktreePath ??
-              session.providerSession.cwd,
-            createdAt: now,
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new OrchestratorDispatchError({
-                  commandId: input.command.commandId,
-                  commandType: input.command.type,
-                  cause,
-                }),
-            ),
-          );
+    const checkpointScope = yield* checkpointService
+      .prepareRootRunScope({
+        threadId: input.command.threadId,
+        runId: targetRun.id,
+        rootNodeId: nextRootNodeId,
+        providerThreadId: restartProviderThread.id,
+        cwd:
+          resolvedRuntimePolicy.cwd ??
+          input.projection.thread.worktreePath ??
+          session.providerSession.cwd,
+        createdAt: now,
+      })
+      .pipe(
+        CloudExecution.skipIfCloud(input.projection.thread.runDestination),
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId: input.command.commandId,
+              commandType: input.command.type,
+              cause,
+            }),
+        ),
+      );
     const restartedRun: OrchestrationV2Run = {
       ...targetRun,
       providerInstanceId: input.modelSelection.instanceId,
@@ -8108,57 +7967,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
     const isLocalRecovery = command.recoverLocalProviderThreadId !== undefined;
-    if (isLocalRecovery) {
-      const source = projection.providerThreads.find(
-        (thread) => thread.id === projection.thread.activeProviderThreadId,
-      );
-      const sourceSession = projection.providerSessions.find(
-        (session) => session.id === source?.providerSessionId,
-      );
-      if (
-        source === undefined ||
-        source.id !== command.recoverLocalProviderThreadId ||
-        source.nativeThreadRef === null ||
-        (source.providerSessionId !== null &&
-          IdAllocator.sharedSessionMatchesDestination(source.providerSessionId, null) &&
-          sourceSession?.executionDestination == null) ||
-        projection.thread.runDestination != null ||
-        projection.thread.archivedAt !== null ||
-        projection.thread.deletedAt !== null ||
-        projection.runs.some((run) => isActiveRun(run) || run.status === "queued") ||
-        command.dispatchMode.type !== "start_immediately" ||
-        (command.deliveryIntent !== undefined && command.deliveryIntent !== "auto") ||
-        command.restartContinuationOfRunId !== undefined ||
-        command.usageLimitContinuationOfRunId !== undefined ||
-        command.manualContinuationOfRunId !== undefined ||
-        pendingForkTransferForThread(projection) !== undefined ||
-        pendingMergeBackTransfersForThread(projection).length > 0
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause:
-            "Local recovery requires an idle Local chat and its current legacy or different-runtime native conversation.",
-        });
-      }
-    }
-    if (
-      projection.thread.runDestination &&
-      (command.attachments.some((attachment) => !isProviderNativeImageAttachment(attachment)) ||
-        command.context?.records.some(
-          (record) =>
-            record.kind !== "image" ||
-            !("attachmentId" in record) ||
-            !command.attachments.some((attachment) => attachment.id === record.attachmentId),
-        ) ||
-        command.dispatchMode.type === "defer_start")
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Cloud threads accept text and images without files or local workspace context.",
-      });
-    }
+    yield* mapDispatchError(command)(
+      CloudExecution.validateLocalRecoveryDispatch({
+        command,
+        projection,
+        isActiveRun,
+        hasPendingFork: pendingForkTransferForThread(projection) !== undefined,
+        hasPendingMergeBack: pendingMergeBackTransfersForThread(projection).length > 0,
+      }),
+    );
+    yield* mapDispatchError(command)(
+      CloudExecution.validateCloudMessageDispatch(projection.thread, command),
+    );
 
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
@@ -9907,14 +9727,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const targetProviderThread = isLocalRecovery
       ? undefined
       : isProviderSwitch && !canResumeAcrossInstances
-        ? rootProviderThreadsForProvider(projection, modelSelection.instanceId).find(
-            (candidate) =>
-              candidate.nativeThreadRef === null ||
-              candidate.providerSessionId === null ||
-              IdAllocator.sharedSessionMatchesDestination(
-                candidate.providerSessionId,
-                projection.thread.runDestination,
-              ),
+        ? CloudExecution.findDestinationMatchingProviderThread(
+            rootProviderThreadsForProvider(projection, modelSelection.instanceId),
+            projection.thread.runDestination,
           )
         : activeProviderThread;
     const providerSessionId = yield* mapDispatchError(command)(
@@ -10389,31 +10204,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   }),
               ),
             );
-    const checkpointScope = projection.thread.runDestination
-      ? null
-      : yield* checkpointService
-          .prepareRootRunScope({
-            threadId: command.threadId,
-            runId,
-            rootNodeId,
-            providerThreadId: providerThread.id,
-            cwd:
-              resolvedRuntimePolicy.cwd ??
-              existingProviderSession?.cwd ??
-              projection.thread.worktreePath ??
-              process.cwd(),
-            createdAt: now,
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new OrchestratorDispatchError({
-                  commandId: command.commandId,
-                  commandType: command.type,
-                  cause,
-                }),
-            ),
-          );
+    const checkpointScope = yield* checkpointService
+      .prepareRootRunScope({
+        threadId: command.threadId,
+        runId,
+        rootNodeId,
+        providerThreadId: providerThread.id,
+        cwd:
+          resolvedRuntimePolicy.cwd ??
+          existingProviderSession?.cwd ??
+          projection.thread.worktreePath ??
+          process.cwd(),
+        createdAt: now,
+      })
+      .pipe(
+        CloudExecution.skipIfCloud(projection.thread.runDestination),
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause,
+            }),
+        ),
+      );
     const run: OrchestrationV2Run = {
       id: runId,
       threadId: command.threadId,
@@ -10962,13 +10776,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
           ),
         );
-      if (parentProjection.thread.runDestination) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Cloud threads cannot launch local delegated tasks.",
-        });
-      }
+      yield* mapDispatchError(command)(
+        CloudExecution.rejectCloudThreadAction(
+          parentProjection.thread.runDestination,
+          "Cloud threads cannot launch local delegated tasks.",
+        ),
+      );
       const parentRun = parentProjection.runs.find(
         (candidate) => candidate.id === command.parentRunId,
       );
@@ -14082,13 +13895,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
         { turnItemTypes: ["command_execution"], turnItemRunId: command.runId },
       );
-      if (projection.thread.runDestination) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Cloud threads cannot prepare a local workspace.",
-        });
-      }
+      yield* mapDispatchError(command)(
+        CloudExecution.rejectCloudThreadAction(
+          projection.thread.runDestination,
+          "Cloud threads cannot prepare a local workspace.",
+        ),
+      );
       const state = preparedRunState(command, projection);
       if (state === null) {
         return yield* new OrchestratorDispatchError({
@@ -14128,13 +13940,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
         { turnItemTypes: ["command_execution"], turnItemRunId: command.runId },
       );
-      if (projection.thread.runDestination) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Cloud threads cannot prepare a local workspace.",
-        });
-      }
+      yield* mapDispatchError(command)(
+        CloudExecution.rejectCloudThreadAction(
+          projection.thread.runDestination,
+          "Cloud threads cannot prepare a local workspace.",
+        ),
+      );
       const state = preparedRunState(command, projection);
       if (state === null) {
         return yield* new OrchestratorDispatchError({
@@ -14223,13 +14034,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
       { turnItemTypes: ["command_execution"], turnItemRunId: command.runId },
     );
-    if (projection.thread.runDestination) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Cloud threads cannot prepare a local workspace.",
-      });
-    }
+    yield* mapDispatchError(command)(
+      CloudExecution.rejectCloudThreadAction(
+        projection.thread.runDestination,
+        "Cloud threads cannot prepare a local workspace.",
+      ),
+    );
     const state = preparedRunState(command, projection);
     if (state === null) {
       return yield* new OrchestratorDispatchError({
@@ -14343,13 +14153,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         turnItemRunId: command.runId,
       },
     );
-    if (projection.thread.runDestination) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Cloud threads cannot prepare a local workspace.",
-      });
-    }
+    yield* mapDispatchError(command)(
+      CloudExecution.rejectCloudThreadAction(
+        projection.thread.runDestination,
+        "Cloud threads cannot prepare a local workspace.",
+      ),
+    );
     const handoff = projection.thread.handoff;
     if (handoff?.state === "departing" || handoff?.state === "departed") {
       return yield* new OrchestratorThreadMovedError({
@@ -15655,27 +15464,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
-    for (const item of projection.turnItems) {
-      if (
-        item.type !== "error" ||
-        item.runId !== run.id ||
-        item.status !== "running" ||
-        item.retry === undefined
-      )
-        continue;
+    for (const payload of closeRunningRetryTurnItems({
+      turnItems: projection.turnItems,
+      runId: run.id,
+      status: "interrupted",
+      title: "Provider retry stopped",
+      now,
+    })) {
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: command.threadId,
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: {
-          ...item,
-          status: "interrupted",
-          title: "Provider retry stopped",
-          completedAt: now,
-          updatedAt: now,
-        },
+        payload,
       });
     }
 
@@ -15877,13 +15679,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 }),
             ),
           );
-    if (
-      Option.isNone(sessionOption) &&
-      projection.thread.runDestination?.existingThreadId &&
-      providerTurn?.nativeTurnRef?.nativeId &&
-      providerTurn.status === "running"
-    ) {
-      const destination = projection.thread.runDestination;
+    const cloudInterruptEffect = Option.isNone(sessionOption)
+      ? CloudExecution.buildCloudTurnInterruptEffect({
+          commandId: command.commandId,
+          threadId: command.threadId,
+          runDestination: projection.thread.runDestination,
+          providerTurn,
+        })
+      : null;
+    if (cloudInterruptEffect !== null) {
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: command.threadId,
@@ -15894,20 +15698,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: interruptRequestItem,
       });
       yield* stopRemainingWork();
-      yield* Ref.update(effects, (existing) => [
-        ...existing,
-        {
-          id: `effect:${command.commandId}:cloud-turn.interrupt:${providerTurn.id}`,
-          commandId: command.commandId,
-          threadId: command.threadId,
-          request: {
-            type: "cloud-turn.interrupt",
-            accountId: destination.accountId,
-            threadId: destination.existingThreadId!,
-            turnId: providerTurn.nativeTurnRef!.nativeId!,
-          },
-        } satisfies PendingOrchestrationEffectV2,
-      ]);
+      yield* Ref.update(effects, (existing) => [...existing, cloudInterruptEffect]);
       return undefined;
     }
     if (Option.isNone(sessionOption)) {
@@ -19278,21 +19069,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return threadDispatch.withDeletionLock(
           threadDispatch.withLock(
             threadId,
-            Effect.gen(function* () {
-              const { threadIds } = yield* projectionStore
-                .listExpiredAutomaticChats(inactiveBefore, threadId)
-                .pipe(
-                  Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
-                );
-              // An automatic delete cannot cascade to another chat.
-              if (threadIds.length === 0 || (yield* liveSideChatIds(threadId)).length > 0)
-                return false;
-              yield* dispatchWithReceiptEffect({
-                type: "thread.delete",
-                commandId,
-                threadId,
-              });
-              return true;
+            CloudExecution.expireAutomaticChatEffect({
+              threadId,
+              inactiveBefore,
+              commandId,
+              projectionStore,
+              liveSideChatIds,
+              dispatchDelete: dispatchWithReceiptEffect,
+              mapProjectionError: (cause) => new OrchestratorProjectionError({ threadId, cause }),
             }),
           ),
         );

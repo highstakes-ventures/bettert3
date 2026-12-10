@@ -1,4 +1,3 @@
-import type { AcceptedModelSelection } from "@t3tools/client-runtime/handoff";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
@@ -88,7 +87,6 @@ import {
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
-  type ComposerThreadTarget,
   type DraftId,
   type DraftThreadState,
 } from "../composerDraftStore";
@@ -1780,60 +1778,10 @@ export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | nu
   return available;
 }
 
-/**
- * Changes when the agent may have changed the workspace, so file views refresh. File tools are
- * explicit; completed commands are included because a shell command can mutate the workspace
- * without reporting the paths it touched.
- */
-export function deriveWorkspaceMutationId(
-  visibleTurnItems: ReadonlyArray<ThreadStructureRow>,
-  latestCheckpointCompletedAt: string | null,
-) {
-  let itemId: string | null = null;
-  for (let index = visibleTurnItems.length - 1; index >= 0; index -= 1) {
-    const item = visibleTurnItems[index]?.item;
-    if (!item) continue;
-    if (item.type !== "command_execution" && item.type !== "file_change") continue;
-    if (item.status === "pending" || item.status === "running" || item.status === "waiting") {
-      continue;
-    }
-    itemId = item.id;
-    break;
-  }
-  return itemId === null && latestCheckpointCompletedAt === null
-    ? null
-    : JSON.stringify([itemId, latestCheckpointCompletedAt]);
-}
-
-/** Tie draft acknowledgement to the actual accepted command result. */
-export async function awaitComposerTurnAcceptance<A extends object, E>(input: {
-  readonly startPromise: Promise<AtomCommandResult<A, E>>;
-  readonly threadRef: ComposerThreadTarget;
-  readonly submittedExplicitSelection: ModelSelection | undefined;
-  readonly sentSelection: ModelSelection;
-  readonly messageId: MessageId;
-  readonly acknowledge: (
-    threadRef: ComposerThreadTarget,
-    submitted: ModelSelection,
-    accepted?: AcceptedModelSelection,
-  ) => void;
-}): Promise<AtomCommandResult<A, E>> {
-  const result = await input.startPromise;
-  if (result._tag === "Success" && input.submittedExplicitSelection) {
-    // Launch replies include the new projection but no sequence. Its message
-    // run still proves acceptance once the thread subscription catches up.
-    const accepted: AcceptedModelSelection = {
-      messageId: input.messageId,
-      sequence:
-        "sequence" in result.value && typeof result.value.sequence === "number"
-          ? result.value.sequence
-          : 0,
-      selection: input.sentSelection,
-    };
-    input.acknowledge(input.threadRef, input.submittedExplicitSelection, accepted);
-  }
-  return result;
-}
+export {
+  awaitComposerTurnAcceptance,
+  deriveWorkspaceMutationId,
+} from "~/bettert3/chat/composerSendExtensions";
 
 /** An imported native session is bound before it has messages or runs, and its cwd is fixed. */
 export function isThreadEnvironmentLocked(input: {

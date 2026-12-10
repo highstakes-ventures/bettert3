@@ -1,21 +1,14 @@
-import { useEnvironmentThreadRefs } from "../state/entities";
-import { useRightPanelStore } from "../rightPanelStore";
-import {
-  parseScopedThreadKey,
-  scopedThreadKey,
-  scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useThreadRouteExtensions } from "~/bettert3/chat/threadRouteExtensions";
 import { useAtomValue } from "@effect/atom-react";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { threadErrorText, visibilityParentKey } from "@t3tools/client-runtime/state/threads";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
-import { cloudChats } from "../state/cloudChats";
-import { useAtomCommand } from "../state/use-atom-command";
 import ChatView from "./ChatView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
@@ -97,51 +90,7 @@ export function ThreadRouteView({
   const draftSession = useComposerDraftStore((store) =>
     draftId === null ? null : store.getDraftSession(draftId),
   );
-  const threadRefs = useEnvironmentThreadRefs(draftSession?.environmentId ?? null);
-  // Promotion can begin before the server creates the reserved thread.
-  const inferredThreadRef = draftSession
-    ? (threadRefs.find(
-        (ref) =>
-          ref.environmentId === draftSession.environmentId &&
-          ref.threadId === draftSession.threadId,
-      ) ?? null)
-    : null;
-  const contextThreadRef: ScopedThreadRef | null =
-    target.kind === "server" ? target.threadRef : inferredThreadRef;
-  const serverThread = useQuietThreadShell(contextThreadRef);
-  const ticketWorkflowId = serverThread?.source.ticketWorkflowId;
-  const ticketProjectId = serverThread?.projectId;
-  const ticketEnvironmentId = contextThreadRef?.environmentId;
-  const ticketThreadId = contextThreadRef?.threadId;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the persistent thread panel and Cloud refresh subscription aligned with external route changes
-  useEffect(() => {
-    if (!ticketWorkflowId || !ticketProjectId || !ticketEnvironmentId || !ticketThreadId) return;
-    useRightPanelStore
-      .getState()
-      .openTicket(
-        scopeThreadRef(ticketEnvironmentId, ticketThreadId),
-        ticketWorkflowId,
-        ticketProjectId,
-      );
-  }, [ticketEnvironmentId, ticketThreadId, ticketWorkflowId, ticketProjectId]);
-  const openCloud = useAtomCommand(cloudChats.open, { reportFailure: false });
-  const cloudDestination = serverThread?.source.runDestination;
-  const cloudAccountId = cloudDestination?.accountId;
-  const cloudNativeId = cloudDestination?.existingThreadId;
-  const cloudEnvironmentId = contextThreadRef?.environmentId;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the persistent thread panel and Cloud refresh subscription aligned with external route changes
-  useEffect(() => {
-    if (!cloudEnvironmentId || !cloudAccountId || !cloudNativeId) return;
-    const refresh = () => {
-      void openCloud({
-        environmentId: cloudEnvironmentId,
-        input: { accountId: cloudAccountId, threadId: cloudNativeId },
-      });
-    };
-    refresh();
-    const timer = setInterval(refresh, 10_000);
-    return () => clearInterval(timer);
-  }, [cloudEnvironmentId, cloudAccountId, cloudNativeId, openCloud]);
+  useThreadRouteExtensions(target, draftSession);
 
   const draftRedirect = useComposerDraftStore((store) =>
     draftId === null ? null : store.getPromotedDraftRedirect(draftId),

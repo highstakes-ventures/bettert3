@@ -1,6 +1,11 @@
-import { t3AutomaticChatContext } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { isAutomaticThread } from "@t3tools/shared/threadAttention";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
+import {
+  CAPACITY_CONTINUATION_PROMPT,
+  closeRunningRetryTurnItems,
+  isCapacityContinuationAttempt,
+  isCapacityRetryConversationLost,
+  resolveAutomaticChatNote,
+} from "./capacityRetryHelpers.ts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -630,26 +635,14 @@ export const layer: Layer.Layer<
           ...input.item,
         };
         const eventPayloads = [
-          ...turnItems.flatMap((retryItem) =>
-            retryItem.runId === runId &&
-            retryItem.type === "error" &&
-            retryItem.status === "running" &&
-            retryItem.retry !== undefined
-              ? [
-                  {
-                    type: "turn-item.updated" as const,
-                    payload: {
-                      ...retryItem,
-                      status,
-                      title: input.item.title,
-                      ...(input.item.type === "error" ? { failure: input.item.failure } : {}),
-                      completedAt: now,
-                      updatedAt: now,
-                    },
-                  },
-                ]
-              : [],
-          ),
+          ...closeRunningRetryTurnItems({
+            turnItems,
+            runId,
+            status,
+            title: input.item.title,
+            ...(input.item.type === "error" ? { failure: input.item.failure } : {}),
+            now,
+          }).map((payload) => ({ type: "turn-item.updated" as const, payload })),
           { type: "turn-item.updated", payload: item },
           { type: "run.updated", payload: { ...run, status, ...started, completedAt: now } },
           {
@@ -1476,19 +1469,16 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
-      const capacityContinuation =
-        attempt.capacityRetryCount &&
-        providerThread.nativeThreadRef != null &&
-        projection.attempts.some(
-          (previous) =>
-            previous.runId === run.id &&
-            previous.id !== attempt.id &&
-            deliveredAttemptIds.has(previous.id) &&
-            previous.nativeThreadId === providerThread.nativeThreadRef?.nativeId,
-        );
+      const capacityContinuation = isCapacityContinuationAttempt({
+        attempt,
+        providerThread,
+        runId: run.id,
+        attempts: projection.attempts,
+        deliveredAttemptIds,
+      });
       const turnAttachments = capacityContinuation ? [] : providerMessage.attachments;
       const messageText = capacityContinuation
-        ? "Continue the unfinished request after the temporary provider failure. Use the existing conversation and completed tool results. Do not repeat completed actions."
+        ? CAPACITY_CONTINUATION_PROMPT
         : withMessageSenderNote(
             providerMessage,
             projectComposerContextForProvider({
@@ -2410,11 +2400,7 @@ export const layer: Layer.Layer<
       if (!(yield* isCurrentAttemptInStatus("starting"))) {
         return;
       }
-      if (
-        attempt.capacityRetryCount &&
-        providerThread.nativeThreadRef !== null &&
-        loadedProviderThread.nativeThreadRef?.nativeId !== providerThread.nativeThreadRef.nativeId
-      ) {
+      if (isCapacityRetryConversationLost({ attempt, providerThread, loadedProviderThread })) {
         yield* settleStartFailure({
           signal: "capacity-conversation-lost",
           title: "Provider conversation could not be resumed",
@@ -2599,9 +2585,12 @@ export const layer: Layer.Layer<
         },
       ];
       if (attempt.capacityRetryCount) {
-        for (const item of projection.turnItems) {
-          if (item.type !== "error" || item.status !== "running" || item.retry === undefined)
-            continue;
+        for (const payload of closeRunningRetryTurnItems({
+          turnItems: projection.turnItems,
+          status: "completed",
+          title: "Provider retry started",
+          now,
+        })) {
           events.push({
             id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
             type: "turn-item.updated",
@@ -2609,13 +2598,7 @@ export const layer: Layer.Layer<
             runId: run.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: {
-              ...item,
-              status: "completed",
-              title: "Provider retry started",
-              completedAt: now,
-              updatedAt: now,
-            },
+            payload,
           });
         }
       }
@@ -2679,18 +2662,11 @@ export const layer: Layer.Layer<
       }
       // Delegated (app_owned) children run their own runs; getTurnStartContext selects only routable provider-native routes.
       const { routableSubagents } = projection;
-      const automaticSource = {
-        ...projection.thread,
-        ...(message.scheduledTaskId === undefined
-          ? {}
-          : { scheduledTaskId: message.scheduledTaskId }),
-      };
-      const attentionShell = isAutomaticThread(automaticSource)
-        ? yield* projectionStore.getThreadShell(input.threadId)
-        : null;
-      const automaticNote = isAutomaticThread({ ...automaticSource, ...attentionShell })
-        ? t3AutomaticChatContext(projection.thread.id)
-        : "";
+      const automaticNote = yield* resolveAutomaticChatNote({
+        thread: projection.thread,
+        message,
+        getThreadShell: projectionStore.getThreadShell,
+      });
       const persistHandoff = Effect.fn("ProviderTurnStartService.persist")(function* (
         handoff: OrchestrationV2ContextHandoff,
       ) {

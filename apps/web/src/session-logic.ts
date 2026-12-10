@@ -23,9 +23,13 @@ import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
+  createPaiWidgetTimelineCollector,
+  overrideProviderRetryErrorLabel,
+  type PaiWidgetTimelineEntry,
+} from "~/bettert3/chat/sessionLogicExtensions";
+import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
-  paiWidgetFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import {
@@ -126,13 +130,7 @@ export type TimelineEntry = (
       readonly runId: RunId | null;
       readonly htmlRender: HtmlRenderReference;
     }
-  | {
-      readonly id: string;
-      readonly kind: "pai-widget";
-      readonly createdAt: string;
-      readonly runId: RunId | null;
-      readonly paiWidget: { reportId: string };
-    }
+  | PaiWidgetTimelineEntry
   | {
       readonly id: string;
       readonly kind: "sent-message";
@@ -361,17 +359,15 @@ export function providerErrorPresentation(
     item.status === "running"
       ? resolve(msg`Retrying provider (${{ progress }})`)
       : item.status === "completed"
-        ? item.title === "Provider retry started"
-          ? `Provider retry started (${progress})`
-          : resolve(
-              msg`${plural(
-                { attempt: counts.attempt },
-                {
-                  one: part`Provider recovered (${{ progress: counts.progress }} retries)`,
-                  other: part`Provider recovered (${{ progress: counts.progress }} retries)`,
-                },
-              )}`,
-            )
+        ? resolve(
+            msg`${plural(
+              { attempt: counts.attempt },
+              {
+                one: part`Provider recovered (${{ progress: counts.progress }} retries)`,
+                other: part`Provider recovered (${{ progress: counts.progress }} retries)`,
+              },
+            )}`,
+          )
         : item.status === "failed"
           ? item.failure.class === "usage_limit"
             ? resolve(
@@ -402,7 +398,7 @@ export function providerErrorPresentation(
           )}`
       : "";
   return {
-    label,
+    label: overrideProviderRetryErrorLabel(item, progress) ?? label,
     detail: `${item.failure.message}${retryDelay}`,
   };
 }
@@ -603,7 +599,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
 ): TimelineEntry[] {
   const committedMessageIds = new Set<string>();
   const entries: TimelineEntry[] = [];
-  const seenPaiReports = new Set<string>();
+  const collectPaiWidgetEntry = createPaiWidgetTimelineCollector();
   const attemptByRootNodeId = new Map(
     (input.attempts ?? []).map((attempt) => [attempt.rootNodeId, attempt] as const),
   );
@@ -738,24 +734,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
-    const paiWidget =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? paiWidgetFromToolItem(item)
-        : undefined;
-    if (paiWidget !== undefined) {
-      if (!seenPaiReports.has(paiWidget.reportId)) {
-        seenPaiReports.add(paiWidget.reportId);
-        entries.push({
-          id: `pai-widget:${paiWidget.reportId}`,
-          kind: "pai-widget",
-          createdAt,
-          runId: item.runId,
-          paiWidget,
-          ...attemptMetadata,
-        });
-      }
-      continue;
-    }
+    if (collectPaiWidgetEntry(item, createdAt, attemptMetadata, entries)) continue;
 
     const htmlRender =
       item.type === "dynamic_tool" && item.status === "completed"

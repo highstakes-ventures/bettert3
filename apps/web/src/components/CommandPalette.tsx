@@ -1,6 +1,8 @@
-import { isSidebarHiddenThread } from "./Sidebar.logic";
-import { requestWorkflowAction } from "./workflows/workflowActions";
-import { requestTodoCapture } from "./TodoCaptureDialog";
+import {
+  buildBetterT3LeadingActionItems,
+  buildBetterT3TrailingActionItems,
+  filterBetterT3SearchableThreads,
+} from "~/bettert3/palette/CommandPaletteExtensions";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -592,8 +594,8 @@ function OpenCommandPaletteDialog(props: {
     await copyThreadReference(activeThreadReferenceCopyTarget);
   };
   // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
-  const threads = filterSearchableThreads(useVisibleThreadShells()).filter(
-    (thread) => thread.source.backgroundWorkflowId === undefined && !isSidebarHiddenThread(thread),
+  const threads = filterBetterT3SearchableThreads(
+    filterSearchableThreads(useVisibleThreadShells()),
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
@@ -1512,29 +1514,7 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
-  actionItems.push({
-    kind: "action",
-    value: "action:todo-capture",
-    title: msg("Add a personal todo"),
-    searchTerms: ["todo", "personal", "capture", "remember"],
-    shortcutCommand: "todo.capture",
-    icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-    run: async () => {
-      requestTodoCapture();
-    },
-  });
-  if (activeThread) {
-    for (const action of ["ticket", "refine"] as const)
-      actionItems.push({
-        kind: "action",
-        value: `action:workflow-${action}`,
-        title: action === "ticket" ? msg("Add a ticket") : msg("Refine tickets"),
-        searchTerms: ["linear", "workflow", "ticket", "refinement"],
-        icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-        shortcutCommand: action === "ticket" ? "workflow.ticket" : "workflow.refine",
-        run: async () => requestWorkflowAction(action),
-      });
-  }
+  actionItems.push(...buildBetterT3LeadingActionItems(Boolean(activeThread)));
 
   if (projects.length > 0) {
     const activeProjectTitle =
@@ -1922,17 +1902,11 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  actionItems.push({
-    kind: "action",
-    value: "action:mation",
-    searchTerms: ["mation", "automations", "schedule", "email", "runs"],
-    title: msg("Open Mation"),
-    icon: <ChartNoAxesColumnIcon className={ITEM_ICON_CLASS} />,
-    shortcutCommand: "mation.open",
-    run: async () => {
+  actionItems.push(
+    ...buildBetterT3TrailingActionItems(async () => {
       await navigate({ to: "/mation" });
-    },
-  });
+    }),
+  );
 
   actionItems.push({
     kind: "action",

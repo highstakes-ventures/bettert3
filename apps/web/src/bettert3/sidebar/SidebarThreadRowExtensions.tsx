@@ -16,7 +16,7 @@ import { T, useGT, Var } from "gt-react";
 import { ClockIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { resolveSidebarRowStatus } from "~/components/Sidebar.logic";
+import { resolveSidebarRowStatus } from "./sidebarLogicExtensions";
 import type { SnoozePreset } from "~/components/Sidebar.snooze";
 import { SnoozeMenu } from "~/components/SnoozeMenu";
 import { ThreadExecutionIcon, executionLocationLabel } from "~/components/ThreadExecutionIcon";
@@ -31,7 +31,7 @@ import { serverEnvironment } from "~/state/server";
 import { todoThreadKeysAtom } from "~/state/todos";
 
 export function ThreadShortcutHints(props: {
-  jumpLabel: string | null;
+  jumpLabel?: string | null;
   snoozeLabel: string | null;
 }) {
   if (!props.jumpLabel && !props.snoozeLabel) return null;
@@ -112,29 +112,29 @@ export function SnoozeMenuButton(props: {
   );
 }
 
-export function useSidebarThreadRowStatus(input: {
-  thread: EnvironmentThreadShell;
-  threadKey: string;
-  lastVisitedAt: string | undefined;
-  preview: boolean | undefined;
-}) {
+export function useSidebarThreadRowStatus(
+  thread: EnvironmentThreadShell,
+  threadKey: string,
+  lastVisitedAt: string | undefined,
+  preview: boolean | undefined,
+) {
   const scheduledTasksQuery = useEnvironmentQuery(
-    input.preview
+    preview
       ? null
       : serverEnvironment.scheduledTasksLive({
-          environmentId: input.thread.environmentId,
+          environmentId: thread.environmentId,
           input: {},
         }),
   );
   const todoThreadKeys = useAtomValue(todoThreadKeysAtom);
-  const linkedTodo = todoThreadKeys.has(input.threadKey);
+  const linkedTodo = todoThreadKeys.has(threadKey);
   const resolvedStatus = resolveSidebarRowStatus(
-    { ...input.thread, lastVisitedAt: input.lastVisitedAt },
+    { ...thread, lastVisitedAt },
     scheduledTasksQuery.data?.tasks,
   );
   const connectivityStatus = resolveThreadListRowStatus({
-    ...input.thread,
-    lastVisitedAt: input.lastVisitedAt,
+    ...thread,
+    lastVisitedAt,
   });
   return connectivityStatus === "connecting" ||
     connectivityStatus === "reconnecting" ||

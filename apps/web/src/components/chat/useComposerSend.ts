@@ -1,3 +1,9 @@
+import {
+  awaitComposerTurnAcceptance,
+  readSubmittedExplicitModelSelection,
+  resolveCreateThreadBetterT3Fields,
+  validateCloudRunDestinationSend,
+} from "~/bettert3/chat/composerSendExtensions";
 import type { CodexCloudDestination } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
@@ -7,7 +13,6 @@ import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/co
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
-  awaitComposerTurnAcceptance,
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
   shouldDockDraftHeroForSubmission,
@@ -831,31 +836,15 @@ export function useComposerSend(input: ComposerSendInput) {
       selectedPromptEffort: ctxSelectedPromptEffort,
       selectedModelSelection: ctxSelectedModelSelection,
     } = sendCtx;
-    const runDestination = input.runDestination;
-    const submittedDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
-    const submittedExplicitSelection =
-      submittedDraft?.modelSelectionExplicit && submittedDraft.activeProvider
-        ? submittedDraft.modelSelectionByProvider[submittedDraft.activeProvider]
-        : undefined;
-    if (
-      runDestination &&
-      (ctxSelectedProvider !== "codex" ||
-        composerFiles.length > 0 ||
-        composerTerminalContexts.length > 0 ||
-        composerReviewComments.length > 0 ||
-        sendContextPreviewAnnotations.length > 0 ||
-        composerThreadContexts.length > 0 ||
-        Boolean(directAnnotation) ||
-        multipleModelSelections !== null)
-    ) {
-      setThreadError(
-        activeThread.id,
-        m(
-          msg(
-            "Codex Cloud supports one Codex model with text and images. Remove files and local context to send.",
-          ),
-        ),
-      );
+    const submittedExplicitSelection = readSubmittedExplicitModelSelection(composerDraftTarget);
+    const cloudSendError = validateCloudRunDestinationSend(
+      input.runDestination,
+      sendCtx,
+      Boolean(directAnnotation) || multipleModelSelections !== null,
+      m,
+    );
+    if (cloudSendError) {
+      setThreadError(activeThread.id, cloudSendError);
       return;
     }
     const { images: composerImages, previewAnnotations: composerPreviewAnnotations } =
@@ -1636,19 +1625,18 @@ export function useComposerSend(input: ComposerSendInput) {
               ...(isLocalDraftThread
                 ? {
                     createThread: {
-                      sectionId: activeProject.sections?.some(
-                        (section) => section.id === draftThread?.sectionId,
-                      )
-                        ? (draftThread?.sectionId ?? null)
-                        : null,
                       projectId: activeProject.id,
                       title,
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
-                      branch: runDestination ? null : activeThreadBranch,
-                      worktreePath: runDestination ? null : activeThread.worktreePath,
-                      ...(runDestination ? { runDestination } : {}),
+                      ...resolveCreateThreadBetterT3Fields(
+                        activeProject,
+                        draftThread,
+                        input.runDestination,
+                        activeThreadBranch,
+                        activeThread.worktreePath,
+                      ),
                       createdAt: activeThread.createdAt,
                     },
                   }

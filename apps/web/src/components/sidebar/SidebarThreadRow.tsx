@@ -136,7 +136,7 @@ import {
 } from "../ThreadStatusIndicators";
 import { type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { preloadThreadPullRequestsPanel } from "../chat/rightPanelSurfacePreload";
@@ -308,9 +308,9 @@ function SidebarProviderStack(props: {
 }
 
 function SidebarThreadTooltip({
-  projectIconFallbacks,
   thread,
   project,
+  projectIconFallbacks,
   projectDisplayName,
   environmentLabel,
   environmentMachine,
@@ -324,8 +324,8 @@ function SidebarThreadTooltip({
   terminalProcessCount,
 }: {
   thread: SidebarThreadSummary;
-  project: EnvironmentProject | null;
-  projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
+  project: ProjectFaviconProject | null;
+  projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectDisplayName: string | null;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
@@ -369,8 +369,8 @@ function SidebarThreadTooltip({
           <div className="flex min-w-0 items-center gap-2">
             {project ? (
               <ProjectFavicon
-                fallbackProjects={projectIconFallbacks ?? []}
                 project={project}
+                fallbackProjects={projectIconFallbacks}
                 className="size-3 shrink-0"
               />
             ) : null}
@@ -831,12 +831,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     : null;
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = useSidebarThreadRowStatus({
-    thread,
-    threadKey,
-    lastVisitedAt,
-    preview: props.preview,
-  });
+  const status = useSidebarThreadRowStatus(thread, threadKey, lastVisitedAt, props.preview);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -1392,9 +1387,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </SharedTooltipTrigger>
     );
   // A worktree's own icon names its branch too, so icon only keeps it for worktree threads.
-
   const worktreeIndicator = <ThreadWorktreeIndicator thread={checkoutThread} />;
-
   const providerIcon = (
     <SidebarProviderStack
       thread={thread}
@@ -1904,10 +1897,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {multiline ? metaLine : null}
-          <ThreadShortcutHints
-            jumpLabel={null}
-            snoozeLabel={snoozeMenuOpen ? null : props.snoozeShortcutLabel}
-          />
+          <ThreadShortcutHints snoozeLabel={snoozeMenuOpen ? null : props.snoozeShortcutLabel} />
         </ThreadHoverCardTrigger>
       </li>
     );
@@ -2098,10 +2088,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           )}
           {metaLine}
         </div>
-        <ThreadShortcutHints
-          jumpLabel={null}
-          snoozeLabel={snoozeMenuOpen ? null : props.snoozeShortcutLabel}
-        />
+        <ThreadShortcutHints snoozeLabel={snoozeMenuOpen ? null : props.snoozeShortcutLabel} />
       </ThreadHoverCardTrigger>
     </li>
   );

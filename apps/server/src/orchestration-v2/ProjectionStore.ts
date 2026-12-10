@@ -86,7 +86,6 @@ import {
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
   orchestrationV2RunWorkStartedAt,
   RunId,
-  ScheduledTaskId,
   MessageId,
   RuntimeRequestId,
   CheckpointScopeId,
@@ -244,10 +243,7 @@ export type ProjectionThreadPullRequests = Pick<
   "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests" | "handoff"
 >;
 
-export interface AutomaticChatExpiryCursor {
-  readonly threadId: ThreadId;
-  readonly updatedAt: string;
-}
+export type AutomaticChatExpiryCursor = ThreadShellIntegrations.AutomaticChatExpiryCursor;
 
 export type ProjectionSettlementCandidate = Pick<
   OrchestrationV2ThreadShell,
@@ -1413,7 +1409,7 @@ type PayloadRow = {
   readonly payload_json: string;
 };
 
-type ShellRelevantTurnItemRow = PayloadRow & {
+type ShellPendingTurnItemRow = PayloadRow & {
   readonly thread_id: string;
   readonly owning_provider_instance_id: string | null;
   readonly owed_delivery: number;
@@ -1439,12 +1435,9 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "hasActionableProposedPlan"
   >;
 
-type ShellThreadRow = {
+type ShellThreadRow = ThreadShellIntegrations.ShellIntegrationColumns & {
   readonly fork_run_ids_json: string | null;
   readonly thread_id: string;
-  readonly scheduled_task_id: string | null;
-  readonly ticket_workflow_id: string | null;
-  readonly background_workflow_id: string | null;
   readonly payload_json: string;
   readonly forked_from_run_source_thread_id: string | null;
   readonly worktree_path: string | null;
@@ -1453,15 +1446,12 @@ type ShellThreadRow = {
   readonly latest_run_requested_at: string | null;
   readonly latest_run_started_at: string | null;
   readonly latest_run_completed_at: string | null;
-  readonly completed_run_duration_ms: number | null;
-  readonly activity_run_execution_started_at: string | null;
   readonly latest_run_stop_requested: number;
   readonly latest_run_background_wake: number;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
-  readonly execution_destination_json: string | null;
   readonly last_error: string | null;
   readonly terminal_failure_payload_json: string | null;
   readonly blocking_run_id: string | null;
@@ -1501,11 +1491,10 @@ type SettlementThreadRow = Pick<
   | "latest_run_started_at"
   | "latest_run_completed_at"
   | "latest_user_message_at"
-  | "latest_user_authored_message_at"
-> & {
-  readonly ticket_preparation_complete: number;
-  readonly latest_resuming_message_at: string | null;
-};
+> &
+  ThreadShellIntegrations.SettlementIntegrationColumns & {
+    readonly latest_resuming_message_at: string | null;
+  };
 
 type ShellRunItemCountRow = {
   readonly thread_id: string;
@@ -2349,20 +2338,13 @@ function isActivityRunForShell(
   return isInterruptibleRunForShell(run) || run.status === "waiting";
 }
 
-type ShellThreadState = {
-  readonly hasEmailReview: boolean;
-  readonly scheduledTaskId: OrchestrationV2ThreadShell["scheduledTaskId"];
-  readonly ticketWorkflowId: string | null;
-  readonly backgroundWorkflowId: string | null;
-  readonly executionDestination: OrchestrationV2ThreadShell["executionDestination"];
+type ShellThreadState = ThreadShellIntegrations.ShellIntegrationState & {
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
   readonly latestRunRequestedAt: DateTime.Utc | null;
   readonly latestRunStartedAt: DateTime.Utc | null;
   readonly latestRunCompletedAt: DateTime.Utc | null;
-  readonly completedRunDurationMs: number | null;
-  readonly activityRunExecutionStartedAt: DateTime.Utc | null;
   readonly latestRunStopRequested: boolean;
   readonly latestRunBackgroundWake: boolean;
   readonly activeRunId: RunId | null;
@@ -2624,7 +2606,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
   ProjectionStoreV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const integrations = ThreadShellIntegrations.makeSqlFragments(sql);
     const digests = yield* Digest.Digest;
 
     // SQLite uses the partial conversation index of migration 082 only for this exact predicate.
@@ -10426,33 +10407,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
       )`;
     };
-    const noUnansweredLinkRequest = sql`NOT EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_turn_items link
-          INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
-        WHERE link.thread_id = t.thread_id
-          AND link.type = 'link_request' AND link.status = 'waiting'
-          -- linkCardStillAsks: once the user writes or a later run completes after the
-          -- card, it stops asking.
-          AND NOT EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_runs later
-            WHERE later.thread_id = t.thread_id AND later.status = 'completed'
-              AND later.requested_at > COALESCE(
-                json_extract(link.payload_json, '$.startedAt'), link.updated_at
-              )
-              AND NOT ${isSilentShellRun("later")}
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_messages message
-            WHERE message.thread_id = t.thread_id AND message.role = 'user'
-              AND json_extract(message.payload_json, '$.createdBy') = 'user'
-              AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
-              AND NOT ${isIdleCompactionMessage("message")}
-              AND message.updated_at > COALESCE(
-                json_extract(link.payload_json, '$.startedAt'), link.updated_at
-              )
-          )
-      )
-    `;
+    const integrations = ThreadShellIntegrations.makeSqlFragments(sql, {
+      isIdleCompactionMessage,
+      isSilentShellRun,
+    });
     // The newest run not held or outlived before it started, matching latestUnheldRun.
     const presentedShellRunId = (threadId: Statement.Fragment) => sql`(
       SELECT candidate.run_id
@@ -10861,10 +10819,10 @@ ${integrations.destinationColumn}
             WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
           `;
 
-    const selectShellRelevantTurnItemRows = (
+    const selectShellPendingTurnItemRows = (
       threadIds?: ReadonlyArray<ThreadId>,
       activeRunIds: ReadonlyArray<string> = [],
-    ) => sql<ShellRelevantTurnItemRow>`
+    ) => sql<ShellPendingTurnItemRow>`
       SELECT i.thread_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id,
         0 AS owed_delivery
       FROM orchestration_v2_projection_turn_items i
@@ -10955,49 +10913,47 @@ ${integrations.destinationColumn}
         ),
       );
 
-    const shellActivityDataByThreadId = Effect.fn("ProjectionStore.shellActivityDataByThreadId")(
-      function* (input: {
-        readonly providerThreadRows: ReadonlyArray<PayloadRow & { readonly thread_id: string }>;
-        readonly relevantTurnItemRows: ReadonlyArray<ShellRelevantTurnItemRow>;
-      }) {
-        const providerThreadsByThreadId = new Map<
-          ThreadId,
-          Array<OrchestrationV2ThreadProjection["providerThreads"][number]>
-        >();
-        for (const row of input.providerThreadRows) {
-          const providerThread = yield* decodeProviderThreadPayload(row.payload_json);
-          const threadId =
-            row.thread_id.length > 0 ? ThreadId.make(row.thread_id) : providerThread.appThreadId;
-          if (threadId === null) {
-            continue;
-          }
-          const existing = providerThreadsByThreadId.get(threadId) ?? [];
-          existing.push(providerThread);
-          providerThreadsByThreadId.set(threadId, existing);
+    const pendingBackgroundDataByThreadId = Effect.fn(
+      "ProjectionStore.pendingBackgroundDataByThreadId",
+    )(function* (input: {
+      readonly providerThreadRows: ReadonlyArray<PayloadRow & { readonly thread_id: string }>;
+      readonly pendingTurnItemRows: ReadonlyArray<ShellPendingTurnItemRow>;
+    }) {
+      const providerThreadsByThreadId = new Map<
+        ThreadId,
+        Array<OrchestrationV2ThreadProjection["providerThreads"][number]>
+      >();
+      for (const row of input.providerThreadRows) {
+        const providerThread = yield* decodeProviderThreadPayload(row.payload_json);
+        const threadId =
+          row.thread_id.length > 0 ? ThreadId.make(row.thread_id) : providerThread.appThreadId;
+        if (threadId === null) {
+          continue;
         }
+        const existing = providerThreadsByThreadId.get(threadId) ?? [];
+        existing.push(providerThread);
+        providerThreadsByThreadId.set(threadId, existing);
+      }
 
-        const relevantTurnItemsByThreadId = new Map<ThreadId, Array<ShellPendingTurnItem>>();
-        for (const row of input.relevantTurnItemRows) {
-          const turnItem: ShellPendingTurnItem = {
-            ...(yield* decodeTurnItemPayload(row.payload_json)),
-            ...(row.owning_provider_instance_id === null
-              ? {}
-              : {
-                  owningProviderInstanceId: ProviderInstanceId.make(
-                    row.owning_provider_instance_id,
-                  ),
-                }),
-            ...(row.owed_delivery === 1 ? { owedDelivery: true } : {}),
-          };
-          const threadId = ThreadId.make(row.thread_id);
-          const existing = relevantTurnItemsByThreadId.get(threadId) ?? [];
-          existing.push(turnItem);
-          relevantTurnItemsByThreadId.set(threadId, existing);
-        }
+      const pendingTurnItemsByThreadId = new Map<ThreadId, Array<ShellPendingTurnItem>>();
+      for (const row of input.pendingTurnItemRows) {
+        const turnItem: ShellPendingTurnItem = {
+          ...(yield* decodeTurnItemPayload(row.payload_json)),
+          ...(row.owning_provider_instance_id === null
+            ? {}
+            : {
+                owningProviderInstanceId: ProviderInstanceId.make(row.owning_provider_instance_id),
+              }),
+          ...(row.owed_delivery === 1 ? { owedDelivery: true } : {}),
+        };
+        const threadId = ThreadId.make(row.thread_id);
+        const existing = pendingTurnItemsByThreadId.get(threadId) ?? [];
+        existing.push(turnItem);
+        pendingTurnItemsByThreadId.set(threadId, existing);
+      }
 
-        return { providerThreadsByThreadId, relevantTurnItemsByThreadId };
-      },
-    );
+      return { providerThreadsByThreadId, pendingTurnItemsByThreadId };
+    });
 
     const getSettlementCandidates: ProjectionStoreV2Shape["getSettlementCandidates"] = (threadId) =>
       sql
@@ -11005,7 +10961,7 @@ ${integrations.destinationColumn}
           Effect.gen(function* () {
             const rows = yield* sql<SettlementThreadRow>`
             SELECT t.thread_id, t.payload_json,
-${integrations.settlementColumn}
+${integrations.settlementColumns}
               r.run_id AS latest_run_id,
               r.status AS latest_run_status,
               r.requested_at AS latest_run_requested_at,
@@ -11033,13 +10989,7 @@ ${integrations.settlementColumn}
                   )
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
-              ) AS latest_resuming_message_at,
-              (SELECT message.updated_at FROM orchestration_v2_projection_messages message
-               WHERE message.thread_id = t.thread_id AND message.role = 'user'
-                 AND json_extract(message.payload_json, '$.createdBy') = 'user'
-                 AND NOT ${isIdleCompactionMessage("message")}
-               ORDER BY message.updated_at DESC, message.message_id DESC LIMIT 1
-              ) AS latest_user_authored_message_at
+              ) AS latest_resuming_message_at
             FROM orchestration_v2_projection_threads t
             LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
               SELECT latest.run_id FROM orchestration_v2_projection_runs latest
@@ -11095,15 +11045,40 @@ ${integrations.settlementColumn}
                 SELECT 1 FROM orchestration_v2_projection_runtime_requests request
                 WHERE request.thread_id = t.thread_id AND request.status = 'pending'
               )
-              AND ${noUnansweredLinkRequest}
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_turn_items link
+                  INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
+                WHERE link.thread_id = t.thread_id
+                  AND link.type = 'link_request' AND link.status = 'waiting'
+                  -- linkCardStillAsks: once the user writes or a later run completes after the
+                  -- card, it stops asking.
+                  AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runs later
+                    WHERE later.thread_id = t.thread_id AND later.status = 'completed'
+                      AND later.requested_at > COALESCE(
+                        json_extract(link.payload_json, '$.startedAt'), link.updated_at
+                      )
+                      AND NOT ${isSilentShellRun("later")}
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_messages message
+                    WHERE message.thread_id = t.thread_id AND message.role = 'user'
+                      AND json_extract(message.payload_json, '$.createdBy') = 'user'
+                      AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
+                      AND NOT ${isIdleCompactionMessage("message")}
+                      AND message.updated_at > COALESCE(
+                        json_extract(link.payload_json, '$.startedAt'), link.updated_at
+                      )
+                  )
+              )
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
             if (rows.length === 0) return [];
             const threadIds = rows.map((row) => ThreadId.make(row.thread_id));
-            const { providerThreadsByThreadId, relevantTurnItemsByThreadId } =
-              yield* shellActivityDataByThreadId({
+            const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+              yield* pendingBackgroundDataByThreadId({
                 providerThreadRows: yield* selectShellProviderThreadRows(threadIds),
-                relevantTurnItemRows: yield* selectShellRelevantTurnItemRows(threadIds),
+                pendingTurnItemRows: yield* selectShellPendingTurnItemRows(threadIds),
               });
             return yield* Effect.forEach(rows, (row) =>
               Effect.gen(function* () {
@@ -11140,11 +11115,7 @@ ${integrations.settlementColumn}
                     row.latest_resuming_message_at === null
                       ? null
                       : DateTime.makeUnsafe(row.latest_resuming_message_at),
-                  latestUserAuthoredMessageAt:
-                    row.latest_user_authored_message_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_user_authored_message_at),
-                  ticketPreparationComplete: row.ticket_preparation_complete === 1,
+                  ...ThreadShellIntegrations.settlementFieldsFromRow(row),
                   activityRunStatus: null,
                   activityRunStartedAt: null,
                   pendingRuntimeRequest: null,
@@ -11155,7 +11126,7 @@ ${integrations.settlementColumn}
                         ? null
                         : { id: latestRunId, ordinal: 0, status },
                     providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
-                    turnItems: relevantTurnItemsByThreadId.get(thread.id) ?? [],
+                    turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
                     activeProviderThreadId: thread.activeProviderThreadId,
                     hasActiveRun: false,
                     pullRequests: thread.pullRequests,
@@ -11298,7 +11269,7 @@ ${integrations.settlementColumn}
           ThreadId,
           ReadonlyArray<OrchestrationV2ThreadProjection["providerThreads"][number]>
         >;
-        readonly relevantTurnItemsByThreadId: ReadonlyMap<
+        readonly pendingTurnItemsByThreadId: ReadonlyMap<
           ThreadId,
           ReadonlyArray<ShellPendingTurnItem>
         >;
@@ -11309,7 +11280,7 @@ ${integrations.settlementColumn}
           itemCountsByThreadId,
           shellItemCountsByThreadId,
           providerThreadsByThreadId,
-          relevantTurnItemsByThreadId,
+          pendingTurnItemsByThreadId,
         } = input;
         const thread = yield* decodeThreadPayload(row.payload_json);
         const latestUserAuthoredMessageAt =
@@ -11404,7 +11375,7 @@ ${integrations.settlementColumn}
           }
         }
         const providerThreads = providerThreadsByThreadId.get(thread.id) ?? [];
-        const pendingTurnItems = relevantTurnItemsByThreadId.get(thread.id) ?? [];
+        const pendingTurnItems = pendingTurnItemsByThreadId.get(thread.id) ?? [];
         const latestRunForBackground =
           latestRunId === null || latestRunStatus === "idle"
             ? null
@@ -11430,27 +11401,13 @@ ${integrations.settlementColumn}
           activeProviderThreadId: thread.activeProviderThreadId,
         });
         return {
-          ticketWorkflowId: row.ticket_workflow_id,
-          backgroundWorkflowId: row.background_workflow_id,
-          executionDestination:
-            row.execution_destination_json === null
-              ? undefined
-              : yield* ThreadShellIntegrations.decodeDestination(row.execution_destination_json),
+          ...(yield* ThreadShellIntegrations.stateFromRow(row, pendingTurnItems)),
           thread,
-          scheduledTaskId:
-            row.scheduled_task_id === null
-              ? undefined
-              : ScheduledTaskId.make(row.scheduled_task_id),
           latestRunId,
           latestRunStatus,
           latestRunRequestedAt,
           latestRunStartedAt,
           latestRunCompletedAt,
-          completedRunDurationMs: row.completed_run_duration_ms,
-          activityRunExecutionStartedAt:
-            row.activity_run_execution_started_at === null
-              ? null
-              : DateTime.makeUnsafe(row.activity_run_execution_started_at),
           latestRunStopRequested,
           latestRunBackgroundWake,
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
@@ -11459,7 +11416,7 @@ ${integrations.settlementColumn}
               row.active_run_id === null || row.active_run_status !== "running"
                 ? null
                 : { id: RunId.make(row.active_run_id), status: "running" },
-            turnItems: relevantTurnItemsByThreadId.get(thread.id) ?? [],
+            turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
           }),
           activityRunStartedAt:
             row.activity_run_started_at === null
@@ -11482,9 +11439,6 @@ ${integrations.settlementColumn}
               ? null
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
-          hasEmailReview: ThreadShellIntegrations.hasEmailReview(
-            relevantTurnItemsByThreadId.get(thread.id) ?? [],
-          ),
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           runningSubagentCount,
@@ -11511,122 +11465,15 @@ ${integrations.settlementColumn}
     const shellSnapshotReadError = (cause: unknown) =>
       new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause });
 
-    const listExpiredAutomaticChats = Effect.fn("ProjectionStore.listExpiredAutomaticChats")(
-      function* (
-        inactiveBefore: DateTime.Utc,
-        threadId?: ThreadId,
-        excludedThreadIds: ReadonlyArray<ThreadId> = [],
-        after?: AutomaticChatExpiryCursor,
-      ) {
-        const cutoff = DateTime.formatIso(inactiveBefore);
-        const pageSize = 32;
-        const rows = yield* sql<{ readonly thread_id: string; readonly updated_at: string }>`
-          SELECT t.thread_id, t.updated_at
-          FROM orchestration_v2_projection_threads t
-          WHERE t.deleted_at IS NULL
-            AND t.updated_at < ${cutoff}
-            ${threadId === undefined ? sql`` : sql`AND t.thread_id = ${threadId}`}
-            ${after === undefined ? sql`` : sql`AND (t.updated_at, t.thread_id) > (${after.updatedAt}, ${after.threadId})`}
-            ${
-              excludedThreadIds.length === 0
-                ? sql``
-                : sql`
-              AND t.thread_id NOT IN (SELECT value FROM json_each(${encodeIdList(excludedThreadIds)}))
-            `
-            }
-            AND COALESCE(json_extract(t.payload_json, '$.lastVisitedAt'), '') < ${cutoff}
-            AND (
-              json_extract(t.payload_json, '$.automationOrigin') IN ('t3', 'external')
-              OR (
-                json_type(t.payload_json, '$.automationOrigin') = 'null'
-                AND json_extract(t.payload_json, '$.createdBy') NOT IN ('user', 'agent')
-              )
-              OR EXISTS (
-                SELECT 1 FROM bettert3_workflow_runs w
-                WHERE json_extract(w.run_json, '$.threadId') = +t.thread_id
-                  AND json_extract(w.run_json, '$.kind') IN ('performance', 'refactor')
-              )
-            )
-            AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
-            AND json_extract(t.payload_json, '$.snoozedUntil') IS NULL
-            AND json_extract(t.payload_json, '$.guestShare') IS NULL
-            AND json_type(t.payload_json, '$.pullRequests[0]') IS NULL
-            AND json_extract(t.payload_json, '$.linkedPullRequest') IS NULL
-            AND json_extract(t.payload_json, '$.branchPullRequest') IS NULL
-            AND json_type(t.payload_json, '$.issues[0]') IS NULL
-            AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'active'
-            AND COALESCE(json_extract(t.payload_json, '$.limitRecovery.autoResume'), 0) = 0
-            AND NOT EXISTS (
-              SELECT 1 FROM scheduled_tasks task WHERE task.thread_id = t.thread_id
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM bettert3_workflow_runs w
-              WHERE json_extract(w.run_json, '$.threadId') = +t.thread_id
-                AND (json_extract(w.run_json, '$.kind') = 'tickets'
-                  OR json_extract(w.run_json, '$.phase') IS NOT 'done')
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_runs r
-              WHERE r.thread_id = t.thread_id
-                AND r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_runtime_requests request
-              WHERE request.thread_id = t.thread_id AND request.status = 'pending'
-            )
-            AND ${noUnansweredLinkRequest}
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_effect_outbox effect
-              WHERE effect.thread_id = t.thread_id AND effect.status IN ('pending', 'running')
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_subagents child
-              WHERE child.thread_id = t.thread_id
-                AND (child.status IN ('pending', 'running', 'waiting')
-                  OR child.completion_delivery_state IN ('pending', 'claimed'))
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_provider_threads provider
-              WHERE provider.thread_id = t.thread_id
-                AND CASE WHEN json_valid(provider.payload_json)
-                  THEN json_array_length(provider.payload_json, '$.pendingBackgroundTasks') > 0
-                  ELSE 0 END
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_turn_items item
-                INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
-              WHERE item.thread_id = t.thread_id
-                AND item.type IN ('command_execution', 'dynamic_tool', 'subagent')
-                AND item.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_turn_items item
-                INDEXED BY orchestration_v2_projection_turn_items_email_review_idx
-              WHERE item.thread_id = t.thread_id
-                AND item.type = 'dynamic_tool' AND item.status = 'completed'
-                AND item.payload_json GLOB '*paiWidget*'
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_context_transfers transfer
-              JOIN orchestration_v2_projection_threads target ON target.thread_id = transfer.target_thread_id
-              WHERE transfer.source_thread_id = t.thread_id
-                AND transfer.type = 'fork' AND target.deleted_at IS NULL
-            )
-          ORDER BY t.updated_at, t.thread_id
-          LIMIT ${pageSize}
-        `;
-        const last = rows.length === pageSize ? rows.at(-1) : undefined;
-        return {
-          threadIds: rows.map((row) => ThreadId.make(row.thread_id)),
-          ...(last === undefined
-            ? {}
-            : {
-                nextCursor: { threadId: ThreadId.make(last.thread_id), updatedAt: last.updated_at },
-              }),
-        };
-      },
-      Effect.mapError(shellSnapshotReadError),
-    );
+    const listExpiredAutomaticChats: ProjectionStoreV2Shape["listExpiredAutomaticChats"] = (
+      inactiveBefore,
+      threadId,
+      excludedThreadIds,
+      after,
+    ) =>
+      integrations
+        .listExpiredAutomaticChats(inactiveBefore, threadId, excludedThreadIds, after)
+        .pipe(Effect.mapError(shellSnapshotReadError));
 
     const readShellSnapshotRows = Effect.fn("ProjectionStore.readShellSnapshotRows")(function* (
       options: ShellSnapshotOptions | undefined,
@@ -11670,7 +11517,7 @@ ${integrations.settlementColumn}
         shellItemCountRows,
         sequenceRows,
         providerThreadRows,
-        relevantTurnItemRows,
+        pendingTurnItemRows,
       ] = yield* Effect.all([
         readForThreadIds(selectShellRunRows, forkSourceIds),
         readForThreadIds(selectShellRunItemCounts, forkSourceIds),
@@ -11683,7 +11530,7 @@ ${integrations.settlementColumn}
       `,
         readForThreadIds(selectShellProviderThreadRows),
         readForThreadIds((ids) =>
-          selectShellRelevantTurnItemRows(
+          selectShellPendingTurnItemRows(
             ids,
             threadRows.flatMap((row) =>
               row.active_run_id !== null && row.active_run_status === "running"
@@ -11701,7 +11548,7 @@ ${integrations.settlementColumn}
         shellItemCountRows,
         sequenceRows,
         providerThreadRows,
-        relevantTurnItemRows,
+        pendingTurnItemRows,
       };
     });
 
@@ -11713,15 +11560,15 @@ ${integrations.settlementColumn}
       shellItemCountRows,
       sequenceRows,
       providerThreadRows,
-      relevantTurnItemRows,
+      pendingTurnItemRows,
     }: Effect.Success<ReturnType<typeof readShellSnapshotRows>>) {
       const { runsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
         runRows,
         itemCountRows,
       });
       const shellItemCountsByThreadId = shellItemCountMap(shellItemCountRows);
-      const { providerThreadsByThreadId, relevantTurnItemsByThreadId } =
-        yield* shellActivityDataByThreadId({ providerThreadRows, relevantTurnItemRows });
+      const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+        yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
       const states = yield* Effect.forEach(threadRows, (row) =>
         shellThreadStateFromRow({
           row,
@@ -11729,7 +11576,7 @@ ${integrations.settlementColumn}
           itemCountsByThreadId,
           shellItemCountsByThreadId,
           providerThreadsByThreadId,
-          relevantTurnItemsByThreadId,
+          pendingTurnItemsByThreadId,
         }),
       );
       const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
@@ -11857,7 +11704,7 @@ ${integrations.settlementColumn}
           readonly completedAfter?: string;
         },
       ) {
-        const { threadRows, providerThreadRows, relevantTurnItemRows } = yield* sql.withTransaction(
+        const { threadRows, providerThreadRows, pendingTurnItemRows } = yield* sql.withTransaction(
           Effect.gen(function* () {
             let threadRows: ReadonlyArray<ShellThreadRow>;
             if (threadId === undefined && options?.completedAfter !== undefined) {
@@ -11895,7 +11742,7 @@ ${integrations.settlementColumn}
                   AND (${mayBeLiveSql})
               `;
               if (candidates.length === 0) {
-                return { threadRows: [], providerThreadRows: [], relevantTurnItemRows: [] };
+                return { threadRows: [], providerThreadRows: [], pendingTurnItemRows: [] };
               }
               const candidateIds = candidates.map((row) => ThreadId.make(row.thread_id));
               const childIds = new Set(
@@ -11921,10 +11768,10 @@ ${integrations.settlementColumn}
             const ids = threadRows.map((row) => ThreadId.make(row.thread_id));
             const providerThreadRows =
               ids.length === 0 ? [] : yield* selectShellProviderThreadRows(ids);
-            const relevantTurnItemRows =
+            const pendingTurnItemRows =
               ids.length === 0
                 ? []
-                : yield* selectShellRelevantTurnItemRows(
+                : yield* selectShellPendingTurnItemRows(
                     ids,
                     threadRows.flatMap((row) =>
                       row.active_run_id !== null && row.active_run_status === "running"
@@ -11932,11 +11779,11 @@ ${integrations.settlementColumn}
                         : [],
                     ),
                   );
-            return { threadRows, providerThreadRows, relevantTurnItemRows };
+            return { threadRows, providerThreadRows, pendingTurnItemRows };
           }),
         );
-        const { providerThreadsByThreadId, relevantTurnItemsByThreadId } =
-          yield* shellActivityDataByThreadId({ providerThreadRows, relevantTurnItemRows });
+        const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+          yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
         const threads = yield* Effect.forEach(threadRows, (row) =>
           shellThreadStateFromRow({
             row,
@@ -11945,7 +11792,7 @@ ${integrations.settlementColumn}
             itemCountsByThreadId: new Map(),
             shellItemCountsByThreadId: new Map(),
             providerThreadsByThreadId,
-            relevantTurnItemsByThreadId,
+            pendingTurnItemsByThreadId,
           }).pipe(
             Effect.map((state): AgentAwarenessThread => ({
               id: state.thread.id,
@@ -12291,7 +12138,7 @@ ${integrations.refinementIndexColumn},
               itemCountRows,
               shellItemCountRows,
               providerThreadRows,
-              relevantTurnItemRows,
+              pendingTurnItemRows,
             ] = yield* Effect.all([
               forkSourceIds.length === 0
                 ? Effect.succeed([] as ReadonlyArray<ShellRunRow>)
@@ -12301,7 +12148,7 @@ ${integrations.refinementIndexColumn},
                 : selectShellRunItemCounts(forkSourceIds),
               selectShellItemCounts(threadIds),
               selectShellProviderThreadRows(threadIds),
-              selectShellRelevantTurnItemRows(
+              selectShellPendingTurnItemRows(
                 threadIds,
                 [...rowsByThreadId.values()].flatMap((row) =>
                   row.active_run_id !== null && row.active_run_status === "running"
@@ -12315,8 +12162,8 @@ ${integrations.refinementIndexColumn},
               itemCountRows,
             });
             const shellItemCountsByThreadId = shellItemCountMap(shellItemCountRows);
-            const { providerThreadsByThreadId, relevantTurnItemsByThreadId } =
-              yield* shellActivityDataByThreadId({ providerThreadRows, relevantTurnItemRows });
+            const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+              yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
 
             const states = yield* Effect.forEach([...rowsByThreadId.values()], (row) =>
               shellThreadStateFromRow({
@@ -12325,7 +12172,7 @@ ${integrations.refinementIndexColumn},
                 itemCountsByThreadId,
                 shellItemCountsByThreadId,
                 providerThreadsByThreadId,
-                relevantTurnItemsByThreadId,
+                pendingTurnItemsByThreadId,
               }),
             );
             const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
@@ -12351,12 +12198,9 @@ ${integrations.refinementIndexColumn},
     return {
       apply,
       getProviderThreadOwner: (providerThreadId) =>
-        sql<{ readonly thread_id: string | null }>`
-        SELECT thread_id FROM orchestration_v2_projection_provider_threads WHERE provider_thread_id = ${providerThreadId}
-      `.pipe(
-          Effect.map((rows) => (rows[0]?.thread_id ? ThreadId.make(rows[0].thread_id) : null)),
-          Effect.mapError(shellSnapshotReadError),
-        ),
+        integrations
+          .getProviderThreadOwner(providerThreadId)
+          .pipe(Effect.mapError(shellSnapshotReadError)),
       getAgentAwarenessSnapshot: readOnReader(getAgentAwarenessSnapshot),
       getShellSnapshot: readOnReader(getShellSnapshot),
       getPullRequestSnapshot: readOnReader(getPullRequestSnapshot),

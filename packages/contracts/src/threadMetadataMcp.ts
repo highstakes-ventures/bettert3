@@ -4,13 +4,20 @@ import {
   CommandId,
   IsoDateTime,
   NonNegativeInt,
-  PositiveInt,
-  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import {
+  bettert3ThreadMetadataMcpActionDescription,
+  bettert3ThreadMetadataMcpActions,
+  bettert3ThreadMetadataMcpInputFields,
+  bettert3ThreadMetadataMcpResultFields,
+  validateThreadMetadataMcpUpdateInput,
+} from "./bettert3ThreadMetadataMcp.ts";
 import { ThreadLinkedPullRequest } from "./threadPullRequest.ts";
 import { ThreadTitleRegeneration } from "./threadTitle.ts";
+
+export { ThreadMetadataMcpPullRequest } from "./bettert3ThreadMetadataMcp.ts";
 
 export function hasOnlyPairedSurrogates(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -28,15 +35,6 @@ export function hasOnlyPairedSurrogates(value: string): boolean {
   return true;
 }
 
-function isHttpUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
 const ThreadMetadataTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512)).annotate({
   description: "New concise display title. Required only when action is rename.",
 });
@@ -51,104 +49,31 @@ const ThreadMetadataClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLe
   )
   .annotate({ description: "Stable idempotency key to reuse when retrying this mutation." });
 
-const ThreadMetadataMcpPullRequestUrl = TrimmedNonEmptyString.check(
-  Schema.makeFilter((value) =>
-    isHttpUrl(value) ? true : "Pull request URL must be a well-formed HTTP(S) URL.",
-  ),
-).annotate({
-  description: "Canonical HTTP(S) pull request URL, including self-hosted repository URLs.",
-});
-
 export const ThreadMetadataMcpAction = Schema.Literals([
   "rename",
   "regenerate_title",
-  "link_pull_request",
-  "unlink_pull_request",
-  "set_section",
-  "move_to_project",
-]).annotate({
-  description:
-    "Metadata mutation: rename, regenerate_title, link_pull_request, unlink_pull_request, set_section, or move_to_project.",
-});
+  ...bettert3ThreadMetadataMcpActions,
+]).annotate({ description: bettert3ThreadMetadataMcpActionDescription });
 export type ThreadMetadataMcpAction = typeof ThreadMetadataMcpAction.Type;
-
-export const ThreadMetadataMcpPullRequest = Schema.Struct({
-  repository: TrimmedNonEmptyString.annotate({
-    description: "Repository name as owner/name.",
-  }),
-  number: PositiveInt.annotate({ description: "Pull request number." }),
-  url: ThreadMetadataMcpPullRequestUrl,
-});
-export type ThreadMetadataMcpPullRequest = typeof ThreadMetadataMcpPullRequest.Type;
 
 export const ThreadMetadataMcpUpdateInput = Schema.Struct({
   threadId: Schema.optional(ThreadId),
   action: ThreadMetadataMcpAction,
-  sourceProjectId: Schema.optional(ProjectId).annotate({
-    description: "Expected current project for move_to_project.",
-  }),
-  targetProjectId: Schema.optional(ProjectId).annotate({
-    description:
-      "Destination project for move_to_project. Both projects must use the same checkout; the chat must be stopped.",
-  }),
-  sectionId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).annotate({
-    description: "Project section id for set_section. Pass null to remove the assignment.",
-  }),
+  ...bettert3ThreadMetadataMcpInputFields,
   title: Schema.optional(ThreadMetadataTitle),
-  pullRequest: Schema.optional(ThreadMetadataMcpPullRequest),
   clientRequestId: Schema.optional(ThreadMetadataClientRequestId),
-}).check(
-  Schema.makeFilter((input) => {
-    if (input.action === "move_to_project") {
-      return input.sourceProjectId !== undefined &&
-        input.targetProjectId !== undefined &&
-        input.title === undefined &&
-        input.sectionId === undefined &&
-        input.pullRequest === undefined
-        ? true
-        : "move_to_project requires sourceProjectId and targetProjectId only.";
-    }
-    if (input.sourceProjectId !== undefined || input.targetProjectId !== undefined) {
-      return `${input.action} does not accept project move fields.`;
-    }
-    if (input.action !== "set_section" && input.sectionId !== undefined) {
-      return `${input.action} does not accept sectionId.`;
-    }
-    switch (input.action) {
-      case "set_section":
-        return input.sectionId !== undefined &&
-          input.title === undefined &&
-          input.pullRequest === undefined
-          ? true
-          : "set_section requires sectionId and does not accept title or pullRequest.";
-      case "rename":
-        return input.title !== undefined && input.pullRequest === undefined
-          ? true
-          : "rename requires title and does not accept pullRequest.";
-      case "link_pull_request":
-        return input.pullRequest !== undefined && input.title === undefined
-          ? true
-          : "link_pull_request requires pullRequest and does not accept title.";
-      case "regenerate_title":
-      case "unlink_pull_request":
-        return input.title === undefined && input.pullRequest === undefined
-          ? true
-          : `${input.action} does not accept title or pullRequest.`;
-    }
-  }),
-);
+}).check(Schema.makeFilter(validateThreadMetadataMcpUpdateInput));
 export type ThreadMetadataMcpUpdateInput = typeof ThreadMetadataMcpUpdateInput.Type;
 
 export const ThreadMetadataMcpUpdateResult = Schema.Struct({
   threadId: ThreadId,
-  projectId: Schema.optional(ProjectId),
   action: ThreadMetadataMcpAction,
   commandId: CommandId,
   sequence: NonNegativeInt,
   title: Schema.String,
   titleRegeneration: Schema.NullOr(ThreadTitleRegeneration),
   linkedPullRequest: Schema.NullOr(ThreadLinkedPullRequest),
-  sectionId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  ...bettert3ThreadMetadataMcpResultFields,
   updatedAt: IsoDateTime,
 });
 export type ThreadMetadataMcpUpdateResult = typeof ThreadMetadataMcpUpdateResult.Type;

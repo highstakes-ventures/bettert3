@@ -1,4 +1,5 @@
 import * as CodexCloudChats from "../../provider/CodexCloudChats.ts";
+import * as CodexCloudExecution from "./codexCloudExecution.ts";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -1039,15 +1040,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             ...t3Context,
             ...workspaceContext,
             ...appContext,
-            ...(input.runtimePolicy.ticketRefinement
-              ? {
-                  t3_ticket_refinement: {
-                    kind: "application" as const,
-                    value:
-                      "This is a ticket refinement chat. Repository changes and implementation launches are disabled, including through research children. The only permitted mutation is saving this chat's ticket through t3_workflow_update or t3_workflow_result, which is allowed in Plan mode. Keep research delegation read-only in the shared checkout. When refinement is ready, ask the user to use Approve to start its separate implementation chat.",
-                  },
-                }
-              : {}),
+            ...CodexCloudExecution.codexTicketRefinementAdditionalContext(input.runtimePolicy),
           };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
@@ -1808,15 +1801,7 @@ function codexThreadRuntimeParams(input: {
           url: mcpSession.endpoint,
           tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
           http_headers: { Authorization: mcpSession.authorizationHeader },
-          ...(input.runtimePolicy?.ticketRefinement
-            ? {
-                default_tools_approval_mode: "writes",
-                tools: {
-                  t3_workflow_update: { approval_mode: "approve" },
-                  t3_workflow_result: { approval_mode: "approve" },
-                },
-              }
-            : {}),
+          ...CodexCloudExecution.codexTicketRefinementMcpServerConfig(input.runtimePolicy),
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   return {
@@ -1843,19 +1828,9 @@ function codexThreadRuntimeParams(input: {
       ...(t3Server === undefined
         ? {}
         : {
-            // The shared app-server serves many chats. Keep bridge credentials
-            // in this thread's shell settings rather than its process environment.
-            "shell_environment_policy.set.T3_ACP_MCP_ENDPOINT": t3Server.url,
-            "shell_environment_policy.set.T3_ACP_MCP_AUTHORIZATION":
-              t3Server.http_headers.Authorization,
-            "shell_environment_policy.set.T3_ACP_MCP_NODE": input.selfInvocation.command,
-            ...(input.selfInvocation.entrypoint === undefined
-              ? {}
-              : {
-                  "shell_environment_policy.set.T3_ACP_MCP_ENTRYPOINT":
-                    input.selfInvocation.entrypoint,
-                }),
-            // Override only T3's servers so launch-argument MCP servers survive.
+            ...CodexCloudExecution.codexBridgeShellEnv(t3Server, input.selfInvocation),
+            // Override only T3's servers so launch-argument MCP servers survive;
+            // the user's servers go in the same way, one key each.
             ...codexUserMcpServers(tools.servers),
             [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
               ...t3Server,
@@ -2154,16 +2129,11 @@ export const layerAppServerClientFactory: Layer.Layer<
     return CodexAppServerClientFactory.of({
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         if (input.runtimePolicy.runDestination) {
-          return yield* cloud.openClient(input.runtimePolicy.runDestination, input.instanceId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderAdapter.ProviderAdapterOpenSessionError({
-                  driver: CODEX_PROVIDER,
-                  providerSessionId: input.providerSessionId,
-                  cause,
-                }),
-            ),
-          );
+          return yield* CodexCloudExecution.openCloudCodexClient(cloud, {
+            runDestination: input.runtimePolicy.runDestination,
+            instanceId: input.instanceId,
+            providerSessionId: input.providerSessionId,
+          });
         }
         const scope = yield* Scope.Scope;
         const environment = {
@@ -2332,37 +2302,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const continuationRequests = adapterOptions.continuationRequests;
   const path = yield* Path.Path;
-  // Codex rejects symlinked sandbox roots, including aliases inherited by old tasks.
-  // Resolve missing writable directories through their nearest existing parent.
-  const resolvePath: FileSystem.FileSystem["realPath"] = (value) =>
-    fileSystem.realPath(value).pipe(
-      Effect.catchIf(
-        (cause) => cause.reason._tag === "NotFound" && path.dirname(value) !== value,
-        () =>
-          resolvePath(path.dirname(value)).pipe(
-            Effect.map((parent) => path.join(parent, path.basename(value))),
-          ),
-      ),
-    );
-  const resolveRuntimePolicy = Effect.fnUntraced(function* (
-    policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-  ) {
-    // Cloud paths belong to the remote filesystem, never the T3 host.
-    if (policy.runDestination) return policy;
-    const cwd = policy.cwd === null ? null : yield* resolvePath(policy.cwd);
-    if (policy.sandboxPolicy === undefined) return { ...policy, cwd };
-    const sandboxPolicy = yield* decodeTurnSandboxPolicy(policy.sandboxPolicy);
-    return {
-      ...policy,
-      cwd,
-      sandboxPolicy:
-        sandboxPolicy?.type === "workspaceWrite" && sandboxPolicy.writableRoots !== undefined
-          ? {
-              ...sandboxPolicy,
-              writableRoots: yield* Effect.forEach(sandboxPolicy.writableRoots, resolvePath),
-            }
-          : sandboxPolicy,
-    };
+  const resolveRuntimePolicy = CodexCloudExecution.makeResolveCodexRuntimePolicy({
+    fileSystem,
+    path,
+    decodeTurnSandboxPolicy,
   });
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
   // is released after minutes, so a server that keeps failing would repeat its notice.
@@ -2408,7 +2351,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
-        const pendingCloudNotifications = new Map<string, Array<Effect.Effect<void>>>();
         const transportClient = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
@@ -2417,27 +2359,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
-        const client: CodexClient.CodexAppServerClient["Service"] = input.runtimePolicy
-          .runDestination
-          ? {
-              ...transportClient,
-              handleServerNotification: (method, handler) =>
-                transportClient.handleServerNotification(method, (payload) =>
-                  Effect.suspend(() => {
-                    const pending =
-                      "threadId" in payload && typeof payload.threadId === "string"
-                        ? pendingCloudNotifications.get(payload.threadId)
-                        : undefined;
-                    if (pending !== undefined) {
-                      // The input reader must reach the start reply before these callbacks run.
-                      pending.push(handler(payload).pipe(Effect.ignore));
-                      return Effect.void;
-                    }
-                    return handler(payload);
-                  }),
-                ),
-            }
-          : transportClient;
+        const cloudNotifications = CodexCloudExecution.createCloudNotificationGate(
+          transportClient,
+          input.runtimePolicy.runDestination !== undefined,
+        );
+        const { client } = cloudNotifications;
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),
@@ -2590,24 +2516,25 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               }),
             );
         // Read per thread: a workspace's project config can add its own servers.
-        const readStdioMcpServers = (cwd: string | null | undefined) =>
-          input.runtimePolicy.runDestination
-            ? Effect.succeed<ReadonlyArray<string>>([])
-            : ensureInitialized.pipe(
-                Effect.andThen(
-                  client.request("config/read", {
-                    ...(cwd == null ? {} : { cwd }),
-                    includeLayers: false,
-                  }),
-                ),
-                Effect.map((response) => codexStdioMcpServerNames(response.config.mcp_servers)),
-                Effect.catch(() =>
-                  Effect.logDebug("Codex config read failed.").pipe(
-                    Effect.as<ReadonlyArray<string>>([]),
-                  ),
-                ),
-                withAppServerDeadline("config/read"),
-              );
+        const readLocalStdioMcpServers = (cwd: string | null | undefined) =>
+          ensureInitialized.pipe(
+            Effect.andThen(
+              client.request("config/read", {
+                ...(cwd == null ? {} : { cwd }),
+                includeLayers: false,
+              }),
+            ),
+            Effect.map((response) => codexStdioMcpServerNames(response.config.mcp_servers)),
+            Effect.catch(() =>
+              Effect.logDebug("Codex config read failed.").pipe(
+                Effect.as<ReadonlyArray<string>>([]),
+              ),
+            ),
+            withAppServerDeadline("config/read"),
+          );
+        const readStdioMcpServers = input.runtimePolicy.runDestination
+          ? () => Effect.succeed<ReadonlyArray<string>>([])
+          : readLocalStdioMcpServers;
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -4463,11 +4390,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
           const text = yield* providerMessageTextWithAttachmentPaths({
             text: codexSkillMentionText(turnInput.message.text),
-            attachments: input.runtimePolicy.runDestination
-              ? turnInput.message.attachments.filter(
-                  (attachment) => !isProviderNativeImageAttachment(attachment),
-                )
-              : turnInput.message.attachments,
+            attachments: CodexCloudExecution.cloudTurnAttachments(
+              input.runtimePolicy.runDestination !== undefined,
+              turnInput.message.attachments,
+            ),
             resolveExtractedTextPath: (path) =>
               DocumentText.resolveExtractedTextPath(path).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -5940,19 +5866,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               return;
             }
             const goalHold = goalHolds.get(payload.threadId);
-            // Cloud replays older starts. The start reply owns the requested turn;
-            // after it completes, a held goal can own a new continuation instead.
-            if (input.runtimePolicy.runDestination) {
-              if (pendingRootTurn !== undefined && goalHold === undefined) return;
-              if (
-                (yield* Ref.get(settledTurns)).has(payload.turn.id) ||
-                goalHold?.context.nativeTurnId === payload.turn.id ||
-                (goalHold !== undefined &&
-                  continuedRuns
-                    .get(goalHold.context.providerTurnId)
-                    ?.some((turn) => turn.nativeTurnId === payload.turn.id))
-              )
-                return;
+            if (
+              CodexCloudExecution.shouldIgnoreCloudTurnStarted({
+                isCloud: input.runtimePolicy.runDestination !== undefined,
+                turnId: payload.turn.id,
+                hasPendingRootTurn: pendingRootTurn !== undefined,
+                goalHold,
+                settledTurns: yield* Ref.get(settledTurns),
+                continuedRuns,
+              })
+            ) {
+              return;
             }
 
             if (goalHold !== undefined) {
@@ -7491,12 +7415,18 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         });
 
         const emitOrDeferRootTerminal = Effect.fn("CodexAdapterV2.emitOrDeferRootTerminal")(
-          function* (
-            input: Parameters<typeof makeRootTerminalEvent>[0] & {
-              readonly nativeTurnId: string;
-              readonly goalHoldTurn?: OrchestrationV2ProviderTurn;
-            },
-          ) {
+          function* (input: {
+            readonly context: ActiveCodexTurnContext;
+            readonly nativeTurnId: string;
+            readonly status: OrchestrationV2ProviderTurn["status"];
+            readonly completedAt: DateTime.Utc;
+            readonly promptDropped?: true;
+            readonly failureMessage?: string;
+            readonly failureErrorInfo?: CodexErrorInfo;
+            readonly providerRetry?: ActiveCodexProviderRetry;
+            readonly stalled?: boolean;
+            readonly goalHoldTurn?: OrchestrationV2ProviderTurn;
+          }) {
             const event = yield* makeRootTerminalEvent(input);
             const hasActiveDescendants = Array.from((yield* Ref.get(activeTurns)).values()).some(
               (candidate) => isContinuedRunDescendant(candidate, input.context),
@@ -8643,9 +8573,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ...(yield* Ref.get(settledTurns)),
               ...(yield* Ref.get(activeTurns)),
             ]);
-            const notifications: Array<Effect.Effect<void>> = [];
-            if (input.runtimePolicy.runDestination)
-              pendingCloudNotifications.set(threadId, notifications);
+            const notifications = cloudNotifications.beginTurnStart(threadId, turnInput);
             pendingTurn.startSent = true;
             const started = yield* client
               .request("turn/start", turnStartParams)
@@ -8673,16 +8601,19 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 !input.runtimePolicy.runDestination && started.turn.startedAt === null,
             });
             for (const notification of notifications) yield* notification;
+            cloudNotifications.clear(threadId, turnInput);
           },
           (effect, turnInput) =>
             effect.pipe(
               Effect.onExit((exit) =>
                 Effect.flatMap(getNativeThreadId(turnInput.providerThread), (threadId) => {
+                  cloudNotifications.clear(threadId, turnInput);
                   return Ref.update(pendingRootTurns, (current) => {
                     const pending = current.get(threadId);
                     if (pending?.turnInput !== turnInput) return current;
+                    // Codex may have accepted an interrupted turn/start; its late turn/started
+                    // must still register as this root turn so Stop can reach it.
                     if (pending.startSent === true && Exit.hasInterrupts(exit)) return current;
-                    pendingCloudNotifications.delete(threadId);
                     const updated = new Map(current);
                     updated.delete(threadId);
                     return updated;

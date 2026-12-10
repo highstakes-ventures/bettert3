@@ -1,9 +1,7 @@
-import * as Schema from "effect/Schema";
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2ThreadProjection,
   ScopedThreadRef,
-  OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -43,6 +41,7 @@ import {
   type PendingThreadRequests,
 } from "./threadRequests.ts";
 import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
+import { createCloudReportProjector } from "../bettert3/cloudReportProjector.ts";
 import { getProjectionArrayReplacementIndex } from "./orchestrationV2Projection.ts";
 
 const EMPTY_VISIBLE_TURN_ITEMS: OrchestrationV2ThreadProjection["visibleTurnItems"] = Object.freeze(
@@ -294,48 +293,6 @@ export function sameThreadStructure(
   );
 }
 
-const decodeCloudCompletion = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      agentContextJson: Schema.String,
-      completion: Schema.Struct({ report: Schema.String }),
-    }),
-  ),
-);
-
-function createCloudReportProjector() {
-  const cache = new WeakMap<OrchestrationV2ProjectedTurnItem, OrchestrationV2ProjectedTurnItem>();
-  let previous: OrchestrationV2ThreadProjection["visibleTurnItems"] | undefined;
-  let result = EMPTY_VISIBLE_TURN_ITEMS;
-  return (rows: OrchestrationV2ThreadProjection["visibleTurnItems"]) => {
-    if (rows === previous) return result;
-    previous = rows;
-    let changed = false;
-    const projected = rows.map((row) => {
-      let next = cache.get(row);
-      if (next === undefined) {
-        next = row;
-        const item = row.item;
-        if (
-          item.type === "assistant_message" &&
-          !item.streaming &&
-          item.text.trimStart().startsWith("{") &&
-          item.text.includes('"agentContextJson"')
-        ) {
-          const decoded = decodeCloudCompletion(item.text);
-          if (Option.isSome(decoded) && decoded.value.completion.report.trim())
-            next = { ...row, item: { ...item, text: decoded.value.completion.report } };
-        }
-        cache.set(row, next);
-      }
-      changed ||= next !== row;
-      return next;
-    });
-    result = changed ? projected : rows;
-    return result;
-  };
-}
-
 export function createEnvironmentThreadDetailAtoms<E>(
   threadStateAtom: (
     environmentId: ScopedThreadRef["environmentId"],
@@ -422,10 +379,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
         previousNotice = notice;
         previous = withoutUsageLimitNoticeRows(rows, notice);
       }
-      const destination = projection.thread.runDestination;
-      return destination?.kind === "codexCloud" && destination.origin === "automatic"
-        ? projectCloudReports(previous)
-        : previous;
+      return projectCloudReports(projection.thread.runDestination, previous);
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-visible-turn-items:${key}`));
   });
 

@@ -277,8 +277,10 @@ export function resolveAutoSettlementAt(input: {
   }
   if (!isAutoSettlementCandidate(thread, input.nowMs)) return null;
   // Result submission alone can happen while the provider is still running.
-  const preparedAt = ticketPreparationSettlementAt(thread);
-  if (preparedAt !== null) return preparedAt;
+  if (!isSnoozed(thread, input.nowMs)) {
+    const preparedAt = ticketPreparationSettlementAt(thread);
+    if (preparedAt !== null) return preparedAt;
+  }
 
   const activityAtMs = threadActivityAtMs(thread);
   if (pullRequest !== null && pullRequestSettles(thread, pullRequest, input.autoSettleOnMerge)) {

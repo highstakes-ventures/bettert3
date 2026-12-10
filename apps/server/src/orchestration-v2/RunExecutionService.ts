@@ -57,9 +57,8 @@ import {
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
-  makeProviderRetryTurnItem,
-  isProviderCapacityFailure,
 } from "@t3tools/provider-core/server/failure";
+import { prepareCapacityRetryFinalization } from "./capacityRetryHelpers.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
@@ -884,9 +883,7 @@ export const layer: Layer.Layer<
         const checkpointCaptureCommandId = CommandId.make(
           `command:effect:checkpoint.capture:${input.run.id}`,
         );
-        // Stopped runs capture too: their checkpoint is the rollback point for
-        // the next message. The capture is enqueued with these terminal events,
-        // ahead of any later run's start on this thread's effect lane.
+        // Stopped runs capture rollback points for the next message; enqueue before later starts on this effect lane.
         const finalization: {
           effects: Array<PendingOrchestrationEffectV2>;
           events: Array<OrchestrationV2DomainEvent>;
@@ -1056,120 +1053,18 @@ export const layer: Layer.Layer<
             ...restoredHandoffEvents,
           ],
         } satisfies Parameters<typeof eventSink.writeWithEffects>[0];
-        let terminalEvents: ReadonlyArray<OrchestrationV2DomainEvent> | undefined;
-        const retryCount = input.attempt.capacityRetryCount ?? 0;
-        const retryDelayMs = Math.min(900_000, 30_000 * 2 ** Math.min(retryCount, 5));
-        if (
-          input.terminal.status === "failed" &&
-          input.terminal.threadDisposition === "reusable" &&
-          (input.terminal.driver === "codex" && input.terminal.failure.class === "transport_error"
-            ? input.terminal.failure.retryable !== false
-            : isProviderCapacityFailure(input.terminal.failure))
-        ) {
-          const attemptOrdinal = input.attempt.attemptOrdinal + 1;
-          const attemptId = idAllocator.derive.runAttempt({ runId: input.run.id, attemptOrdinal });
-          const rootNodeId = idAllocator.derive.rootNodeAttempt({
-            runId: input.run.id,
-            attemptOrdinal,
-          });
-          const retryRun: OrchestrationV2Run = {
-            ...finalizedRun,
-            status: "starting",
-            activeAttemptId: attemptId,
-            rootNodeId,
-            completedAt: null,
-          };
-          // The ownership guard commits the failed attempt, replacement and timer together.
-          // No running effect is held while this delay elapses.
-          terminalEvents = finalization.events;
-          finalization.events = finalization.events.filter((event) => event.id !== runEventId);
-          finalization.events.push(
-            {
-              id: yield* allocateEventId(),
-              type: "run-attempt.updated",
-              threadId: input.run.threadId,
-              runId: input.run.id,
-              nodeId: rootNodeId,
-              providerInstanceId: input.run.providerInstanceId,
-              occurredAt: completedAt,
-              payload: {
-                ...input.attempt,
-                id: attemptId,
-                attemptOrdinal,
-                capacityRetryCount: retryCount + 1,
-                rootNodeId,
-                providerTurnId: null,
-                reason: "retry",
-                status: "pending",
-                startedAt: null,
-                completedAt: null,
-              },
-            },
-            {
-              id: yield* allocateEventId(),
-              type: "node.updated",
-              threadId: input.run.threadId,
-              runId: input.run.id,
-              nodeId: rootNodeId,
-              providerInstanceId: input.run.providerInstanceId,
-              occurredAt: completedAt,
-              payload: {
-                ...input.rootNode,
-                id: rootNodeId,
-                rootNodeId,
-                providerTurnId: null,
-                nativeItemRef: null,
-                status: "pending",
-                startedAt: null,
-                completedAt: null,
-              },
-            },
-            {
-              id: yield* allocateEventId(),
-              type: "run.updated",
-              threadId: input.run.threadId,
-              runId: input.run.id,
-              nodeId: rootNodeId,
-              providerInstanceId: input.run.providerInstanceId,
-              occurredAt: completedAt,
-              payload: retryRun,
-            },
-            {
-              id: yield* allocateEventId(),
-              type: "turn-item.updated",
-              threadId: input.run.threadId,
-              runId: input.run.id,
-              nodeId: input.rootNode.id,
-              providerInstanceId: input.run.providerInstanceId,
-              occurredAt: completedAt,
-              payload: makeProviderRetryTurnItem({
-                driver: input.terminal.driver,
-                threadId: input.run.threadId,
-                runId: input.run.id,
-                nodeId: input.rootNode.id,
-                providerThreadId: input.terminal.providerThreadId,
-                providerTurnId: input.terminal.providerTurnId,
-                itemOrdinal: input.terminal.failureItemOrdinal,
-                failure: input.terminal.failure,
-                retry: {
-                  attempt: retryCount + 1,
-                  maxAttempts: null,
-                  retryDelayMs,
-                },
-                status: "running",
-                startedAt: completedAt,
-                updatedAt: completedAt,
-              }),
-            },
-          );
-          finalization.effects.push({
-            id: `effect:capacity-retry:${attemptId}`,
-            commandId: CommandId.make(`command:capacity-retry:${attemptId}`),
-            threadId: input.run.threadId,
-            availableAt: DateTime.add(completedAt, { milliseconds: retryDelayMs }),
-            request: { type: "provider-turn.start", runId: input.run.id },
-          });
-        }
+        const terminalEvents = yield* prepareCapacityRetryFinalization({
+          terminal: input.terminal,
+          attempt: input.attempt,
+          run: input.run,
+          finalizedRun,
+          rootNode: input.rootNode,
+          completedAt,
+          runEventId,
+          idAllocator,
+          allocateEventId,
+          finalization,
+        });
         if (input.writeIfRunCurrent !== undefined) {
           const result = yield* eventSink.writeIfRunCurrent({
             threadId: input.run.threadId,

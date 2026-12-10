@@ -6,28 +6,31 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   isThreadWorking,
+  resolveInboxThreadSection,
+  sortInboxThreadsByReturn,
+  sortWorkingThreadsBySend,
   type createInboxReturnTracker,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { threadListPlacement } from "@t3tools/client-runtime/state/thread-list-policy";
 import { threadMatchesSection } from "@t3tools/client-runtime/state/thread-sections";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  sortActiveThreadsByOrderKey as sortThreadsForSidebar,
+  sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar,
+  sortSettledThreads,
+} from "@t3tools/client-runtime/state/thread-sort";
 import type { EnvironmentId } from "@t3tools/contracts";
 
 import {
   applySidebarThreadDrop,
-  firstValidTimestampMs,
-  filterSidebarV2VisibleThreads,
   orderItemsByPreferredIds,
-  resolveInboxThreadSection,
   resolveSidebarReorderableThreadKeys,
-  resolveSidebarThreadSection,
-  sortInboxThreadsByReturn,
-  sortPinnedThreadsForSidebar,
-  sortThreadsForSidebar,
-  sortWorkingThreadsBySend,
   type SidebarSection,
 } from "~/components/Sidebar.logic";
+import {
+  filterSidebarV2VisibleThreads,
+  resolveSidebarThreadSection,
+} from "./sidebarLogicExtensions";
 
 interface BetterT3SidebarOptimisticDrop {
   readonly key: string;
@@ -40,7 +43,7 @@ interface BetterT3SidebarOptimisticDrop {
   readonly assignedKeys: ReadonlyMap<string, string>;
 }
 
-export interface BetterT3SidebarThreadPartitionInput {
+interface BetterT3SidebarThreadPartitionInput {
   readonly timerThreadKeys: ReadonlySet<string>;
   readonly todoThreadKeys: ReadonlySet<string>;
   readonly sectionFilter: string | null;
@@ -60,11 +63,20 @@ export interface BetterT3SidebarThreadPartitionInput {
   readonly clockKey: string;
 }
 
+function firstValidTimestampMs(...candidates: ReadonlyArray<string | null | undefined>): number {
+  for (const candidate of candidates) {
+    if (candidate == null) continue;
+    const parsed = Date.parse(candidate);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
 function threadShellKey(thread: Pick<EnvironmentThreadShell, "environmentId" | "id">): string {
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 }
 
-export function partitionBetterT3SidebarThreads(
+function partitionBetterT3SidebarThreads(
   input: BetterT3SidebarThreadPartitionInput,
   inboxReturns: ReturnType<typeof createInboxReturnTracker>,
 ) {
@@ -178,4 +190,11 @@ export function partitionBetterT3SidebarThreads(
     snoozeNow: preciseNow,
     inboxReturnAt: inboxObservation.returnedAt,
   };
+}
+
+export function createBetterT3SidebarPartitioner(
+  inboxReturns: ReturnType<typeof createInboxReturnTracker>,
+) {
+  return (input: BetterT3SidebarThreadPartitionInput) =>
+    partitionBetterT3SidebarThreads(input, inboxReturns);
 }

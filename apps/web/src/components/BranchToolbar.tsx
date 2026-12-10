@@ -1,11 +1,9 @@
 import {
   CloudDestinationMenuItems,
-  CloudRunContextIcon,
   type CloudRunContextProps,
   type CloudRunContextSelectorProps,
-  handleCloudRunContextMenuValueChange,
-  resolveCloudRunContextLabel,
-  resolveCloudRunContextMenuValue,
+  useCloudBranchToolbarState,
+  useCloudRunContextBinding,
 } from "~/bettert3/composer/CloudRunContextExtensions";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -48,7 +46,7 @@ import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectPinButton } from "./ProjectPinButton";
-import { useProject, useThreadShell, useThreadShellsForProjectRefs } from "../state/entities";
+import { useProject, useThreadShellsForProjectRefs } from "../state/entities";
 import {
   ADD_TO_MACHINE_LABEL_CLASS,
   type EnvMode,
@@ -284,31 +282,25 @@ const RunContextSelector = memo(function RunContextSelector({
       <WorkspaceIcon className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0"} />
     </SharedTooltipTrigger>
   );
-  const icon = (
-    <CloudRunContextIcon
-      showEnvironmentIndicator={showEnvironmentIndicator}
-      executionLocation={executionLocation}
-      runDestination={runDestination}
-      autoEnvironmentLabel={autoEnvironmentLabel}
-      activeEnvironment={activeEnvironment}
-      isPanel={isPanel}
-      workspaceIcon={workspaceIcon}
-    />
-  );
+  const cloud = useCloudRunContextBinding({
+    cloudDestinations,
+    runDestination,
+    executionLocation,
+    onCloudDestinationChange,
+    showEnvironmentIndicator,
+    autoEnvironmentLabel,
+    activeEnvironment,
+    environmentId,
+    isPanel,
+    workspaceIcon,
+    workspaceLabel,
+    onAutoEnvironment,
+    onEnvironmentChange,
+  });
   const triggerContent = (
     <>
-      {icon}
-      <ComposerContextLabel displayMode={displayMode}>
-        {resolveCloudRunContextLabel({
-          executionLocation,
-          runDestination,
-          activeEnvironmentLabel: activeEnvironment?.label,
-          autoEnvironmentLabel,
-          showEnvironmentIndicator,
-          workspaceLabel,
-          runOnFallbackLabel: gt`Run on`,
-        })}
-      </ComposerContextLabel>
+      {cloud.icon}
+      <ComposerContextLabel displayMode={displayMode}>{cloud.label}</ComposerContextLabel>
       {/* Trailing in the panel, so every row label starts on the same edge. */}
       {isPanel && showEnvironmentIndicator ? workspaceIcon : null}
     </>
@@ -397,21 +389,7 @@ const RunContextSelector = memo(function RunContextSelector({
               <MenuGroupLabel>
                 <T>Run on</T>
               </MenuGroupLabel>
-              <MenuRadioGroup
-                value={resolveCloudRunContextMenuValue(
-                  runDestination,
-                  autoEnvironmentLabel,
-                  environmentId,
-                )}
-                onValueChange={(value) =>
-                  handleCloudRunContextMenuValueChange(value, {
-                    cloudDestinations,
-                    onCloudDestinationChange,
-                    onAutoEnvironment,
-                    onEnvironmentChange,
-                  })
-                }
-              >
+              <MenuRadioGroup {...cloud.menuProps}>
                 {onAutoEnvironment && (
                   <MenuRadioItem
                     value="auto"
@@ -737,7 +715,12 @@ export const BranchToolbar = memo(function BranchToolbar({
   const m = useMessages();
   const branchSelectorRef = useRef<BranchToolbarBranchSelectorHandle>(null);
   const threadRef = scopeThreadRef(environmentId, threadId);
-  const serverThread = useThreadShell(threadRef);
+  const cloud = useCloudBranchToolbarState({
+    threadRef,
+    cloudDestinations,
+    runDestination,
+    onCloudDestinationChange,
+  });
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   // The composer retains resolved thread details while bootstrap cleanup can remove its shell.
   const activeProjectRef = scopeProjectRef(environmentId, projectId);
@@ -793,21 +776,17 @@ export const BranchToolbar = memo(function BranchToolbar({
     openAddProjectToMachine({ projectRef: activeProjectRef, targetEnvironmentId });
   // A project on one machine still gets the picker when it can be added to another.
   const hasMultipleEnvironments =
-    (availableEnvironments?.length ?? 0) > 1 ||
-    addTargets.length > 0 ||
-    (cloudDestinations?.length ?? 0) > 0 ||
-    Boolean(runDestination);
+    (availableEnvironments?.length ?? 0) > 1 || addTargets.length > 0 || cloud.hasCloudDestination;
   const showEnvironmentPicker = hasMultipleEnvironments && onEnvironmentChange !== undefined;
   const activeEnvironmentOption =
     availableEnvironments?.find((env) => env.environmentId === environmentId) ?? null;
   // Started threads get no handler but still show which machine they run on,
   // matching the strip visibility ChatView computes from the same inputs.
   const showEnvironmentIndicator =
-    Boolean(runDestination) ||
     shouldShowEnvironmentIndicator({
       activeEnvironment: activeEnvironmentOption,
       canPickEnvironment: hasMultipleEnvironments,
-    });
+    }) || cloud.hasActiveCloudDestination;
   const [attachStrip, labelsOverflow] = useLabelsOverflow();
   const plainProjectBaseBranch = useWorktreeBaseBranch(activeProject ?? null);
 
@@ -836,10 +815,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             envModeLocked={envModeLocked}
             environmentId={environmentId}
             availableEnvironments={availableEnvironments}
-            cloudDestinations={cloudDestinations}
-            runDestination={runDestination}
-            executionLocation={serverThread?.source}
-            onCloudDestinationChange={onCloudDestinationChange}
+            {...cloud.cloudSelectorProps}
             showEnvironmentPicker={showEnvironmentPicker}
             showEnvironmentIndicator={activeEnvironmentOption !== null}
             onEnvironmentChange={onEnvironmentChange}
@@ -892,10 +868,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             envModeLocked={envModeLocked}
             environmentId={environmentId}
             availableEnvironments={availableEnvironments}
-            cloudDestinations={cloudDestinations}
-            runDestination={runDestination}
-            executionLocation={serverThread?.source}
-            onCloudDestinationChange={onCloudDestinationChange}
+            {...cloud.cloudSelectorProps}
             showEnvironmentPicker={showEnvironmentPicker}
             showEnvironmentIndicator={showEnvironmentIndicator}
             onEnvironmentChange={onEnvironmentChange}
@@ -921,10 +894,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           {showEnvironmentIndicator && availableEnvironments && (
             <>
               <BranchToolbarEnvironmentSelector
-                cloudDestinations={cloudDestinations}
-                runDestination={runDestination}
-                executionLocation={serverThread?.source}
-                onCloudDestinationChange={onCloudDestinationChange}
+                {...cloud.cloudSelectorProps}
                 autoEnvironmentLabel={autoEnvironmentLabel}
                 onAutoEnvironment={onAutoEnvironment}
                 envLocked={envLocked}

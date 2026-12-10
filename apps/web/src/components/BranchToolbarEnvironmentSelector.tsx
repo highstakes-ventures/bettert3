@@ -1,12 +1,16 @@
-import { ThreadExecutionIcon, executionLocationLabel } from "./ThreadExecutionIcon";
-import type { CodexCloudDestination } from "@t3tools/contracts";
+import {
+  CloudDestinationSelectItems,
+  type CloudRunContextSelectorProps,
+  handleCloudDestinationSelectValue,
+  resolveCloudEnvironmentSelector,
+} from "~/bettert3/composer/CloudRunContextExtensions";
 import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { useAtomValue } from "@effect/atom-react";
 import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { CloudIcon, PlusIcon, ScaleIcon } from "lucide-react";
+import { PlusIcon, ScaleIcon } from "lucide-react";
 import { Fragment, memo, useState } from "react";
 import { T, useGT } from "gt-react";
 
@@ -31,14 +35,7 @@ import {
 } from "./ui/select";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-interface BranchToolbarEnvironmentSelectorProps {
-  cloudDestinations?: readonly CodexCloudDestination[] | undefined;
-  runDestination?: CodexCloudDestination | null | undefined;
-  executionLocation?:
-    | { readonly executionDestination?: CodexCloudDestination | null | undefined }
-    | undefined;
-  onCloudDestinationChange?: ((destination: CodexCloudDestination) => void) | undefined;
-
+interface BranchToolbarEnvironmentSelectorProps extends CloudRunContextSelectorProps {
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   envLocked: boolean;
@@ -81,30 +78,19 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
   const activeEnvironment =
     availableEnvironments.find((env) => env.environmentId === environmentId) ?? null;
 
-  const destinationLabel = executionLocation
-    ? executionLocationLabel(executionLocation.executionDestination, activeEnvironment?.label)
-    : runDestination
-      ? `Codex Cloud · ${runDestination.name}`
-      : (autoEnvironmentLabel ?? activeEnvironment?.label ?? "Run on");
-  const destinationIcon = executionLocation ? (
-    <ThreadExecutionIcon
-      destination={executionLocation.executionDestination}
-      machine={activeEnvironment?.machine ?? "server"}
-      className="size-3 shrink-0"
-    />
-  ) : runDestination ? (
-    <CloudIcon className="size-3 shrink-0" aria-hidden="true" />
-  ) : (
-    <EnvironmentMachineIcon
-      kind={activeEnvironment?.machine ?? "server"}
-      className="size-3 shrink-0"
-    />
-  );
+  const cloud = resolveCloudEnvironmentSelector({
+    cloudDestinations,
+    runDestination,
+    executionLocation,
+    activeEnvironment,
+    autoEnvironmentLabel,
+    environmentId,
+    fallbackLabel: gt`Run on`,
+    autoValue: AUTO_VALUE,
+    environmentValue,
+  });
   const environmentItems = [
-    ...(cloudDestinations ?? []).map((destination) => ({
-      value: `cloud:${destination.environmentConfigId}`,
-      label: executionLocationLabel(destination),
-    })),
+    ...cloud.items,
     ...(onAutoEnvironment
       ? [{ value: AUTO_VALUE, label: autoEnvironmentLabel ?? gt`Auto balance` }]
       : []),
@@ -123,11 +109,11 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
         className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 border border-transparent px-1.75 font-normal text-muted-foreground/70 text-sm sm:h-6 sm:text-xs"
         data-composer-context-control
       >
-        {destinationIcon}
-        <ComposerContextLabel>{destinationLabel}</ComposerContextLabel>
+        {cloud.destinationIcon}
+        <ComposerContextLabel>{cloud.destinationLabel}</ComposerContextLabel>
       </span>
     );
-    return <SharedTooltipTrigger render={lockedRow} label={destinationLabel} />;
+    return <SharedTooltipTrigger render={lockedRow} label={cloud.destinationLabel} />;
   }
 
   return (
@@ -135,20 +121,12 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
       modal={false}
       open={open}
       onOpenChange={setOpen}
-      value={
-        runDestination
-          ? `cloud:${runDestination.environmentConfigId}`
-          : autoEnvironmentLabel
-            ? AUTO_VALUE
-            : environmentValue(environmentId)
-      }
+      value={cloud.selectValue}
       onValueChange={(value) => {
-        const cloud = cloudDestinations?.find(
-          (destination) => `cloud:${destination.environmentConfigId}` === value,
-        );
-        if (cloud) {
-          onCloudDestinationChange?.(cloud);
-        } else if (value === ADD_MACHINE_VALUE) {
+        if (handleCloudDestinationSelectValue(value, cloudDestinations, onCloudDestinationChange)) {
+          return;
+        }
+        if (value === ADD_MACHINE_VALUE) {
           onAddToMachine?.();
         } else if (value === AUTO_VALUE) {
           onAutoEnvironment?.();
@@ -178,10 +156,10 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
         {autoEnvironmentLabel ? (
           <ScaleIcon className="size-3 shrink-0" aria-hidden="true" />
         ) : (
-          destinationIcon
+          cloud.destinationIcon
         )}
         <ComposerContextLabel>
-          {executionLocation ? destinationLabel : <SelectValue />}
+          {executionLocation ? cloud.destinationLabel : <SelectValue />}
         </ComposerContextLabel>
       </SharedTooltipTrigger>
       <SelectPopup
@@ -214,17 +192,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
               </span>
             </SelectItem>
           )}
-          {cloudDestinations?.map((destination) => (
-            <SelectItem
-              key={destination.environmentConfigId}
-              value={`cloud:${destination.environmentConfigId}`}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <CloudIcon className="size-3" />
-                {executionLocationLabel(destination)}
-              </span>
-            </SelectItem>
-          ))}
+          <CloudDestinationSelectItems cloudDestinations={cloudDestinations} />
           {orderedEnvironments.map((env, index) => {
             const showPinnedBreak = isPinnedSectionBoundary(
               orderedEnvironments,

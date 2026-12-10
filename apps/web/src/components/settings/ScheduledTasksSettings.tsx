@@ -1,5 +1,11 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import {
+  isMationScheduledTaskOwner,
+  isScheduledTaskManagedInMation,
+  MationManagedScheduledTaskDialogHeader,
+  MationManagedScheduledTasksRow,
+} from "~/bettert3/settings/MationWorkflowsSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { AsyncResult } from "effect/reactivity";
@@ -419,9 +425,10 @@ export function ScheduledTasksSettings(target: {
     setOpenedLinkTaskId(target.taskId);
     if (
       editor === null &&
-      linkedTask.schedule.type !== "once" &&
-      environments.find((entry) => entry.environmentId === linkedEnvironmentId)?.serverConfig
-        ?.environment.capabilities.scheduledTaskOwner !== "mation"
+      !isScheduledTaskManagedInMation(
+        environments.find((entry) => entry.environmentId === linkedEnvironmentId),
+        linkedTask,
+      )
     )
       setEditor({ environmentId: linkedEnvironmentId, task: linkedTask });
   }
@@ -456,11 +463,7 @@ export function ScheduledTasksSettings(target: {
           <Button
             size="xs"
             variant="ghost-muted"
-            disabled={
-              !creationEnvironment ||
-              creationEnvironment.serverConfig?.environment.capabilities.scheduledTaskOwner ===
-                "mation"
-            }
+            disabled={!creationEnvironment || isMationScheduledTaskOwner(creationEnvironment)}
             onClick={() =>
               creationEnvironment &&
               setEditor({ environmentId: creationEnvironment.environmentId, task: null })
@@ -716,11 +719,8 @@ function ScheduledTaskEnvironmentSection({
         />
       }
     >
-      {environment.serverConfig?.environment.capabilities.scheduledTaskOwner === "mation" ? (
-        <SettingsRow
-          title={gt`Managed in Mation`}
-          description={gt`View triggers and change automations through Mation. T3's local schedule editor is disabled for this environment.`}
-        />
+      {isMationScheduledTaskOwner(environment) ? (
+        <MationManagedScheduledTasksRow />
       ) : !connected ? (
         <SettingsRow
           title={gt`Environment disconnected`}
@@ -1715,20 +1715,8 @@ function ScheduledTaskEditorForm({
     onClose();
   };
 
-  if (
-    environment?.serverConfig?.environment.capabilities.scheduledTaskOwner === "mation" ||
-    task?.schedule.type === "once"
-  ) {
-    return (
-      <DialogHeader>
-        <DialogTitle>
-          <T>Managed in Mation</T>
-        </DialogTitle>
-        <DialogDescription>
-          <T>Use Mation to view this trigger or ask your agent to change it.</T>
-        </DialogDescription>
-      </DialogHeader>
-    );
+  if (isScheduledTaskManagedInMation(environment, task)) {
+    return <MationManagedScheduledTaskDialogHeader />;
   }
 
   return (
