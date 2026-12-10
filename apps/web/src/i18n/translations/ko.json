@@ -13128,7 +13128,9 @@
   "9cafaac53d033b63": "관리자의 편집 허용",
   "d1def024f139f121": "검토 준비 완료",
   "5a5b5cef22274c05": "초안으로 변환",
+  "4b666f52235bb2e0": "Confirm queue?",
   "591d0c71e4717e80": "병합할까요?",
+  "ca7beefc67c1d98b": "Add to queue",
   "4da923a8a4e1a3ee": "지금 병합",
   "d795226536612d09": "자동 병합을 사용할까요?",
   "407cf5c07f44ac11": "자동 병합 켜기",
@@ -13433,6 +13435,16 @@
   "9864e63ca4ff358a": "입력창 닫기",
   "29fb3b6df867952f": "댓글",
   "ea920c951eb5d3d8": "충돌 해결",
+  "9f5e0b2f6320d0e4": ["Queued (#", ["position"], ")"],
+  "bca9de000ab247aa": "Queued",
+  "3bc652e25501d08d": "Queued to merge",
+  "df87c0bb467b8165": ["Queued (#", ["position"], "): waiting for merge queue checks"],
+  "e345d4c6b0e90cad": ["Queued (#", ["position"], "): checks passed, ready to merge"],
+  "01b2737e47124902": ["Queued (#", ["position"], "): merge queue checks failed"],
+  "6d8692dc2e84a92f": ["Queued (#", ["position"], "): locked while merging"],
+  "08d6a251f90604ae": ["Queued (#", ["position"], "): waiting in the merge queue"],
+  "68a83908757e93b3": "Merge when ready",
+  "c12e19e03b1ad9bf": "Queueing...",
   "d5c847f276c0b2f0": [["label"], ": 요구 사항이 충족되면 호스트가 자동으로 병합합니다"],
   "4e4c2216dece760d": "켜는 중...",
   "5bfd2fec5d870931": "승인하는 중...",
@@ -13527,6 +13539,7 @@
   "9df82bb0a795d054": "이 브랜치를 업데이트할 수 없습니다",
   "0a2a434b57753764": "자동 병합을 켤 수 없습니다",
   "296b1f443c82bfd8": "자동 병합을 끌 수 없습니다",
+  "0f6e1e1674f9836d": "Could not remove from the merge queue",
   "988eb7d202bbf049": [
     "되돌리기 ",
     [
@@ -13549,6 +13562,7 @@
   "753b27041607ce97": "호스트가 거부했습니다. 브랜치에 대한 쓰기 권한이 있는지(포크 브랜치는 작성자가 관리자의 편집을 허용해야 함), 기준 브랜치와 충돌하지 않는지 확인하세요.",
   "f6e7848ced0295d9": "호스트가 거부했습니다. 이 저장소에서 자동 병합을 허용하는지, 쓰기 권한이 있는지, 아직 기다릴 항목이 남아 있는지 확인하세요.",
   "6c5c588a808764c5": "호스트가 거부했습니다. 쓰기 권한이 있는지, 병합이 이미 이루어지지 않았는지 확인하세요.",
+  "4880864566aebe03": "The host refused it. Check that you have write access, and that this pull request is still in the merge queue.",
   "465761584f84a934": [
     "호스트에서 거부했습니다. 쓰기 권한이 있는지, 그리고 이 ",
     [
@@ -14843,11 +14857,14 @@
   "19f2cd6eba241fe0": "기준 브랜치로 브랜치 업데이트됨",
   "b700ff2af8ed3e44": "자동 병합 켜짐",
   "b92f8d767141ea49": "자동 병합 꺼짐",
+  "de3f1ddaa50a9b8c": "Removed from merge queue",
   "93259773fdc92700": "워크플로 승인됨",
   "2d388b5fe6a02fcc": "자동 병합을 켤 수 없습니다",
   "739c6af9b23c2762": "자동 병합을 끌 수 없습니다",
+  "0da0ca8456f36b9b": "Could not remove from merge queue",
   "4567f447ab644255": "호스트가 거부했습니다. 쓰기 권한이 있는지, 기준 브랜치가 호스트에서 병합할 수 없을 만큼 갈라지지 않았는지 확인하세요.",
   "5aeab156de5a401f": "호스트가 거부했습니다. 이 저장소에서 자동 병합이 켜져 있는지, 쓰기 권한이 있는지 확인하세요.",
+  "6168d5edc3e6788b": "The host refused it. Check that you have write access and that this pull request is still in the merge queue.",
   "7d63b633f9abbc41": [
     [
       "total",

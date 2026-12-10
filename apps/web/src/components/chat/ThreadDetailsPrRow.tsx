@@ -262,6 +262,7 @@ export function ThreadDetailsPrRow({
           {
             state: detail.state,
             isDraft: detail.isDraft,
+            inMergeQueue: detail.mergeQueueEntry != null,
           },
           m,
         );

@@ -225,6 +225,7 @@ const actionFailureLabels = (term: ChangeRequestTermKind): Record<PullRequestAct
   "update-branch": m(msg("Could not update this branch")),
   "enable-auto-merge": m(msg("Could not turn on auto-merge")),
   "disable-auto-merge": m(msg("Could not turn off auto-merge")),
+  "remove-from-merge-queue": m(msg("Could not remove from the merge queue")),
   revert: m(
     msg`Could not open a revert ${select(
       { term },
@@ -264,6 +265,11 @@ const actionFailureHints = (term: ChangeRequestTermKind): Record<PullRequestActi
   "disable-auto-merge": m(
     msg(
       "The host refused it. Check that you have write access, and that the merge has not already happened.",
+    ),
+  ),
+  "remove-from-merge-queue": m(
+    msg(
+      "The host refused it. Check that you have write access, and that this pull request is still in the merge queue.",
     ),
   ),
   revert: m(
@@ -1583,6 +1589,9 @@ export function PullRequestDetailPanel({
   const pendingAutoMergeLabel = resolve(AUTO_MERGE_LABELS[selectedMergeMethod]);
   const conflicting = isPullRequestConflicting(detail);
   const autoMergeArmed = detail?.state === "open" && detail.autoMergeEnabled === true;
+  const mergeQueueEnabled = detail?.state === "open" && detail.mergeQueueEnabled === true;
+  const mergeQueueEntry = detail?.state === "open" ? detail.mergeQueueEntry : null;
+  const inMergeQueue = mergeQueueEntry != null;
   const armedMergeMethod = detail?.autoMergeMethod;
   const armedAutoMergeLabel = armedMergeMethod
     ? resolve(AUTO_MERGE_LABELS[armedMergeMethod])
@@ -1614,6 +1623,8 @@ export function PullRequestDetailPanel({
         mergeability: detail.mergeability,
         checksState,
         autoMergeEnabled: detail.autoMergeEnabled,
+        inMergeQueue,
+        mergeQueueEnabled,
         hasMergeMethod: allowedMergeMethods.length > 0,
         canMerge: !stackOwnsMerge && can("merge"),
         canMarkReady: can("ready"),
@@ -1627,6 +1638,7 @@ export function PullRequestDetailPanel({
   const showsAutoMerge =
     canMergeSinglePullRequest &&
     detail?.state === "open" &&
+    !inMergeQueue &&
     ((autoMergeArmed && can("disable-auto-merge")) ||
       (!autoMergeArmed &&
         primaryAction !== "enable-auto-merge" &&
@@ -1637,19 +1649,24 @@ export function PullRequestDetailPanel({
   const showsMergeNow =
     canMergeSinglePullRequest &&
     detail?.state === "open" &&
+    !inMergeQueue &&
     (primaryAction === "enable-auto-merge" || primaryAction === "auto-merge-armed") &&
     can("merge") &&
     !detail.isDraft &&
     !conflicting &&
-    allowedMergeMethods.length > 0;
+    (allowedMergeMethods.length > 0 || mergeQueueEnabled);
   const showsMergeMethods =
     detail?.state === "open" &&
+    !mergeQueueEnabled &&
     can("merge") &&
     !detail.isDraft &&
     !conflicting &&
     allowedMergeMethods.length > 1;
   const statePresentation = detail
-    ? resolvePullRequestState({ state: detail.state, isDraft: detail.isDraft }, resolve)
+    ? resolvePullRequestState(
+        { state: detail.state, isDraft: detail.isDraft, inMergeQueue },
+        resolve,
+      )
     : null;
   const showsDeleteBranch = detail !== null && canDeletePullRequestBranch(detail);
   const environmentConnected = environments.some(
@@ -1823,6 +1840,8 @@ export function PullRequestDetailPanel({
                 autoMergeArmed={autoMergeArmed}
                 armedAutoMergeLabel={armedAutoMergeLabel}
                 pendingAutoMergeLabel={pendingAutoMergeLabel}
+                mergeQueueEnabled={mergeQueueEnabled}
+                mergeQueueEntry={mergeQueueEntry}
                 selectedMergeMethod={selectedMergeMethod}
                 selectedMergeMethodLabel={selectedMergeMethodLabel}
                 statePresentation={statePresentation}
@@ -1862,6 +1881,8 @@ export function PullRequestDetailPanel({
                 onActingEnvironmentChange={selectActingEnvironment}
                 can={can}
                 autoMergeArmed={autoMergeArmed}
+                inMergeQueue={inMergeQueue}
+                mergeQueueEnabled={mergeQueueEnabled}
                 showsDraftToggle={showsDraftToggle}
                 showsMergeNow={showsMergeNow}
                 showsAutoMerge={showsAutoMerge}

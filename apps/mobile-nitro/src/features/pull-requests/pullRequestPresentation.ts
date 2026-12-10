@@ -42,7 +42,11 @@ export function toneColor(theme: Theme, tone: Tone): string {
 }
 
 /** `label` is a `msg()` string; resolve it where it renders. */
-export function pullRequestStatus(pr: Pick<PullRequestListEntry, "state" | "isDraft">) {
+export function pullRequestStatus(
+  pr: Pick<PullRequestListEntry, "state" | "isDraft" | "inMergeQueue"> & {
+    readonly mergeQueueEntry?: PullRequestDetail["mergeQueueEntry"];
+  },
+) {
   if (pr.state === "merged")
     return {
       label: msg({ context: "pull request state" })`Merged`,
@@ -54,6 +58,12 @@ export function pullRequestStatus(pr: Pick<PullRequestListEntry, "state" | "isDr
       label: msg({ context: "pull request state" })`Closed`,
       icon: "git.pull-request.closed",
       tone: "danger",
+    } as const;
+  if (pr.inMergeQueue === true || pr.mergeQueueEntry != null)
+    return {
+      label: msg({ context: "pull request state" })`Queued`,
+      icon: "arrow.triangle.merge",
+      tone: "warning",
     } as const;
   if (pr.isDraft)
     return {
@@ -293,7 +303,13 @@ export function pullRequestBranchSummary(
 
 type ActionDetail = Pick<
   PullRequestDetail,
-  "state" | "isDraft" | "mergeability" | "autoMergeEnabled" | "workflowApprovalsRequired"
+  | "state"
+  | "isDraft"
+  | "mergeability"
+  | "autoMergeEnabled"
+  | "mergeQueueEnabled"
+  | "mergeQueueEntry"
+  | "workflowApprovalsRequired"
 > & {
   readonly capabilities: Pick<
     PullRequestDetail["capabilities"],
@@ -357,11 +373,23 @@ export function canPerformPullRequestAction(pr: ActionDetail, action: PullReques
     case "draft":
       return !pr.isDraft;
     case "merge":
-      return !pr.isDraft && pr.mergeability !== "conflicting" && allowedMergeMethods(pr).length > 0;
+      return (
+        !pr.isDraft &&
+        pr.mergeability !== "conflicting" &&
+        pr.mergeQueueEntry == null &&
+        (allowedMergeMethods(pr).length > 0 || pr.mergeQueueEnabled === true)
+      );
     case "enable-auto-merge":
-      return !pr.isDraft && pr.autoMergeEnabled === false && allowedMergeMethods(pr).length > 0;
+      return (
+        !pr.isDraft &&
+        pr.mergeQueueEntry == null &&
+        pr.autoMergeEnabled === false &&
+        allowedMergeMethods(pr).length > 0
+      );
     case "disable-auto-merge":
       return pr.autoMergeEnabled === true;
+    case "remove-from-merge-queue":
+      return pr.mergeQueueEntry != null;
     default:
       return true;
   }

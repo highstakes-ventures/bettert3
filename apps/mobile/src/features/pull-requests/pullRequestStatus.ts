@@ -41,16 +41,33 @@ const STATES = {
     text: "text-foreground-muted",
     background: "bg-grouped-card",
   },
+  queued: {
+    label: msg({ context: "pull request state" })`Queued`,
+    icon: PullRequestGlyph.merged,
+    tint: "accent-warning-foreground",
+    text: "text-warning-foreground",
+    background: "bg-grouped-card",
+  },
 } satisfies Record<
   string,
   { label: string | Msg; icon: AppSymbolName; tint: string; text: string; background: string }
 >;
 
 export function pullRequestStatus(
-  pr: Pick<PullRequestListEntry, "state" | "isDraft">,
+  pr: Pick<PullRequestListEntry, "state" | "isDraft" | "inMergeQueue"> & {
+    readonly mergeQueueEntry?: PullRequestDetail["mergeQueueEntry"];
+  },
   resolve: MessageResolver = m,
 ) {
-  const status = STATES[pr.isDraft && pr.state === "open" ? "draft" : pr.state];
+  const key =
+    pr.state !== "open"
+      ? pr.state
+      : pr.inMergeQueue === true || pr.mergeQueueEntry != null
+        ? "queued"
+        : pr.isDraft
+          ? "draft"
+          : pr.state;
+  const status = STATES[key];
   return { ...status, label: resolve(status.label) };
 }
 

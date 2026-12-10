@@ -93,6 +93,8 @@ export function PullRequestActionsMenu({
   onActingEnvironmentChange,
   can,
   autoMergeArmed,
+  inMergeQueue,
+  mergeQueueEnabled,
   showsDraftToggle,
   showsMergeNow,
   showsAutoMerge,
@@ -147,6 +149,8 @@ export function PullRequestActionsMenu({
   onActingEnvironmentChange: (environmentId: EnvironmentId) => void;
   can: (action: PullRequestAction) => boolean;
   autoMergeArmed: boolean;
+  inMergeQueue: boolean;
+  mergeQueueEnabled: boolean;
   showsDraftToggle: boolean;
   showsMergeNow: boolean;
   showsAutoMerge: boolean;
@@ -396,15 +400,38 @@ export function PullRequestActionsMenu({
                 {detail.isDraft ? gt`Ready for review` : gt`Convert to draft`}
               </MenuItem>
             ) : null}
+            {inMergeQueue && can("remove-from-merge-queue") ? (
+              <MenuItem
+                disabled={actionPending}
+                onClick={() => void perform("remove-from-merge-queue")}
+              >
+                <PullRequestGlyph.queued className="size-3.5" />
+                <T>Remove from queue</T>
+              </MenuItem>
+            ) : null}
             {showsMergeNow ? (
               <MenuItem
                 closeOnClick={inlineConfirm.isArmed("merge")}
-                aria-label={inlineConfirm.isArmed("merge") ? gt`Confirm merge?` : gt`Merge now`}
+                aria-label={
+                  inlineConfirm.isArmed("merge")
+                    ? mergeQueueEnabled
+                      ? gt`Confirm queue?`
+                      : gt`Confirm merge?`
+                    : mergeQueueEnabled
+                      ? gt`Add to queue`
+                      : gt`Merge now`
+                }
                 disabled={actionPending}
                 {...inlineConfirm.props("merge", () => void perform("merge", selectedMergeMethod))}
               >
                 <PullRequestGlyph.merged className="size-3.5" />
-                {inlineConfirm.isArmed("merge") ? gt`Confirm merge?` : gt`Merge now`}
+                {inlineConfirm.isArmed("merge")
+                  ? mergeQueueEnabled
+                    ? gt`Confirm queue?`
+                    : gt`Confirm merge?`
+                  : mergeQueueEnabled
+                    ? gt`Add to queue`
+                    : gt`Merge now`}
               </MenuItem>
             ) : null}
             {autoMergeArmed && can("disable-auto-merge") ? (
@@ -434,7 +461,13 @@ export function PullRequestActionsMenu({
             ) : null}
             {showsMergeMethods ? (
               <>
-                {showsDraftToggle || showsMergeNow || showsAutoMerge ? <MenuSeparator /> : null}
+                {showsDraftToggle ||
+                (inMergeQueue && can("remove-from-merge-queue")) ||
+                (autoMergeArmed && can("disable-auto-merge")) ||
+                showsMergeNow ||
+                showsAutoMerge ? (
+                  <MenuSeparator />
+                ) : null}
                 <MenuRadioGroup
                   value={selectedMergeMethod}
                   onValueChange={(method) => onSelectMergeMethod(method as PullRequestMergeMethod)}
@@ -457,7 +490,10 @@ export function PullRequestActionsMenu({
             ) : null}
             {pullRequestActionMenuHasGroup(
               showsDraftToggle,
-              showsAutoMerge || showsMergeNow,
+              (inMergeQueue && can("remove-from-merge-queue")) ||
+                (autoMergeArmed && can("disable-auto-merge")) ||
+                showsAutoMerge ||
+                showsMergeNow,
               showsMergeMethods,
             ) ? (
               <MenuSeparator />

@@ -13900,7 +13900,9 @@
   "9cafaac53d033b63": "Permitir edições dos mantenedores",
   "d1def024f139f121": "Pronto para revisão",
   "5a5b5cef22274c05": "Converter em rascunho",
+  "4b666f52235bb2e0": "Confirm queue?",
   "591d0c71e4717e80": "Confirmar o merge?",
+  "ca7beefc67c1d98b": "Add to queue",
   "4da923a8a4e1a3ee": "Mesclar agora",
   "d795226536612d09": "Confirmar o merge automático?",
   "407cf5c07f44ac11": "Ativar merge automático",
@@ -14217,6 +14219,16 @@
   "9864e63ca4ff358a": "Fechar o editor",
   "29fb3b6df867952f": "Comentário",
   "ea920c951eb5d3d8": "Resolver conflitos",
+  "9f5e0b2f6320d0e4": ["Queued (#", ["position"], ")"],
+  "bca9de000ab247aa": "Queued",
+  "3bc652e25501d08d": "Queued to merge",
+  "df87c0bb467b8165": ["Queued (#", ["position"], "): waiting for merge queue checks"],
+  "e345d4c6b0e90cad": ["Queued (#", ["position"], "): checks passed, ready to merge"],
+  "01b2737e47124902": ["Queued (#", ["position"], "): merge queue checks failed"],
+  "6d8692dc2e84a92f": ["Queued (#", ["position"], "): locked while merging"],
+  "08d6a251f90604ae": ["Queued (#", ["position"], "): waiting in the merge queue"],
+  "68a83908757e93b3": "Merge when ready",
+  "c12e19e03b1ad9bf": "Queueing...",
   "d5c847f276c0b2f0": [
     ["label"],
     ": o host vai mesclar isto sozinho quando os requisitos forem atendidos"
@@ -14309,6 +14321,7 @@
   "9df82bb0a795d054": "Não foi possível atualizar este branch",
   "0a2a434b57753764": "Não foi possível ativar o merge automático",
   "296b1f443c82bfd8": "Não foi possível desativar o merge automático",
+  "0f6e1e1674f9836d": "Could not remove from the merge queue",
   "988eb7d202bbf049": [
     "Não foi possível abrir ",
     [
@@ -14331,6 +14344,7 @@
   "753b27041607ce97": "O host recusou. Verifique se você tem acesso de gravação ao branch (um branch de fork também precisa que o autor permita edições dos mantenedores) e se ele não conflita com a base.",
   "f6e7848ced0295d9": "O host recusou. Verifique se este repositório permite merge automático, se você tem acesso de gravação e se ainda há algo pelo que aguardar.",
   "6c5c588a808764c5": "O host recusou. Verifique se você tem acesso de gravação e se o merge ainda não aconteceu.",
+  "4880864566aebe03": "The host refused it. Check that you have write access, and that this pull request is still in the merge queue.",
   "465761584f84a934": [
     "O host recusou. Verifique se você tem acesso de gravação e se ",
     [
@@ -15735,11 +15749,14 @@
   "19f2cd6eba241fe0": "Branch atualizado com o branch base",
   "b700ff2af8ed3e44": "Merge automático ativado",
   "b92f8d767141ea49": "Merge automático desativado",
+  "de3f1ddaa50a9b8c": "Removed from merge queue",
   "93259773fdc92700": "Workflows aprovados",
   "2d388b5fe6a02fcc": "Não foi possível ativar o merge automático",
   "739c6af9b23c2762": "Não foi possível desativar o merge automático",
+  "0da0ca8456f36b9b": "Could not remove from merge queue",
   "4567f447ab644255": "O host recusou. Verifique se você tem acesso de gravação e se o branch base não divergiu de um jeito que o host não consegue mesclar.",
   "5aeab156de5a401f": "O host recusou. Verifique se o merge automático está ativado neste repositório e se você tem acesso de gravação.",
+  "6168d5edc3e6788b": "The host refused it. Check that you have write access and that this pull request is still in the merge queue.",
   "7d63b633f9abbc41": [
     [
       "total",

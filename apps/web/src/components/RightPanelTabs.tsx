@@ -955,6 +955,9 @@ function PullRequestSurfaceIcon({
   const presentation = resolvePullRequestState({
     state: status.state,
     isDraft: status.isDraft ?? seed?.isDraft ?? false,
+    ...(summary === null
+      ? {}
+      : { inMergeQueue: summary.inMergeQueue === true || summary.mergeQueueEntry != null }),
   });
   return <presentation.Icon className={cn("size-3 shrink-0", presentation.toneClassName)} />;
 }

@@ -196,6 +196,11 @@ function LinkRowImpl({
         <PullRequestRowGlyph
           state={status.state}
           isDraft={isDraft}
+          inMergeQueue={
+            "inMergeQueue" in status
+              ? status.inMergeQueue === true || status.mergeQueueEntry != null
+              : undefined
+          }
           mergeability={status.mergeability ?? snapshot?.mergeability}
           baseBranch={status.baseBranch}
         />

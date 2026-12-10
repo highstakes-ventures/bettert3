@@ -160,6 +160,33 @@ mutation DisableStackAutoMerge($pullRequestId: ID!) {
   }
 }
 
+fragment PullRequestMergeQueueSummary on MergeQueueEntry {
+  state
+  position
+  estimatedTimeToMerge
+}
+
+mutation EnqueuePullRequest($input: EnqueuePullRequestInput!) {
+  enqueuePullRequest(input: $input) {
+    mergeQueueEntry {
+      ...PullRequestMergeQueueSummary
+      pullRequest {
+        ...PullRequestActionSummary
+      }
+    }
+  }
+}
+
+mutation DequeuePullRequest($pullRequestId: ID!) {
+  dequeuePullRequest(input: { id: $pullRequestId }) {
+    mergeQueueEntry {
+      pullRequest {
+        ...PullRequestActionSummary
+      }
+    }
+  }
+}
+
 mutation UpdatePullRequestBranch(
   $pullRequestId: ID!
   $expectedHeadOid: GitObjectID!

@@ -12851,7 +12851,9 @@
   "9cafaac53d033b63": "允许维护者编辑",
   "d1def024f139f121": "标记为可审查",
   "5a5b5cef22274c05": "转为草稿",
+  "4b666f52235bb2e0": "Confirm queue?",
   "591d0c71e4717e80": "确认合并？",
+  "ca7beefc67c1d98b": "Add to queue",
   "4da923a8a4e1a3ee": "立即合并",
   "d795226536612d09": "确认自动合并？",
   "407cf5c07f44ac11": "启用自动合并",
@@ -13156,6 +13158,16 @@
   "9864e63ca4ff358a": "关闭撰写框",
   "29fb3b6df867952f": "评论",
   "ea920c951eb5d3d8": "解决冲突",
+  "9f5e0b2f6320d0e4": ["Queued (#", ["position"], ")"],
+  "bca9de000ab247aa": "Queued",
+  "3bc652e25501d08d": "Queued to merge",
+  "df87c0bb467b8165": ["Queued (#", ["position"], "): waiting for merge queue checks"],
+  "e345d4c6b0e90cad": ["Queued (#", ["position"], "): checks passed, ready to merge"],
+  "01b2737e47124902": ["Queued (#", ["position"], "): merge queue checks failed"],
+  "6d8692dc2e84a92f": ["Queued (#", ["position"], "): locked while merging"],
+  "08d6a251f90604ae": ["Queued (#", ["position"], "): waiting in the merge queue"],
+  "68a83908757e93b3": "Merge when ready",
+  "c12e19e03b1ad9bf": "Queueing...",
   "d5c847f276c0b2f0": [["label"], "：满足要求后，托管平台会自行合并"],
   "4e4c2216dece760d": "正在启用…",
   "5bfd2fec5d870931": "正在批准…",
@@ -13244,6 +13256,7 @@
   "9df82bb0a795d054": "无法更新此分支",
   "0a2a434b57753764": "无法启用自动合并",
   "296b1f443c82bfd8": "无法关闭自动合并",
+  "0f6e1e1674f9836d": "Could not remove from the merge queue",
   "988eb7d202bbf049": [
     "无法打开还原 ",
     [
@@ -13265,6 +13278,7 @@
   "753b27041607ce97": "托管平台拒绝了该操作。请确认你有该分支的写入权限（fork 分支还需要其作者允许维护者编辑），且它与基础分支没有冲突。",
   "f6e7848ced0295d9": "托管平台拒绝了该操作。请确认此仓库允许自动合并、你有写入权限，且仍有尚未满足的合并条件。",
   "6c5c588a808764c5": "托管平台拒绝了该操作。请确认你有写入权限，且尚未完成合并。",
+  "4880864566aebe03": "The host refused it. Check that you have write access, and that this pull request is still in the merge queue.",
   "465761584f84a934": [
     "托管平台拒绝了操作。请检查你是否有写入权限，以及此 ",
     [
@@ -14566,11 +14580,14 @@
   "19f2cd6eba241fe0": "已用基础分支更新分支",
   "b700ff2af8ed3e44": "已启用自动合并",
   "b92f8d767141ea49": "已停用自动合并",
+  "de3f1ddaa50a9b8c": "Removed from merge queue",
   "93259773fdc92700": "已批准工作流",
   "2d388b5fe6a02fcc": "无法开启自动合并",
   "739c6af9b23c2762": "无法关闭自动合并",
+  "0da0ca8456f36b9b": "Could not remove from merge queue",
   "4567f447ab644255": "托管平台拒绝了此操作。请确认你有写入权限，且基础分支没有以托管平台无法合并的方式分叉。",
   "5aeab156de5a401f": "托管平台拒绝了此操作。请确认此仓库已允许自动合并，且你有写入权限。",
+  "6168d5edc3e6788b": "The host refused it. Check that you have write access and that this pull request is still in the merge queue.",
   "7d63b633f9abbc41": [
     [
       "total",

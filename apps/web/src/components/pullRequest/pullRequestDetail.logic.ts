@@ -93,6 +93,7 @@ type PullRequestPrimaryControl =
   | "resolve"
   | "ready"
   | "merge"
+  | "queued"
   | "enable-auto-merge"
   | "auto-merge-armed"
   | "merged"
@@ -105,6 +106,8 @@ export function resolvePullRequestPrimaryControl(input: {
   readonly mergeability: PullRequestMergeability;
   readonly checksState: ContractPullRequestChecksState | null;
   readonly autoMergeEnabled: boolean | undefined;
+  readonly inMergeQueue?: boolean | undefined;
+  readonly mergeQueueEnabled?: boolean | undefined;
   readonly hasMergeMethod: boolean;
   readonly canMerge: boolean;
   readonly canMarkReady: boolean;
@@ -114,8 +117,9 @@ export function resolvePullRequestPrimaryControl(input: {
   if (input.state === "closed") return "closed";
   if (input.mergeability === "conflicting") return "resolve";
   if (input.isDraft) return input.canMarkReady ? "ready" : null;
+  if (input.inMergeQueue) return "queued";
   if (input.autoMergeEnabled) return "auto-merge-armed";
-  if (!input.hasMergeMethod) return null;
+  if (!input.hasMergeMethod && !input.mergeQueueEnabled) return null;
   if (
     input.autoMergeEnabled === false &&
     input.checksState !== null &&
@@ -1640,6 +1644,7 @@ const ACTION_NEEDS_HOST_REFRESH: Record<PullRequestAction, boolean> = {
   reopen: false,
   "enable-auto-merge": false,
   "disable-auto-merge": false,
+  "remove-from-merge-queue": true,
   revert: false,
   "delete-branch": false,
   "approve-workflows": false,

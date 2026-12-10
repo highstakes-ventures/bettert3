@@ -17,7 +17,13 @@ import { PullRequestGlyph } from "./pullRequestGlyphs";
 
 type ActionDetail = Pick<
   PullRequestDetail,
-  "state" | "isDraft" | "mergeability" | "autoMergeEnabled" | "workflowApprovalsRequired"
+  | "state"
+  | "isDraft"
+  | "mergeability"
+  | "autoMergeEnabled"
+  | "mergeQueueEnabled"
+  | "mergeQueueEntry"
+  | "workflowApprovalsRequired"
 > & {
   readonly capabilities: Pick<
     PullRequestDetail["capabilities"],
@@ -104,6 +110,8 @@ export function pullRequestActionLabel(
       return resolve(msg("Enable auto-merge"));
     case "disable-auto-merge":
       return resolve(msg("Disable auto-merge"));
+    case "remove-from-merge-queue":
+      return resolve(msg("Remove from queue"));
     case "revert":
       return resolve(
         msg`Create revert ${select(
@@ -131,6 +139,7 @@ export const PR_ACTION_ICONS = {
   "update-branch": "arrow.up.circle",
   "enable-auto-merge": "clock",
   "disable-auto-merge": "xmark",
+  "remove-from-merge-queue": "xmark",
   revert: "arrow.uturn.backward",
   "delete-branch": "trash",
   "approve-workflows": "checkmark",
@@ -178,11 +187,23 @@ export function canPerformPullRequestAction(pr: ActionDetail, action: PullReques
     case "draft":
       return !pr.isDraft;
     case "merge":
-      return !pr.isDraft && pr.mergeability !== "conflicting" && allowedMergeMethods(pr).length > 0;
+      return (
+        !pr.isDraft &&
+        pr.mergeability !== "conflicting" &&
+        pr.mergeQueueEntry == null &&
+        (allowedMergeMethods(pr).length > 0 || pr.mergeQueueEnabled === true)
+      );
     case "enable-auto-merge":
-      return !pr.isDraft && pr.autoMergeEnabled === false && allowedMergeMethods(pr).length > 0;
+      return (
+        !pr.isDraft &&
+        pr.mergeQueueEntry == null &&
+        pr.autoMergeEnabled === false &&
+        allowedMergeMethods(pr).length > 0
+      );
     case "disable-auto-merge":
       return pr.autoMergeEnabled === true;
+    case "remove-from-merge-queue":
+      return pr.mergeQueueEntry != null;
     default:
       return true;
   }

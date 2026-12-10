@@ -137,6 +137,18 @@ describe("pull request primary control", () => {
       "enable-auto-merge",
     );
   });
+
+  it("shows queued ahead of merge and auto-merge when in a merge queue", () => {
+    expect(resolvePullRequestPrimaryControl({ ...open, inMergeQueue: true })).toBe("queued");
+    expect(
+      resolvePullRequestPrimaryControl({
+        ...open,
+        inMergeQueue: true,
+        autoMergeEnabled: true,
+        checksState: "pending",
+      }),
+    ).toBe("queued");
+  });
 });
 
 describe("review verdicts", () => {

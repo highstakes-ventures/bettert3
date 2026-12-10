@@ -89,6 +89,8 @@ import {
   searchPhrase,
   toRepositoryLabels,
   toPullRequestActivityPage,
+  toMergeQueueCheckContexts,
+  toMergeQueueEntry,
   toPullRequestActionSummary,
   toPullRequestCommitStats,
   toPullRequestCheckContextsPage,
@@ -1664,7 +1666,10 @@ export const make = Effect.gen(function* () {
                   ).pipe(
                     Effect.map((all) => ({
                       ...core,
-                      ...pullRequestChecksFromContexts(all.contexts),
+                      ...pullRequestChecksFromContexts([
+                        ...all.contexts,
+                        ...toMergeQueueCheckContexts(result),
+                      ]),
                       checksTruncated: all.truncated,
                     })),
                   ),
@@ -1918,8 +1923,9 @@ export const make = Effect.gen(function* () {
           operation: "getPullRequestSummary",
         });
       }
+      const isGitHubDotCom = input.host.toLowerCase() === "github.com";
       const result = yield* GraphQLResolver.request(
-        { ...lookup, stacks: input.host.toLowerCase() === "github.com" },
+        { ...lookup, stacks: isGitHubDotCom, mergeQueue: isGitHubDotCom },
         summaryResolver,
       );
       const pullRequest = result.repository?.pullRequest;
@@ -2007,6 +2013,7 @@ export const make = Effect.gen(function* () {
       const seenAt = new Set(input.cursor?.seenAt ?? []);
       const isSeen = (item: GitHubPullRequestListItem) =>
         item.updatedAt === input.cursor?.updatedBefore && seenAt.has(item.number);
+      const mergeQueue = input.host.toLowerCase() === "github.com";
       const read = (
         continues: boolean,
         requestedRows = input.limit + 1 + (continues ? seenAt.size : 0),
@@ -2021,6 +2028,7 @@ export const make = Effect.gen(function* () {
                   // Stack badges come from their own batched read below, for the rows that stay.
                   stacks: false,
                   stats: true,
+                  mergeQueue,
                 })
                 .pipe(Effect.map((result) => toPage(toPullRequestRows(result.search))))
             : client
@@ -2032,6 +2040,7 @@ export const make = Effect.gen(function* () {
                   after,
                   stacks: false,
                   stats: true,
+                  mergeQueue,
                 })
                 .pipe(
                   Effect.map((result) =>
@@ -2156,7 +2165,14 @@ export const make = Effect.gen(function* () {
         Math.min(input.limit + 1, PULL_REQUEST_SEARCH_MAX_ROWS) + seenAt.size,
         (after, rows) =>
           client
-            .PullRequestSearch({ q: query, first: pageRows(rows), after, stacks, stats: false })
+            .PullRequestSearch({
+              q: query,
+              first: pageRows(rows),
+              after,
+              stacks,
+              stats: false,
+              mergeQueue: stacks,
+            })
             .pipe(
               graphql({ ...input, operation: "searchPullRequests" }),
               Effect.map(({ search }) => {
@@ -2913,6 +2929,28 @@ export const make = Effect.gen(function* () {
         );
       }
       const action = input.action;
+      if (action === "remove-from-merge-queue") {
+        return pullRequestNodeId({ ...input, operation: "runPullRequestAction" }).pipe(
+          Effect.flatMap((pullRequestId) =>
+            client.DequeuePullRequest({ pullRequestId }).pipe(
+              Effect.map((result) =>
+                toPullRequestActionSummary(
+                  result.dequeuePullRequest?.mergeQueueEntry?.pullRequest,
+                  {
+                    inMergeQueue: false,
+                    mergeQueueEntry: null,
+                  },
+                ),
+              ),
+              Effect.catchIf(
+                (error) => isGraphQlClientError(error) && error.reason._tag === "DecodeError",
+                () => Effect.void,
+              ),
+              graphql({ ...input, operation: "runPullRequestAction" }),
+            ),
+          ),
+        );
+      }
       if (action in simpleActionMutations) {
         const mutate = simpleActionMutations[action as keyof typeof simpleActionMutations];
         return pullRequestNodeId({ ...input, operation: "runPullRequestAction" }).pipe(
@@ -2978,8 +3016,34 @@ export const make = Effect.gen(function* () {
             }
           }
         }
-        // Merge queues always use auto-merge. A PR that became ready since detail loaded
-        // merges directly, matching `gh pr merge --auto`.
+        if (action === "merge" && state.isMergeQueueEnabled === true) {
+          const expectedHeadOid = input.expectedHeadSha ?? expectedHead;
+          return yield* client
+            .EnqueuePullRequest({
+              input: {
+                pullRequestId: state.id,
+                ...(expectedHeadOid === undefined ? {} : { expectedHeadOid }),
+              },
+            })
+            .pipe(
+              Effect.map((result) => {
+                const entry = result.enqueuePullRequest?.mergeQueueEntry;
+                const mappedEntry = toMergeQueueEntry(entry);
+                return toPullRequestActionSummary(entry?.pullRequest, {
+                  inMergeQueue: true,
+                  mergeQueueEnabled: true,
+                  ...(mappedEntry === null ? {} : { mergeQueueEntry: mappedEntry }),
+                });
+              }),
+              Effect.catchIf(
+                (error) => isGraphQlClientError(error) && error.reason._tag === "DecodeError",
+                () => Effect.void,
+              ),
+              graphql(target),
+            );
+        }
+        // Auto-merge on a merge-queue repo arms GitHub to enqueue once requirements pass.
+        // Without a merge queue, `--auto` on an already-mergeable PR merges directly, like `gh`.
         const auto =
           state.isMergeQueueEnabled === true ||
           (action === "enable-auto-merge" &&

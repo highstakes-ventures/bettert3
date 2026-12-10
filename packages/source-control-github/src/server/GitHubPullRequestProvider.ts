@@ -107,6 +107,7 @@ export function gitHubViewerPermissions(
               ? (["enable-auto-merge"] as const)
               : []),
             "disable-auto-merge",
+            "remove-from-merge-queue",
             "revert",
             "approve-workflows",
           ] as const)

@@ -52,23 +52,23 @@ export const LatestReviewsPullRequestReviewConnection = Schema.Struct({
 export interface LatestReviewsPullRequestReviewConnection extends Schema.Struct.Type<typeof LatestReviewsPullRequestReviewConnection.fields> {}
 
 /** Represents the rollup for both the check runs and status for a commit. */
-export const PullRequestSummaryRepositoryPullRequestCommitsNodesCommitStatusCheckRollupStatusCheckRollup = Schema.Struct({
+export const CommitStatusCheckRollupStatusCheckRollup = Schema.Struct({
   /** The combined status for the commit. */
   state: GraphQL.enumLiterals(Shared.StatusState.literals)
 })
-export interface PullRequestSummaryRepositoryPullRequestCommitsNodesCommitStatusCheckRollupStatusCheckRollup extends Schema.Struct.Type<typeof PullRequestSummaryRepositoryPullRequestCommitsNodesCommitStatusCheckRollupStatusCheckRollup.fields> {}
+export interface CommitStatusCheckRollupStatusCheckRollup extends Schema.Struct.Type<typeof CommitStatusCheckRollupStatusCheckRollup.fields> {}
 
 /** Represents a Git commit. */
-export const PullRequestSummaryRepositoryPullRequestCommitsNodesCommitCommit = Schema.Struct({
+export const CommitCommit = Schema.Struct({
   /** Check and Status rollup information for this commit. */
-  statusCheckRollup: Schema.NullOr(PullRequestSummaryRepositoryPullRequestCommitsNodesCommitStatusCheckRollupStatusCheckRollup)
+  statusCheckRollup: Schema.NullOr(CommitStatusCheckRollupStatusCheckRollup)
 })
-export interface PullRequestSummaryRepositoryPullRequestCommitsNodesCommitCommit extends Schema.Struct.Type<typeof PullRequestSummaryRepositoryPullRequestCommitsNodesCommitCommit.fields> {}
+export interface CommitCommit extends Schema.Struct.Type<typeof CommitCommit.fields> {}
 
 /** Represents a Git commit part of a pull request. */
 export const PullRequestSummaryRepositoryPullRequestCommitsNodesPullRequestCommit = Schema.Struct({
   /** The Git commit object */
-  commit: PullRequestSummaryRepositoryPullRequestCommitsNodesCommitCommit
+  commit: CommitCommit
 })
 export interface PullRequestSummaryRepositoryPullRequestCommitsNodesPullRequestCommit extends Schema.Struct.Type<typeof PullRequestSummaryRepositoryPullRequestCommitsNodesPullRequestCommit.fields> {}
 
@@ -96,6 +96,19 @@ export const PullRequestStackEntry = Schema.Struct({
   position: Shared.Int
 })
 export interface PullRequestStackEntry extends Schema.Struct.Type<typeof PullRequestStackEntry.fields> {}
+
+/** Entries in a MergeQueue */
+export const PullRequestSummaryRepositoryPullRequestMergeQueueEntryMergeQueueEntry = Schema.Struct({
+  /** The state of this entry in the queue */
+  state: GraphQL.enumLiterals(Shared.MergeQueueEntryState.literals),
+  /** The position of this entry in the queue */
+  position: Shared.Int,
+  /** The estimated time in seconds until this entry will be merged */
+  estimatedTimeToMerge: Schema.NullOr(Shared.Int),
+  /** The head commit for this entry */
+  headCommit: Schema.NullOr(CommitCommit)
+})
+export interface PullRequestSummaryRepositoryPullRequestMergeQueueEntryMergeQueueEntry extends Schema.Struct.Type<typeof PullRequestSummaryRepositoryPullRequestMergeQueueEntryMergeQueueEntry.fields> {}
 
 /** A repository pull request. */
 export const PullRequestSummaryRepositoryPullRequestPullRequest = Schema.Struct({
@@ -141,7 +154,13 @@ export const PullRequestSummaryRepositoryPullRequestPullRequest = Schema.Struct(
   /** The stack this Pull Request belongs to, or null if it is not part of a stack */
   stack: Schema.optionalKey(Schema.NullOr(PullRequestStack)),
   /** The stack entry for this Pull Request, or null if it is not part of a stack */
-  stackEntry: Schema.optionalKey(Schema.NullOr(PullRequestStackEntry))
+  stackEntry: Schema.optionalKey(Schema.NullOr(PullRequestStackEntry)),
+  /** Indicates whether the pull request's base ref has a merge queue enabled. */
+  isMergeQueueEnabled: Schema.optionalKey(Schema.Boolean),
+  /** Indicates whether the pull request is in a merge queue */
+  isInMergeQueue: Schema.optionalKey(Schema.Boolean),
+  /** The merge queue entry of the pull request in the base branch's merge queue */
+  mergeQueueEntry: Schema.optionalKey(Schema.NullOr(PullRequestSummaryRepositoryPullRequestMergeQueueEntryMergeQueueEntry))
 })
 export interface PullRequestSummaryRepositoryPullRequestPullRequest extends Schema.Struct.Type<typeof PullRequestSummaryRepositoryPullRequestPullRequest.fields> {}
 
@@ -159,10 +178,11 @@ export const PullRequestSummary = GraphQL.query("PullRequestSummary", {
       { name: "owner", body: "String!" },
       { name: "name", body: "String!" },
       { name: "number", body: "Int!" },
-      { name: "stacks", body: "Boolean!" }
+      { name: "stacks", body: "Boolean!" },
+      { name: "mergeQueue", body: "Boolean!" }
     ],
     selections: [
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){number title url state isDraft mergeable reviewDecision additions deletions changedFiles updatedAt mergedAt closedAt headRefName baseRefName author{__typename login avatarUrl...on User{name}}latestReviews(first:20){nodes{state isMinimized author{__typename login}}}commits(last:1){nodes{commit{statusCheckRollup{state}}}}stack@include(if:$", "stacks", "){number size baseRefName}stackEntry@include(if:$", "stacks", "){position}}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){number title url state isDraft mergeable reviewDecision additions deletions changedFiles updatedAt mergedAt closedAt headRefName baseRefName author{__typename login avatarUrl...on User{name}}latestReviews(first:20){nodes{state isMinimized author{__typename login}}}commits(last:1){nodes{commit{statusCheckRollup{state}}}}stack@include(if:$", "stacks", "){number size baseRefName}stackEntry@include(if:$", "stacks", "){position}isMergeQueueEnabled@include(if:$", "mergeQueue", ")isInMergeQueue@include(if:$", "mergeQueue", ")mergeQueueEntry@include(if:$", "mergeQueue", "){state position estimatedTimeToMerge headCommit{statusCheckRollup{state}}}}}"] }
     ],
     fragments: []
   },
@@ -170,7 +190,8 @@ export const PullRequestSummary = GraphQL.query("PullRequestSummary", {
     owner: Schema.String,
     name: Schema.String,
     number: Shared.Int,
-    stacks: Schema.Boolean
+    stacks: Schema.Boolean,
+    mergeQueue: Schema.Boolean
   },
   result: Schema.Struct({
     /** Lookup a given repository by the owner and repository name. */
@@ -344,23 +365,32 @@ export const StatusCheckRollupContextConnection = Schema.Struct({
 export interface StatusCheckRollupContextConnection extends Schema.Struct.Type<typeof StatusCheckRollupContextConnection.fields> {}
 
 /** Represents the rollup for both the check runs and status for a commit. */
-export const PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesCommitStatusCheckRollupStatusCheckRollup = Schema.Struct({
+export const HeadCommitStatusCheckRollupStatusCheckRollup = Schema.Struct({
   /** A list of status contexts and check runs for this commit. */
   contexts: StatusCheckRollupContextConnection
 })
-export interface PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesCommitStatusCheckRollupStatusCheckRollup extends Schema.Struct.Type<typeof PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesCommitStatusCheckRollupStatusCheckRollup.fields> {}
+export interface HeadCommitStatusCheckRollupStatusCheckRollup extends Schema.Struct.Type<typeof HeadCommitStatusCheckRollupStatusCheckRollup.fields> {}
 
 /** Represents a Git commit. */
-export const PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesCommitCommit = Schema.Struct({
+export const HeadCommitCommit = Schema.Struct({
   /** Check and Status rollup information for this commit. */
-  statusCheckRollup: Schema.NullOr(PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesCommitStatusCheckRollupStatusCheckRollup)
+  statusCheckRollup: Schema.NullOr(HeadCommitStatusCheckRollupStatusCheckRollup)
 })
-export interface PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesCommitCommit extends Schema.Struct.Type<typeof PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesCommitCommit.fields> {}
+export interface HeadCommitCommit extends Schema.Struct.Type<typeof HeadCommitCommit.fields> {}
+
+/** Entries in a MergeQueue */
+export const PullRequestWatchFingerprintRepositoryPullRequestMergeQueueEntryMergeQueueEntry = Schema.Struct({
+  /** The state of this entry in the queue */
+  state: GraphQL.enumLiterals(Shared.MergeQueueEntryState.literals),
+  /** The head commit for this entry */
+  headCommit: Schema.NullOr(HeadCommitCommit)
+})
+export interface PullRequestWatchFingerprintRepositoryPullRequestMergeQueueEntryMergeQueueEntry extends Schema.Struct.Type<typeof PullRequestWatchFingerprintRepositoryPullRequestMergeQueueEntryMergeQueueEntry.fields> {}
 
 /** Represents a Git commit part of a pull request. */
 export const PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesPullRequestCommit = Schema.Struct({
   /** The Git commit object */
-  commit: PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesCommitCommit
+  commit: HeadCommitCommit
 })
 export interface PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesPullRequestCommit extends Schema.Struct.Type<typeof PullRequestWatchFingerprintRepositoryPullRequestCommitsNodesPullRequestCommit.fields> {}
 
@@ -387,6 +417,10 @@ export const PullRequestWatchFingerprintRepositoryPullRequestPullRequest = Schem
   reviewThreads: PullRequestReviewThreadConnection,
   /** A list of events, comments, commits, etc. associated with the pull request. */
   mergeQueueRemovals: Schema.optionalKey(PullRequestTimelineItemsConnection),
+  /** Indicates whether the pull request is in a merge queue */
+  isInMergeQueue: Schema.optionalKey(Schema.Boolean),
+  /** The merge queue entry of the pull request in the base branch's merge queue */
+  mergeQueueEntry: Schema.optionalKey(Schema.NullOr(PullRequestWatchFingerprintRepositoryPullRequestMergeQueueEntryMergeQueueEntry)),
   /** A list of commits present in this pull request's head branch not present in the base branch. */
   commits: PullRequestWatchFingerprintRepositoryPullRequestCommitsPullRequestCommitConnection
 })
@@ -409,7 +443,7 @@ export const PullRequestWatchFingerprint = GraphQL.query("PullRequestWatchFinger
       { name: "mergeQueue", body: "Boolean!" }
     ],
     selections: [
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){state mergeable headRefOid comments(first:100 orderBy:{field:UPDATED_AT direction:DESC}){totalCount nodes{lastEditedAt}}reviews(last:100){totalCount nodes{lastEditedAt}}reviewThreads{totalCount}mergeQueueRemovals:timelineItems(itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT])@include(if:$", "mergeQueue", "){filteredCount}commits(last:1){nodes{commit{statusCheckRollup{contexts{checkRunCountsByState{state count}statusContextCountsByState{state count}}}}}}}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){state mergeable headRefOid comments(first:100 orderBy:{field:UPDATED_AT direction:DESC}){totalCount nodes{lastEditedAt}}reviews(last:100){totalCount nodes{lastEditedAt}}reviewThreads{totalCount}mergeQueueRemovals:timelineItems(itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT])@include(if:$", "mergeQueue", "){filteredCount}isInMergeQueue@include(if:$", "mergeQueue", ")mergeQueueEntry@include(if:$", "mergeQueue", "){state headCommit{statusCheckRollup{contexts{checkRunCountsByState{state count}statusContextCountsByState{state count}}}}}commits(last:1){nodes{commit{statusCheckRollup{contexts{checkRunCountsByState{state count}statusContextCountsByState{state count}}}}}}}}"] }
     ],
     fragments: []
   },

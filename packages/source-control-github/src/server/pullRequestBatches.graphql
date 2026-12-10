@@ -2,7 +2,13 @@
 # pull request, so a batch is one request and a missing pull request fails only its own slice.
 # `stacks` is false off github.com: Enterprise Server has no pull request stacks.
 
-query PullRequestSummary($owner: String!, $name: String!, $number: Int!, $stacks: Boolean!) {
+query PullRequestSummary(
+  $owner: String!
+  $name: String!
+  $number: Int!
+  $stacks: Boolean!
+  $mergeQueue: Boolean!
+) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       number
@@ -52,6 +58,18 @@ query PullRequestSummary($owner: String!, $name: String!, $number: Int!, $stacks
       }
       stackEntry @include(if: $stacks) {
         position
+      }
+      isMergeQueueEnabled @include(if: $mergeQueue)
+      isInMergeQueue @include(if: $mergeQueue)
+      mergeQueueEntry @include(if: $mergeQueue) {
+        state
+        position
+        estimatedTimeToMerge
+        headCommit {
+          statusCheckRollup {
+            state
+          }
+        }
       }
     }
   }
@@ -115,6 +133,24 @@ query PullRequestWatchFingerprint(
       mergeQueueRemovals: timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT])
         @include(if: $mergeQueue) {
         filteredCount
+      }
+      isInMergeQueue @include(if: $mergeQueue)
+      mergeQueueEntry @include(if: $mergeQueue) {
+        state
+        headCommit {
+          statusCheckRollup {
+            contexts {
+              checkRunCountsByState {
+                state
+                count
+              }
+              statusContextCountsByState {
+                state
+                count
+              }
+            }
+          }
+        }
       }
       commits(last: 1) {
         nodes {

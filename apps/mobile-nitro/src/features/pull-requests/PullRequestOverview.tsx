@@ -575,14 +575,18 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
           ? m(msg("Couldn't check stack membership. Refresh before merging."))
           : m(msg("Checking stack membership…"))
         : null);
-  const canMerge = !busy && method !== undefined && reason === null;
-  const label = method
-    ? scope && scope.layers.length > 1
-      ? m(
-          msg`${select({ kind: mergeMethodKind(method) }, { squash: part`Squash and merge stack (${{ count: scope.layers.length }})`, merge: part`Create a merge commit stack (${{ count: scope.layers.length }})`, rebase: part`Rebase and merge stack (${{ count: scope.layers.length }})`, other: part`Fast-forward merge stack (${{ count: scope.layers.length }})` })}`,
-        )
-      : m(MERGE_METHOD_LABELS[method])
-    : m(msg("Merge unavailable"));
+  const canMerge =
+    !busy && (method !== undefined || pr.mergeQueueEnabled === true) && reason === null;
+  const label =
+    pr.mergeQueueEnabled && !(scope && scope.layers.length > 1)
+      ? m(msg("Merge when ready"))
+      : method
+        ? scope && scope.layers.length > 1
+          ? m(
+              msg`${select({ kind: mergeMethodKind(method) }, { squash: part`Squash and merge stack (${{ count: scope.layers.length }})`, merge: part`Create a merge commit stack (${{ count: scope.layers.length }})`, rebase: part`Rebase and merge stack (${{ count: scope.layers.length }})`, other: part`Fast-forward merge stack (${{ count: scope.layers.length }})` })}`,
+            )
+          : m(MERGE_METHOD_LABELS[method])
+        : m(msg("Merge unavailable"));
   const nextAction =
     pr.state === "closed" ? "reopen" : pr.state === "open" && pr.isDraft ? "ready" : null;
   // States the button names itself, instead of a reason line under it.
@@ -618,18 +622,26 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
               }
             : pr.mergeability === "conflicting"
               ? { label: m(msg("Resolve conflicts to merge")), icon: "exclamationmark.triangle" }
-              : pr.autoMergeEnabled
+              : pr.mergeQueueEntry != null
                 ? {
-                    label: pr.autoMergeMethod
-                      ? m(
-                          msg`Auto-merge pending (${select({ kind: mergeMethodKind(pr.autoMergeMethod) }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: pr.autoMergeMethod }}` })})`,
-                        )
-                      : m(msg("Auto-merge pending")),
-                    icon: "clock",
+                    label:
+                      pr.mergeQueueEntry.position > 1
+                        ? m(msg`Queued (#${{ position: pr.mergeQueueEntry.position }})`)
+                        : m(msg({ context: "pull request state" })`Queued`),
+                    icon: "arrow.triangle.merge",
                   }
-                : checkingStack && !busy
-                  ? { label: m(msg("Checking stack…")), icon: "arrow.triangle.merge" }
-                  : null;
+                : pr.autoMergeEnabled
+                  ? {
+                      label: pr.autoMergeMethod
+                        ? m(
+                            msg`Auto-merge pending (${select({ kind: mergeMethodKind(pr.autoMergeMethod) }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: pr.autoMergeMethod }}` })})`,
+                          )
+                        : m(msg("Auto-merge pending")),
+                      icon: "clock",
+                    }
+                  : checkingStack && !busy
+                    ? { label: m(msg("Checking stack…")), icon: "arrow.triangle.merge" }
+                    : null;
   const autoAction = pr.autoMergeEnabled ? "disable-auto-merge" : "enable-auto-merge";
   // A stack auto-merge request on this layer also covers the open layers below it.
   const stackAutoMerge =
@@ -644,14 +656,24 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
     permissions.canWrite &&
     canPerformPullRequestAction(pr, autoAction);
 
+  const canDequeue =
+    !busy && permissions.canWrite && canPerformPullRequestAction(pr, "remove-from-merge-queue");
+
   const perform = async (
-    action: "merge" | "enable-auto-merge" | "disable-auto-merge",
+    action: "merge" | "enable-auto-merge" | "disable-auto-merge" | "remove-from-merge-queue",
     shownHeadSha: string | undefined,
   ) => {
     if (
       pending.current ||
-      (action !== "disable-auto-merge" && !method) ||
-      (action === "merge" ? !canMerge : !canAutoMerge)
+      (action !== "disable-auto-merge" &&
+        action !== "remove-from-merge-queue" &&
+        !method &&
+        !(action === "merge" && pr.mergeQueueEnabled === true)) ||
+      (action === "merge"
+        ? !canMerge
+        : action === "remove-from-merge-queue"
+          ? !canDequeue
+          : !canAutoMerge)
     )
       return;
     pending.current = true;
@@ -666,7 +688,9 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
           ...target.input,
           action,
           // A merge lands the head on screen and refuses one that moved.
-          ...(action !== "disable-auto-merge" && shownHeadSha
+          ...(action !== "disable-auto-merge" &&
+          action !== "remove-from-merge-queue" &&
+          shownHeadSha
             ? { expectedHeadSha: shownHeadSha }
             : {}),
           // A cancel needs no pinned heads, so it keeps the stack scope while the stack refreshes.
@@ -716,7 +740,9 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
     const failure = commandError(result);
     if (failure !== null) showAlert(mNow(msg("Couldn't complete the merge action")), failure);
   };
-  const confirm = (action: "merge" | "enable-auto-merge" | "disable-auto-merge") => {
+  const confirm = (
+    action: "merge" | "enable-auto-merge" | "disable-auto-merge" | "remove-from-merge-queue",
+  ) => {
     // The alert merges the head it was opened on.
     const shownHeadSha = pr.headSha;
     const layers = scope?.layers.map((layer) => `#${layer.number}`).join(" → ") ?? "";
@@ -727,41 +753,55 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
           ? m(
               msg`${plural({ count: scope.layers.length }, { one: part`Merge ${{ count: scope.layers.length }} stack layers?`, other: part`Merge ${{ count: scope.layers.length }} stack layers?` })}`,
             )
-          : m(
-              msg`Merge ${select({ term: termKind }, { mr: "merge request", cr: "change request", other: "pull request" })}?`,
-            )
+          : pr.mergeQueueEnabled
+            ? m(msg("Add to merge queue?"))
+            : m(
+                msg`Merge ${select({ term: termKind }, { mr: "merge request", cr: "change request", other: "pull request" })}?`,
+              )
         : action === "enable-auto-merge"
           ? m(msg("Enable auto-merge?"))
-          : m(msg("Disable auto-merge?"));
+          : action === "remove-from-merge-queue"
+            ? m(msg("Remove from merge queue?"))
+            : m(msg("Disable auto-merge?"));
     const message =
       action === "merge" && scope
         ? m(
             msg`Merge ${{ layers }} into ${{ base: stack.stack?.base ?? "" }} using ${select({ kind }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: method ?? "" }}` })}. Layers above #${{ number: pr.number }} stay open.`,
           )
-        : action === "enable-auto-merge" && stackAutoMerge && scope
+        : action === "merge" && pr.mergeQueueEnabled
           ? m(
-              msg`Merge ${{ layers }} into ${{ base: stack.stack?.base ?? "" }} using ${select({ kind }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: method ?? "" }}` })} once their requirements are met. This may happen immediately.`,
+              msg`Add #${{ number: pr.number }} to the merge queue for ${{ branch: pr.baseBranch }}.`,
             )
-          : action === "enable-auto-merge"
+          : action === "enable-auto-merge" && stackAutoMerge && scope
             ? m(
-                msg`Merge #${{ number: pr.number }} using ${select({ kind }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: method ?? "" }}` })} when its requirements are met. This may happen immediately.`,
+                msg`Merge ${{ layers }} into ${{ base: stack.stack?.base ?? "" }} using ${select({ kind }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: method ?? "" }}` })} once their requirements are met. This may happen immediately.`,
               )
-            : action === "disable-auto-merge"
+            : action === "enable-auto-merge"
               ? m(
-                  msg`Stop the provider from automatically merging this ${select({ term: termKind }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
+                  msg`Merge #${{ number: pr.number }} using ${select({ kind }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: method ?? "" }}` })} when its requirements are met. This may happen immediately.`,
                 )
-              : m(
-                  msg`Merge #${{ number: pr.number }} into ${{ branch: pr.baseBranch }} using ${select({ kind }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: method ?? "" }}` })}.`,
-                );
+              : action === "remove-from-merge-queue"
+                ? m(msg`Remove #${{ number: pr.number }} from the merge queue.`)
+                : action === "disable-auto-merge"
+                  ? m(
+                      msg`Stop the provider from automatically merging this ${select({ term: termKind }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
+                    )
+                  : m(
+                      msg`Merge #${{ number: pr.number }} into ${{ branch: pr.baseBranch }} using ${select({ kind }, { squash: "squash", merge: "merge", rebase: "rebase", fastForward: "fast-forward", other: part`${{ method: method ?? "" }}` })}.`,
+                    );
     void confirmAction({
       title,
       message,
       actionTitle:
         action === "merge"
-          ? label
+          ? pr.mergeQueueEnabled
+            ? m(msg("Merge when ready"))
+            : label
           : action === "enable-auto-merge"
             ? m(msg("Enable auto-merge"))
-            : m(msg("Disable auto-merge")),
+            : action === "remove-from-merge-queue"
+              ? m(msg("Remove from queue"))
+              : m(msg("Disable auto-merge")),
     }).then((confirmed) => {
       if (confirmed) void perform(action, shownHeadSha);
     });
@@ -772,13 +812,27 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
   const menu = status?.final
     ? []
     : [
-        ...methods.map((id) => ({
-          id,
-          title: m(MERGE_METHOD_LABELS[id]),
-          group: "",
-          on: id === method,
-          disabled: !canMerge && !canAutoMerge,
-        })),
+        ...(canDequeue
+          ? [
+              {
+                id: "remove-from-merge-queue",
+                title: m(msg("Remove from queue")),
+                group: "",
+                on: false,
+                systemImage: "xmark",
+                disabled: false,
+              },
+            ]
+          : []),
+        ...(!pr.mergeQueueEnabled
+          ? methods.map((id) => ({
+              id,
+              title: m(MERGE_METHOD_LABELS[id]),
+              group: "",
+              on: id === method,
+              disabled: !canMerge && !canAutoMerge,
+            }))
+          : []),
         ...(canAutoMerge
           ? [
               {
@@ -870,7 +924,9 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
                   if (selected) {
                     setSelectedMethod(selected);
                     void savePreferences({ pullRequestMergeMethod: selected });
-                  } else if (id === autoAction && canAutoMerge) confirm(autoAction);
+                  } else if (id === "remove-from-merge-queue" && canDequeue)
+                    confirm("remove-from-merge-queue");
+                  else if (id === autoAction && canAutoMerge) confirm(autoAction);
                 }}
               />
             ) : null}

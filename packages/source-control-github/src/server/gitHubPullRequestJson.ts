@@ -18,7 +18,9 @@ import type {
   PullRequestLabel,
   PullRequestMergeCapabilities,
   PullRequestMergeMethod,
+  PullRequestMergeQueueEntry,
   PullRequestMergeQueueRemoval,
+  PullRequestMergeQueueState,
   PullRequestOmittedFileStat,
   PullRequestMergeability,
   PullRequestReaction,
@@ -372,6 +374,7 @@ export interface GitHubPullRequestListItem {
   readonly hasTeamReviewRequest: boolean;
   readonly labels: ReadonlyArray<PullRequestLabel>;
   readonly checksState: PullRequestChecksState | null;
+  readonly inMergeQueue?: boolean;
 }
 
 export interface GitHubPullRequestDetail extends GitHubPullRequestListItem {
@@ -386,6 +389,8 @@ export interface GitHubPullRequestDetail extends GitHubPullRequestListItem {
   readonly checks: ReadonlyArray<PullRequestCheck>;
   readonly autoMergeEnabled?: boolean;
   readonly autoMergeMethod?: PullRequestMergeMethod;
+  readonly mergeQueueEnabled?: boolean;
+  readonly mergeQueueEntry?: PullRequestMergeQueueEntry | null;
 }
 
 export interface GitHubWorkflowRunApproval {
@@ -511,8 +516,58 @@ function toMergeMethod(value: string | null | undefined): PullRequestMergeMethod
   }
 }
 
+function toMergeQueueState(state: string): PullRequestMergeQueueState | null {
+  switch (state.trim().toUpperCase()) {
+    case "QUEUED":
+      return "queued";
+    case "AWAITING_CHECKS":
+      return "awaiting-checks";
+    case "MERGEABLE":
+      return "mergeable";
+    case "UNMERGEABLE":
+      return "unmergeable";
+    case "LOCKED":
+      return "locked";
+    default:
+      return null;
+  }
+}
+
+export function toMergeQueueEntry(
+  entry:
+    | {
+        readonly state: string;
+        readonly position: number;
+        readonly estimatedTimeToMerge?: number | null | undefined;
+      }
+    | null
+    | undefined,
+): PullRequestMergeQueueEntry | null {
+  if (entry == null || !Number.isSafeInteger(entry.position) || entry.position < 1) return null;
+  const state = toMergeQueueState(entry.state);
+  if (state === null) return null;
+  const estimated = entry.estimatedTimeToMerge;
+  return {
+    state,
+    position: entry.position,
+    ...(estimated === undefined
+      ? {}
+      : {
+          estimatedTimeToMerge:
+            typeof estimated === "number" && Number.isSafeInteger(estimated) && estimated >= 0
+              ? estimated
+              : null,
+        }),
+  };
+}
+
 export function toPullRequestActionSummary(
   raw: PullRequestActionSummary | null | undefined,
+  mergeQueue?: {
+    readonly inMergeQueue?: boolean;
+    readonly mergeQueueEnabled?: boolean;
+    readonly mergeQueueEntry?: PullRequestMergeQueueEntry | null;
+  },
 ): ProviderChangeRequestSummary | undefined {
   if (raw == null) return undefined;
   const autoMergeMethod = toMergeMethod(raw.autoMergeRequest?.mergeMethod);
@@ -531,6 +586,13 @@ export function toPullRequestActionSummary(
     headSha: raw.headRefOid,
     autoMergeEnabled: raw.autoMergeRequest !== null,
     ...(autoMergeMethod === undefined ? {} : { autoMergeMethod }),
+    ...(mergeQueue?.inMergeQueue === undefined ? {} : { inMergeQueue: mergeQueue.inMergeQueue }),
+    ...(mergeQueue?.mergeQueueEnabled === undefined
+      ? {}
+      : { mergeQueueEnabled: mergeQueue.mergeQueueEnabled }),
+    ...(mergeQueue?.mergeQueueEntry === undefined
+      ? {}
+      : { mergeQueueEntry: mergeQueue.mergeQueueEntry }),
   };
 }
 
@@ -916,6 +978,7 @@ function toRow(
       return slug === null ? [] : [{ slug }];
     },
   );
+  const queueState = trimmed(node.mergeQueueEntry?.headCommit?.statusCheckRollup?.state);
   return {
     item: {
       ...toListItem({
@@ -923,8 +986,12 @@ function toRow(
         latestReviews: nodesOf(node.latestReviews),
         reviewRequests,
         labels: nodesOf(node.labels),
-        statusCheckRollup: rollupStates(node.commits),
+        statusCheckRollup: [
+          ...rollupStates(node.commits),
+          ...(queueState === null ? [] : [{ state: queueState }]),
+        ],
       }),
+      ...(typeof node.isInMergeQueue === "boolean" ? { inMergeQueue: node.isInMergeQueue } : {}),
       ...(stack === undefined ? {} : { stack }),
     },
     repository: trimmed(node.repository.nameWithOwner),
@@ -1000,9 +1067,13 @@ export interface GitHubPullRequestSummary {
   readonly mergeability: PullRequestMergeability;
   /** Null means no stack; absent means not requested. */
   readonly stack?: PullRequestStackMembership | null;
+  readonly inMergeQueue?: boolean;
+  readonly mergeQueueEnabled?: boolean;
+  readonly mergeQueueEntry?: PullRequestMergeQueueEntry | null;
 }
 
 export function toPullRequestSummary(pr: SummarizedPullRequest): GitHubPullRequestSummary {
+  const queueState = trimmed(pr.mergeQueueEntry?.headCommit?.statusCheckRollup?.state);
   return {
     number: pr.number,
     title: pr.title,
@@ -1019,9 +1090,19 @@ export function toPullRequestSummary(pr: SummarizedPullRequest): GitHubPullReque
     deletions: pr.deletions,
     changedFiles: pr.changedFiles,
     reviewDecision: toReviewDecisionWithReviews(pr.reviewDecision, nodesOf(pr.latestReviews)),
-    checksState: rollupChecksState(rollupStates(pr.commits)),
+    checksState: rollupChecksState([
+      ...rollupStates(pr.commits),
+      ...(queueState === null ? [] : [{ state: queueState }]),
+    ]),
     mergeability: toMergeability(pr.mergeable),
     ...(pr.stack === undefined ? {} : { stack: toStackMembership(pr) ?? null }),
+    ...(typeof pr.isInMergeQueue === "boolean" ? { inMergeQueue: pr.isInMergeQueue } : {}),
+    ...(typeof pr.isMergeQueueEnabled === "boolean"
+      ? { mergeQueueEnabled: pr.isMergeQueueEnabled }
+      : {}),
+    ...(pr.mergeQueueEntry === undefined
+      ? {}
+      : { mergeQueueEntry: toMergeQueueEntry(pr.mergeQueueEntry) }),
   };
 }
 
@@ -1051,6 +1132,7 @@ export function toPullRequestWatchFingerprint(
   pr: WatchedPullRequest,
 ): GitHubPullRequestWatchFingerprint {
   const contexts = pr.commits.nodes?.[0]?.commit.statusCheckRollup?.contexts;
+  const queueContexts = pr.mergeQueueEntry?.headCommit?.statusCheckRollup?.contexts;
   return {
     status: [
       pr.state,
@@ -1059,6 +1141,10 @@ export function toPullRequestWatchFingerprint(
       stateCounts(contexts?.checkRunCountsByState ?? null),
       stateCounts(contexts?.statusContextCountsByState ?? null),
       pr.mergeQueueRemovals?.filteredCount ?? 0,
+      pr.isInMergeQueue === true ? "queued" : "",
+      pr.mergeQueueEntry?.state ?? "",
+      stateCounts(queueContexts?.checkRunCountsByState ?? null),
+      stateCounts(queueContexts?.statusContextCountsByState ?? null),
     ].join(" "),
     remarks: [
       pr.comments.totalCount,
@@ -1088,11 +1174,20 @@ type CoreRequestedReviewer = NonNullable<
   >["nodes"]
 >[number];
 
+export function toMergeQueueCheckContexts(
+  result: PullRequestCore.Result,
+): ReadonlyArray<GitHubCheckContext> {
+  const queueContexts =
+    result.repository?.pullRequest?.mergeQueueEntry?.headCommit?.statusCheckRollup?.contexts;
+  return toCheckContexts(nodesOf(queueContexts));
+}
+
 export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullRequestCore | null {
   const repository = result.repository;
   const pr = repository?.pullRequest;
   if (repository == null || pr == null) return null;
   const contexts = nodesOf(pr.commits)[0]?.commit.statusCheckRollup?.contexts;
+  const queueContexts = pr.mergeQueueEntry?.headCommit?.statusCheckRollup?.contexts;
   const removal = nodesOf(pr.mergeQueueRemovals).at(-1);
   return {
     ...(removal === undefined || !("id" in removal)
@@ -1128,8 +1223,18 @@ export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullReq
               ],
       ),
       labels: nodesOf(pr.labels),
-      statusCheckRollup: toCheckContexts(nodesOf(contexts)),
+      statusCheckRollup: [
+        ...toCheckContexts(nodesOf(contexts)),
+        ...toCheckContexts(nodesOf(queueContexts)),
+      ],
     }),
+    ...(typeof pr.isInMergeQueue === "boolean" ? { inMergeQueue: pr.isInMergeQueue } : {}),
+    ...(typeof pr.isMergeQueueEnabled === "boolean"
+      ? { mergeQueueEnabled: pr.isMergeQueueEnabled }
+      : {}),
+    ...(pr.mergeQueueEntry === undefined
+      ? {}
+      : { mergeQueueEntry: toMergeQueueEntry(pr.mergeQueueEntry) }),
     headRepositoryNameWithOwner: trimmed(pr.headRepository?.nameWithOwner),
     maintainerCanModify: pr.maintainerCanModify,
     canEditMaintainerEdits:

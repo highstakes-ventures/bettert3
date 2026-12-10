@@ -117,10 +117,18 @@ export function resolvePullRequestState(
   input: {
     readonly state: PullRequestState;
     readonly isDraft: boolean;
+    readonly inMergeQueue?: boolean;
   },
   resolve: MessageResolver = m,
 ): PullRequestStatePresentation {
-  const key = input.state === "open" && input.isDraft ? "draft" : input.state;
+  const key =
+    input.state !== "open"
+      ? input.state
+      : input.inMergeQueue === true
+        ? "queued"
+        : input.isDraft
+          ? "draft"
+          : input.state;
   const presentation = PULL_REQUEST_STATE_PRESENTATION[key];
   return { ...presentation, label: resolve(presentation.label) };
 }
@@ -155,14 +163,19 @@ function resolvePullRequestConflict(
 export function PullRequestStateGlyph({
   state,
   isDraft,
+  inMergeQueue,
   className,
 }: {
   state: PullRequestState;
   isDraft: boolean;
+  inMergeQueue?: boolean | undefined;
   className?: string;
 }) {
   const m = useMessages();
-  const presentation = resolvePullRequestState({ state, isDraft }, m);
+  const presentation = resolvePullRequestState(
+    { state, isDraft, ...(inMergeQueue === undefined ? {} : { inMergeQueue }) },
+    m,
+  );
   return (
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}

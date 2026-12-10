@@ -81,6 +81,14 @@ fragment PullRequestRow on PullRequest {
       }
     }
   }
+  isInMergeQueue @include(if: $mergeQueue)
+  mergeQueueEntry @include(if: $mergeQueue) {
+    headCommit {
+      statusCheckRollup {
+        state
+      }
+    }
+  }
 }
 
 # Every repository of a host in one read, which is what makes a listing one request rather than
@@ -92,6 +100,7 @@ query PullRequestSearch(
   $after: String
   $stacks: Boolean!
   $stats: Boolean!
+  $mergeQueue: Boolean!
 ) {
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     pageInfo {
@@ -114,6 +123,7 @@ query PullRequestList(
   $after: String
   $stacks: Boolean!
   $stats: Boolean!
+  $mergeQueue: Boolean!
 ) {
   repository(owner: $owner, name: $name) {
     pullRequests(

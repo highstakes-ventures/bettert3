@@ -13862,7 +13862,9 @@
   "9cafaac53d033b63": "Permitir ediciones de los mantenedores",
   "d1def024f139f121": "Lista para revisión",
   "5a5b5cef22274c05": "Convertir en borrador",
+  "4b666f52235bb2e0": "Confirm queue?",
   "591d0c71e4717e80": "¿Confirmar la fusión?",
+  "ca7beefc67c1d98b": "Add to queue",
   "4da923a8a4e1a3ee": "Fusionar ahora",
   "d795226536612d09": "¿Confirmar la fusión automática?",
   "407cf5c07f44ac11": "Activar la fusión automática",
@@ -14180,6 +14182,16 @@
   "9864e63ca4ff358a": "Cerrar el cuadro de mensaje",
   "29fb3b6df867952f": "Comentario",
   "ea920c951eb5d3d8": "Resolver conflictos",
+  "9f5e0b2f6320d0e4": ["Queued (#", ["position"], ")"],
+  "bca9de000ab247aa": "Queued",
+  "3bc652e25501d08d": "Queued to merge",
+  "df87c0bb467b8165": ["Queued (#", ["position"], "): waiting for merge queue checks"],
+  "e345d4c6b0e90cad": ["Queued (#", ["position"], "): checks passed, ready to merge"],
+  "01b2737e47124902": ["Queued (#", ["position"], "): merge queue checks failed"],
+  "6d8692dc2e84a92f": ["Queued (#", ["position"], "): locked while merging"],
+  "08d6a251f90604ae": ["Queued (#", ["position"], "): waiting in the merge queue"],
+  "68a83908757e93b3": "Merge when ready",
+  "c12e19e03b1ad9bf": "Queueing...",
   "d5c847f276c0b2f0": [
     ["label"],
     ": el host la fusionará por su cuenta cuando se cumplan sus requisitos"
@@ -14272,6 +14284,7 @@
   "9df82bb0a795d054": "No se pudo actualizar esta rama",
   "0a2a434b57753764": "No se pudo activar la fusión automática",
   "296b1f443c82bfd8": "No se pudo desactivar la fusión automática",
+  "0f6e1e1674f9836d": "Could not remove from the merge queue",
   "988eb7d202bbf049": [
     "No se pudo abrir una ",
     [
@@ -14294,6 +14307,7 @@
   "753b27041607ce97": "El host lo rechazó. Comprueba que tienes acceso de escritura a la rama (una rama de un fork también necesita que su autor permita ediciones de los mantenedores) y que no tiene conflictos con la base.",
   "f6e7848ced0295d9": "El host lo rechazó. Comprueba que este repositorio permite la fusión automática, que tienes acceso de escritura y que queda algo a lo que esperar.",
   "6c5c588a808764c5": "El host lo rechazó. Comprueba que tienes acceso de escritura y que la fusión no se ha hecho ya.",
+  "4880864566aebe03": "The host refused it. Check that you have write access, and that this pull request is still in the merge queue.",
   "465761584f84a934": [
     "El host lo rechazó. Comprueba que tienes acceso de escritura y que esta ",
     [
@@ -15696,11 +15710,14 @@
   "19f2cd6eba241fe0": "Rama actualizada con la rama base",
   "b700ff2af8ed3e44": "Fusión automática activada",
   "b92f8d767141ea49": "Fusión automática desactivada",
+  "de3f1ddaa50a9b8c": "Removed from merge queue",
   "93259773fdc92700": "Flujos de trabajo aprobados",
   "2d388b5fe6a02fcc": "No se pudo activar la fusión automática",
   "739c6af9b23c2762": "No se pudo desactivar la fusión automática",
+  "0da0ca8456f36b9b": "Could not remove from merge queue",
   "4567f447ab644255": "El host lo rechazó. Comprueba que tienes acceso de escritura y que la rama base no ha divergido de una forma que el host no puede fusionar.",
   "5aeab156de5a401f": "El host lo rechazó. Comprueba que la fusión automática está activada para este repositorio y que tienes acceso de escritura.",
+  "6168d5edc3e6788b": "The host refused it. Check that you have write access and that this pull request is still in the merge queue.",
   "7d63b633f9abbc41": [
     [
       "total",

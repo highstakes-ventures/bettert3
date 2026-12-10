@@ -13804,7 +13804,9 @@
   "9cafaac53d033b63": "Tillåt ändringar från underhållare",
   "d1def024f139f121": "Redo för granskning",
   "5a5b5cef22274c05": "Konvertera till utkast",
+  "4b666f52235bb2e0": "Confirm queue?",
   "591d0c71e4717e80": "Bekräfta merge?",
+  "ca7beefc67c1d98b": "Add to queue",
   "4da923a8a4e1a3ee": "Merga nu",
   "d795226536612d09": "Bekräfta automatisk merge?",
   "407cf5c07f44ac11": "Aktivera automatisk merge",
@@ -14126,6 +14128,16 @@
   "9864e63ca4ff358a": "Stäng inmatningsfältet",
   "29fb3b6df867952f": "Kommentar",
   "ea920c951eb5d3d8": "Lös konflikter",
+  "9f5e0b2f6320d0e4": ["Queued (#", ["position"], ")"],
+  "bca9de000ab247aa": "Queued",
+  "3bc652e25501d08d": "Queued to merge",
+  "df87c0bb467b8165": ["Queued (#", ["position"], "): waiting for merge queue checks"],
+  "e345d4c6b0e90cad": ["Queued (#", ["position"], "): checks passed, ready to merge"],
+  "01b2737e47124902": ["Queued (#", ["position"], "): merge queue checks failed"],
+  "6d8692dc2e84a92f": ["Queued (#", ["position"], "): locked while merging"],
+  "08d6a251f90604ae": ["Queued (#", ["position"], "): waiting in the merge queue"],
+  "68a83908757e93b3": "Merge when ready",
+  "c12e19e03b1ad9bf": "Queueing...",
   "d5c847f276c0b2f0": [["label"], ": värden mergar den här på egen hand när kraven är uppfyllda"],
   "4e4c2216dece760d": "Aktiverar...",
   "5bfd2fec5d870931": "Godkänner...",
@@ -14216,6 +14228,7 @@
   "9df82bb0a795d054": "Kunde inte uppdatera den här grenen",
   "0a2a434b57753764": "Kunde inte aktivera automatisk merge",
   "296b1f443c82bfd8": "Kunde inte inaktivera automatisk merge",
+  "0f6e1e1674f9836d": "Could not remove from the merge queue",
   "988eb7d202bbf049": [
     "Kunde inte öppna en revert-",
     [
@@ -14237,6 +14250,7 @@
   "753b27041607ce97": "Värden nekade. Kontrollera att du har skrivåtkomst till grenen (en fork-gren kräver också att dess författare tillåter ändringar från underhållare) och att den inte har konflikter med basen.",
   "f6e7848ced0295d9": "Värden nekade. Kontrollera att repot tillåter automatisk merge, att du har skrivåtkomst och att det finns något kvar att vänta på.",
   "6c5c588a808764c5": "Värden nekade. Kontrollera att du har skrivåtkomst och att mergen inte redan har skett.",
+  "4880864566aebe03": "The host refused it. Check that you have write access, and that this pull request is still in the merge queue.",
   "465761584f84a934": [
     "Värden nekade. Kontrollera att du har skrivåtkomst och att den här ",
     [
@@ -15638,11 +15652,14 @@
   "19f2cd6eba241fe0": "Grenen uppdaterades med basgrenen",
   "b700ff2af8ed3e44": "Automatisk merge aktiverad",
   "b92f8d767141ea49": "Automatisk merge inaktiverad",
+  "de3f1ddaa50a9b8c": "Removed from merge queue",
   "93259773fdc92700": "Arbetsflöden godkända",
   "2d388b5fe6a02fcc": "Kunde inte aktivera automatisk merge",
   "739c6af9b23c2762": "Kunde inte inaktivera automatisk merge",
+  "0da0ca8456f36b9b": "Could not remove from merge queue",
   "4567f447ab644255": "Värden nekade. Kontrollera att du har skrivåtkomst och att basgrenen inte har divergerat på ett sätt som värden inte kan merga.",
   "5aeab156de5a401f": "Värden nekade. Kontrollera att automatisk merge är aktiverat för det här repot och att du har skrivåtkomst.",
+  "6168d5edc3e6788b": "The host refused it. Check that you have write access and that this pull request is still in the merge queue.",
   "7d63b633f9abbc41": [
     [
       "total",

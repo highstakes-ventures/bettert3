@@ -2,6 +2,7 @@ import type {
   EnvironmentId,
   PullRequestAction,
   PullRequestMergeMethod,
+  PullRequestMergeQueueEntry,
   PullRequestUpdateMethod,
 } from "@t3tools/contracts";
 import { CheckIcon, ChevronDownIcon, FolderGit2Icon, GitBranchIcon, PlayIcon } from "lucide-react";
@@ -206,6 +207,8 @@ export function PullRequestPrimaryAction({
   autoMergeArmed,
   armedAutoMergeLabel,
   pendingAutoMergeLabel,
+  mergeQueueEnabled,
+  mergeQueueEntry,
   selectedMergeMethod,
   selectedMergeMethodLabel,
   statePresentation,
@@ -219,6 +222,8 @@ export function PullRequestPrimaryAction({
   autoMergeArmed: boolean;
   armedAutoMergeLabel: string;
   pendingAutoMergeLabel: string;
+  mergeQueueEnabled: boolean;
+  mergeQueueEntry: PullRequestMergeQueueEntry | null | undefined;
   selectedMergeMethod: PullRequestMergeMethod;
   selectedMergeMethodLabel: string;
   statePresentation: ReturnType<typeof resolvePullRequestState> | null;
@@ -229,9 +234,40 @@ export function PullRequestPrimaryAction({
   const gt = useGT();
   const inlineConfirm = useInlineActionConfirm(pullRequestKey);
   const actionPending = pendingAction !== null;
+  const inMergeQueue = mergeQueueEntry != null;
+  const queuedLabel =
+    mergeQueueEntry != null && mergeQueueEntry.position > 1
+      ? gt`Queued (#${{ position: mergeQueueEntry.position }})`
+      : gt({ context: "pull request state" })`Queued`;
+  const queuedTooltip =
+    mergeQueueEntry == null
+      ? gt`Queued to merge`
+      : mergeQueueEntry.state === "awaiting-checks"
+        ? gt`Queued (#${{ position: mergeQueueEntry.position }}): waiting for merge queue checks`
+        : mergeQueueEntry.state === "mergeable"
+          ? gt`Queued (#${{ position: mergeQueueEntry.position }}): checks passed, ready to merge`
+          : mergeQueueEntry.state === "unmergeable"
+            ? gt`Queued (#${{ position: mergeQueueEntry.position }}): merge queue checks failed`
+            : mergeQueueEntry.state === "locked"
+              ? gt`Queued (#${{ position: mergeQueueEntry.position }}): locked while merging`
+              : gt`Queued (#${{ position: mergeQueueEntry.position }}): waiting in the merge queue`;
+  const mergeActionLabel = mergeQueueEnabled ? gt`Merge when ready` : selectedMergeMethodLabel;
+  const mergePendingLabel = mergeQueueEnabled ? gt`Queueing...` : gt`Merging...`;
+  const mergeConfirmLabel = mergeQueueEnabled ? gt`Confirm queue?` : gt`Confirm merge?`;
   return (
     <>
-      {autoMergeArmed && primaryAction !== "auto-merge-armed" ? (
+      {inMergeQueue && primaryAction !== "queued" ? (
+        <SharedTooltipTrigger
+          render={
+            <Badge size="control" variant="warning" role="img" aria-label={queuedLabel}>
+              <PullRequestGlyph.queued aria-hidden className="size-3.5" />
+              <span className="@max-[30rem]/pr-header:hidden">{queuedLabel}</span>
+            </Badge>
+          }
+          label={queuedTooltip}
+        />
+      ) : null}
+      {autoMergeArmed && !inMergeQueue && primaryAction !== "auto-merge-armed" ? (
         <SharedTooltipTrigger
           render={
             <Badge size="control" variant="info" role="img" aria-label={armedAutoMergeLabel}>
@@ -323,6 +359,16 @@ export function PullRequestPrimaryAction({
                 : pendingAutoMergeLabel)
           }
         />
+      ) : primaryAction === "queued" ? (
+        <SharedTooltipTrigger
+          render={
+            <Badge size="control" variant="warning" role="img" aria-label={queuedLabel}>
+              <PullRequestGlyph.queued aria-hidden className="size-3.5" />
+              <span className="@max-[30rem]/pr-header:hidden">{queuedLabel}</span>
+            </Badge>
+          }
+          label={queuedTooltip}
+        />
       ) : primaryAction === "auto-merge-armed" ? (
         <SharedTooltipTrigger
           render={
@@ -348,10 +394,10 @@ export function PullRequestPrimaryAction({
                   : {})}
                 aria-label={
                   pendingAction === "merge"
-                    ? gt`Merging...`
+                    ? mergePendingLabel
                     : inlineConfirm.isArmed("merge")
-                      ? gt`Confirm merge?`
-                      : selectedMergeMethodLabel
+                      ? mergeConfirmLabel
+                      : mergeActionLabel
                 }
               >
                 {inlineConfirm.isArmed("merge") ? (
@@ -362,14 +408,14 @@ export function PullRequestPrimaryAction({
                 <AnimatedWidth className="@max-[30rem]/pr-header:hidden">
                   <span className="grid">
                     <span aria-hidden className="invisible col-start-1 row-start-1">
-                      {selectedMergeMethodLabel}
+                      {mergeActionLabel}
                     </span>
                     <span className="col-start-1 row-start-1">
                       {pendingAction === "merge"
-                        ? gt`Merging...`
+                        ? mergePendingLabel
                         : inlineConfirm.isArmed("merge")
-                          ? gt`Confirm merge?`
-                          : selectedMergeMethodLabel}
+                          ? mergeConfirmLabel
+                          : mergeActionLabel}
                     </span>
                   </span>
                 </AnimatedWidth>
@@ -379,10 +425,10 @@ export function PullRequestPrimaryAction({
           label={
             mergeBlockedReason ??
             (pendingAction === "merge"
-              ? gt`Merging...`
+              ? mergePendingLabel
               : inlineConfirm.isArmed("merge")
-                ? gt`Confirm merge?`
-                : selectedMergeMethodLabel)
+                ? mergeConfirmLabel
+                : mergeActionLabel)
           }
         />
       ) : (primaryAction === "merged" || primaryAction === "closed") &&

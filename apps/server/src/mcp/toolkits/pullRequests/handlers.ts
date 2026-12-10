@@ -788,6 +788,10 @@ const make = Effect.gen(function* () {
       mergeability: detail.mergeability,
       behindBy: detail.behindBy ?? null,
       autoMergeEnabled: detail.autoMergeEnabled ?? null,
+      ...(detail.mergeQueueEnabled === undefined
+        ? {}
+        : { mergeQueueEnabled: detail.mergeQueueEnabled }),
+      ...(detail.mergeQueueEntry === undefined ? {} : { mergeQueueEntry: detail.mergeQueueEntry }),
       checks: checksSummary(detail.checks),
       unresolvedThreads: activity.reviewThreads.filter((thread) => !thread.isResolved).length,
       ...(activity.reviewThreadsTruncated === true ? { unresolvedThreadsTruncated: true } : {}),

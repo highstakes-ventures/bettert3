@@ -359,6 +359,8 @@ const ACTION_ACCESS_REFUSALS: Record<PullRequestAction, string> = {
     "Auto-merge needs write access on this repository, and the repository has to allow it.",
   "disable-auto-merge":
     "You need write access on this repository to stop it being merged for you once it is ready.",
+  "remove-from-merge-queue":
+    "You need write access on this repository to remove it from the merge queue.",
   revert: "You need write access on this repository to open a revert pull request.",
   "delete-branch": "You need write access on the source repository to delete its branch.",
   "approve-workflows":
@@ -1646,6 +1648,7 @@ export const make = Effect.gen(function* () {
       ...(input.item.checksState === undefined || input.item.checksState === null
         ? {}
         : { checksState: input.item.checksState }),
+      ...(input.item.inMergeQueue === undefined ? {} : { inMergeQueue: input.item.inMergeQueue }),
       ...(input.item.visibility === undefined ? {} : { visibility: input.item.visibility }),
       viewerReviewRequested:
         input.item.author?.login.toLowerCase() !== viewer &&
@@ -2139,6 +2142,15 @@ export const make = Effect.gen(function* () {
     ...(changeRequest.autoMergeMethod === undefined
       ? {}
       : { autoMergeMethod: changeRequest.autoMergeMethod }),
+    ...(changeRequest.inMergeQueue === undefined
+      ? {}
+      : { inMergeQueue: changeRequest.inMergeQueue }),
+    ...(changeRequest.mergeQueueEnabled === undefined
+      ? {}
+      : { mergeQueueEnabled: changeRequest.mergeQueueEnabled }),
+    ...(changeRequest.mergeQueueEntry === undefined
+      ? {}
+      : { mergeQueueEntry: changeRequest.mergeQueueEntry }),
   });
 
   const summaryUncached: PullRequestService["Service"]["summary"] = (input) =>
@@ -2273,6 +2285,12 @@ export const make = Effect.gen(function* () {
             ...(changeRequest.workflowApprovalsRequired === undefined
               ? {}
               : { workflowApprovalsRequired: changeRequest.workflowApprovalsRequired }),
+            ...(changeRequest.mergeQueueEnabled === undefined
+              ? {}
+              : { mergeQueueEnabled: changeRequest.mergeQueueEnabled }),
+            ...(changeRequest.mergeQueueEntry === undefined
+              ? {}
+              : { mergeQueueEntry: changeRequest.mergeQueueEntry }),
             ...(changeRequest.mergeQueueRemoval === undefined
               ? {}
               : { mergeQueueRemoval: changeRequest.mergeQueueRemoval }),

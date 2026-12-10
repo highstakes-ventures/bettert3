@@ -55,6 +55,8 @@ export function pullRequestActionLabel(
       return resolve(msg("Enable auto-merge"));
     case "disable-auto-merge":
       return resolve(msg("Disable auto-merge"));
+    case "remove-from-merge-queue":
+      return resolve(msg("Remove from queue"));
     case "revert":
       return resolve(
         msg`Create revert ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}`,
@@ -75,6 +77,7 @@ export const PR_ACTION_ICONS = {
   "update-branch": "arrow.up.circle",
   "enable-auto-merge": "clock",
   "disable-auto-merge": "xmark",
+  "remove-from-merge-queue": "xmark",
   revert: "arrow.uturn.backward",
   "delete-branch": "trash",
   "approve-workflows": "checkmark",

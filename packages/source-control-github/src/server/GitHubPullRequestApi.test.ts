@@ -1758,8 +1758,15 @@ layer("GitHubPullRequestApi.layer", (it) => {
   });
 
   it.effect.each([
-    { queued: false, field: "mergePullRequest", state: "MERGED", autoMergeRequest: null },
     {
+      action: "merge" as const,
+      queued: false,
+      field: "mergePullRequest",
+      state: "MERGED",
+      autoMergeRequest: null,
+    },
+    {
+      action: "enable-auto-merge" as const,
       queued: true,
       field: "enablePullRequestAutoMerge",
       state: "OPEN",
@@ -1767,7 +1774,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
     },
   ] as const)(
     "returns the pull request from GitHub's $field reply",
-    ({ queued, field, state, autoMergeRequest }) =>
+    ({ action, queued, field, state, autoMergeRequest }) =>
       Effect.gen(function* () {
         const mergedAt = state === "MERGED" ? "2026-10-27T11:59:00Z" : null;
         route(
@@ -1798,7 +1805,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
           ],
         );
         const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
-        expect(yield* cli.runPullRequestAction({ ...pullRequestInput, action: "merge" })).toEqual({
+        expect(yield* cli.runPullRequestAction({ ...pullRequestInput, action })).toEqual({
           number: 7,
           title: "Pull request 7",
           url: "https://github.com/acme/web/pull/7",
@@ -1817,6 +1824,204 @@ layer("GitHubPullRequestApi.layer", (it) => {
         // The action-state read and the mutation; no re-read of the pull request.
         expect(mockedExecute).toHaveBeenCalledTimes(2);
       }),
+  );
+
+  it.effect("enqueues directly via enqueuePullRequest when merge queue is enabled", () =>
+    Effect.gen(function* () {
+      route(
+        ["query PullRequestActionState", actionState({ isMergeQueueEnabled: true })],
+        [
+          "enqueuePullRequest(",
+          {
+            data: {
+              enqueuePullRequest: {
+                mergeQueueEntry: {
+                  state: "AWAITING_CHECKS",
+                  position: 1,
+                  estimatedTimeToMerge: 180,
+                  pullRequest: {
+                    number: 7,
+                    title: "Pull request 7",
+                    url: "https://github.com/acme/web/pull/7",
+                    headRefName: "feat/page",
+                    baseRefName: "main",
+                    state: "OPEN",
+                    isDraft: false,
+                    updatedAt: "2026-10-27T12:00:00Z",
+                    mergedAt: null,
+                    closedAt: null,
+                    headRefOid: "abc123",
+                    author: { __typename: "User", login: "alice", avatarUrl: "", name: null },
+                    autoMergeRequest: null,
+                  },
+                },
+              },
+            },
+          },
+        ],
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      expect(
+        yield* cli.runPullRequestAction({
+          ...pullRequestInput,
+          action: "merge",
+          expectedHeadSha: "abc123",
+        }),
+      ).toEqual({
+        number: 7,
+        title: "Pull request 7",
+        url: "https://github.com/acme/web/pull/7",
+        headBranch: "feat/page",
+        baseBranch: "main",
+        state: "open",
+        isDraft: false,
+        updatedAt: "2026-10-27T12:00:00Z",
+        mergedAt: null,
+        closedAt: null,
+        author: { login: "alice", name: null, avatarUrl: null },
+        headSha: "abc123",
+        autoMergeEnabled: false,
+        inMergeQueue: true,
+        mergeQueueEnabled: true,
+        mergeQueueEntry: {
+          state: "awaiting-checks",
+          position: 1,
+          estimatedTimeToMerge: 180,
+        },
+      });
+    }),
+  );
+
+  it.effect("removes a pull request from the merge queue via dequeuePullRequest", () =>
+    Effect.gen(function* () {
+      route(
+        ["query PullRequestNodeId", { data: { repository: { pullRequest: { id: "PR_7" } } } }],
+        [
+          "dequeuePullRequest(",
+          {
+            data: {
+              dequeuePullRequest: {
+                mergeQueueEntry: {
+                  pullRequest: {
+                    number: 7,
+                    title: "Pull request 7",
+                    url: "https://github.com/acme/web/pull/7",
+                    headRefName: "feat/page",
+                    baseRefName: "main",
+                    state: "OPEN",
+                    isDraft: false,
+                    updatedAt: "2026-10-27T12:01:00Z",
+                    mergedAt: null,
+                    closedAt: null,
+                    headRefOid: "abc123",
+                    author: { __typename: "User", login: "alice", avatarUrl: "", name: null },
+                    autoMergeRequest: null,
+                  },
+                },
+              },
+            },
+          },
+        ],
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      expect(
+        yield* cli.runPullRequestAction({
+          ...pullRequestInput,
+          action: "remove-from-merge-queue",
+        }),
+      ).toEqual({
+        number: 7,
+        title: "Pull request 7",
+        url: "https://github.com/acme/web/pull/7",
+        headBranch: "feat/page",
+        baseBranch: "main",
+        state: "open",
+        isDraft: false,
+        updatedAt: "2026-10-27T12:01:00Z",
+        mergedAt: null,
+        closedAt: null,
+        author: { login: "alice", name: null, avatarUrl: null },
+        headSha: "abc123",
+        autoMergeEnabled: false,
+        inMergeQueue: false,
+        mergeQueueEntry: null,
+      });
+    }),
+  );
+
+  it.effect("reads merge queue state and combines merge_group checks in getPullRequestDetail", () =>
+    Effect.gen(function* () {
+      const answer = coreResponse({
+        isMergeQueueEnabled: true,
+        isInMergeQueue: true,
+        mergeQueueEntry: {
+          state: "AWAITING_CHECKS",
+          position: 2,
+          estimatedTimeToMerge: 240,
+          headCommit: {
+            statusCheckRollup: {
+              contexts: {
+                nodes: [
+                  {
+                    __typename: "CheckRun",
+                    name: "Required",
+                    status: "IN_PROGRESS",
+                    conclusion: null,
+                    startedAt: "2026-10-27T12:00:00Z",
+                    completedAt: null,
+                    detailsUrl: "https://github.com/acme/web/actions/runs/999",
+                    isRequired: true,
+                    checkSuite: { workflowRun: null },
+                  },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          },
+        },
+        commits: {
+          nodes: [
+            {
+              commit: {
+                statusCheckRollup: {
+                  contexts: {
+                    nodes: [
+                      {
+                        __typename: "CheckRun",
+                        name: "Lint",
+                        status: "COMPLETED",
+                        conclusion: "SUCCESS",
+                        startedAt: "2026-10-27T11:55:00Z",
+                        completedAt: "2026-10-27T11:56:00Z",
+                        detailsUrl: "https://github.com/acme/web/actions/runs/111",
+                        isRequired: false,
+                        checkSuite: { workflowRun: null },
+                      },
+                    ],
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      });
+      route(["query PullRequestCore", answer]);
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const detail = yield* cli.getPullRequestDetail(pullRequestInput);
+      expect(detail.mergeQueueEnabled).toBe(true);
+      expect(detail.inMergeQueue).toBe(true);
+      expect(detail.mergeQueueEntry).toEqual({
+        state: "awaiting-checks",
+        position: 2,
+        estimatedTimeToMerge: 240,
+      });
+      expect(detail.checksState).toBe("pending");
+      expect(detail.checks.map((check) => [check.name, check.status])).toEqual([
+        ["Lint", "success"],
+        ["Required", "pending"],
+      ]);
+    }),
   );
 
   it.effect.each([

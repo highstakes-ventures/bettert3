@@ -13280,7 +13280,9 @@
   "9cafaac53d033b63": "メンテナーによる編集を許可",
   "d1def024f139f121": "レビューの準備完了",
   "5a5b5cef22274c05": "下書きに変換",
+  "4b666f52235bb2e0": "Confirm queue?",
   "591d0c71e4717e80": "マージしますか？",
+  "ca7beefc67c1d98b": "Add to queue",
   "4da923a8a4e1a3ee": "今すぐマージ",
   "d795226536612d09": "自動マージを有効にしますか？",
   "407cf5c07f44ac11": "自動マージを有効にする",
@@ -13567,6 +13569,16 @@
   "9864e63ca4ff358a": "入力欄を閉じる",
   "29fb3b6df867952f": "コメント",
   "ea920c951eb5d3d8": "競合を解決",
+  "9f5e0b2f6320d0e4": ["Queued (#", ["position"], ")"],
+  "bca9de000ab247aa": "Queued",
+  "3bc652e25501d08d": "Queued to merge",
+  "df87c0bb467b8165": ["Queued (#", ["position"], "): waiting for merge queue checks"],
+  "e345d4c6b0e90cad": ["Queued (#", ["position"], "): checks passed, ready to merge"],
+  "01b2737e47124902": ["Queued (#", ["position"], "): merge queue checks failed"],
+  "6d8692dc2e84a92f": ["Queued (#", ["position"], "): locked while merging"],
+  "08d6a251f90604ae": ["Queued (#", ["position"], "): waiting in the merge queue"],
+  "68a83908757e93b3": "Merge when ready",
+  "c12e19e03b1ad9bf": "Queueing...",
   "d5c847f276c0b2f0": [["label"], ": 要件を満たすとホストが自動的にマージします"],
   "4e4c2216dece760d": "有効にしています...",
   "5bfd2fec5d870931": "承認しています...",
@@ -13649,6 +13661,7 @@
   "9df82bb0a795d054": "このブランチを更新できませんでした",
   "0a2a434b57753764": "自動マージを有効にできませんでした",
   "296b1f443c82bfd8": "自動マージを無効にできませんでした",
+  "0f6e1e1674f9836d": "Could not remove from the merge queue",
   "988eb7d202bbf049": [
     [
       "term",
@@ -13669,6 +13682,7 @@
   "753b27041607ce97": "ホストが拒否しました。ブランチへの書き込みアクセス権があること (フォークのブランチでは作成者がメンテナーによる編集を許可している必要もあります)、ベースと競合していないことを確認してください。",
   "f6e7848ced0295d9": "ホストが拒否しました。このリポジトリで自動マージが許可されていること、書き込みアクセス権があること、まだ待機する対象が残っていることを確認してください。",
   "6c5c588a808764c5": "ホストが拒否しました。書き込みアクセス権があり、まだマージされていないことを確認してください。",
+  "4880864566aebe03": "The host refused it. Check that you have write access, and that this pull request is still in the merge queue.",
   "465761584f84a934": [
     [
       "term",
@@ -14919,11 +14933,14 @@
   "19f2cd6eba241fe0": "ベースブランチでブランチを更新しました",
   "b700ff2af8ed3e44": "自動マージを有効にしました",
   "b92f8d767141ea49": "自動マージを無効にしました",
+  "de3f1ddaa50a9b8c": "Removed from merge queue",
   "93259773fdc92700": "ワークフローを承認しました",
   "2d388b5fe6a02fcc": "自動マージを有効にできませんでした",
   "739c6af9b23c2762": "自動マージを無効にできませんでした",
+  "0da0ca8456f36b9b": "Could not remove from merge queue",
   "4567f447ab644255": "ホストが拒否しました。書き込みアクセス権があり、ベースブランチがホストでマージできないほど分岐していないことを確認してください。",
   "5aeab156de5a401f": "ホストが拒否しました。このリポジトリで自動マージが有効になっていて、書き込みアクセス権があることを確認してください。",
+  "6168d5edc3e6788b": "The host refused it. Check that you have write access and that this pull request is still in the merge queue.",
   "7d63b633f9abbc41": [
     [
       "total",

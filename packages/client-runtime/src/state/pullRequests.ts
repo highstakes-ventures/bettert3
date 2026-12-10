@@ -175,6 +175,7 @@ export interface PullRequestPendingEdit {
   readonly state?: PullRequestState;
   readonly isDraft?: boolean;
   readonly autoMergeEnabled?: boolean;
+  readonly inMergeQueue?: boolean;
   readonly title?: string;
   readonly body?: string;
   readonly labels?: {
@@ -183,7 +184,7 @@ export interface PullRequestPendingEdit {
   };
 }
 
-type EditedField = "state" | "isDraft" | "autoMergeEnabled" | "title" | "body";
+type EditedField = "state" | "isDraft" | "autoMergeEnabled" | "inMergeQueue" | "title" | "body";
 
 interface EditableReader {
   readonly environmentId: EnvironmentId;
@@ -253,6 +254,9 @@ function withEdit<T extends object>(
   if (edit.autoMergeEnabled === false && next.autoMergeMethod !== undefined) {
     const { autoMergeMethod: _disarmed, ...withoutAutoMerge } = next;
     next = withoutAutoMerge;
+  }
+  if (edit.inMergeQueue === false && next.mergeQueueEntry != null) {
+    next = { ...next, mergeQueueEntry: null };
   }
   return next as T;
 }
@@ -405,6 +409,8 @@ function actionEdit(input: PullRequestActionInput): PullRequestPendingEdit | nul
       return { reference, autoMergeEnabled: true };
     case "disable-auto-merge":
       return { reference, autoMergeEnabled: false };
+    case "remove-from-merge-queue":
+      return { reference, inMergeQueue: false };
     default:
       return null;
   }
@@ -509,7 +515,7 @@ export function applyPullRequestSummaryEdits(
   return edits.reduce(
     (current, edit) =>
       samePullRequest(reference, edit.reference)
-        ? withEdit(current, edit, ["state", "isDraft", "autoMergeEnabled", "title"])
+        ? withEdit(current, edit, ["state", "isDraft", "autoMergeEnabled", "inMergeQueue", "title"])
         : current,
     summary,
   );
@@ -578,6 +584,7 @@ export function patchPullRequestListEntries<Entry extends PullRequestListEntry>(
         "state",
         "isDraft",
         "mergeability",
+        "inMergeQueue",
         "updatedAt",
       ]),
     };
@@ -604,7 +611,10 @@ function editPullRequestListEntries<Entry extends PullRequestListEntry>(
     const next = edits.reduce(
       (current, edit) =>
         samePullRequest(entry, edit.reference)
-          ? withLabelEdit(withEdit(current, edit, ["state", "isDraft", "title"]), edit)
+          ? withLabelEdit(
+              withEdit(current, edit, ["state", "isDraft", "inMergeQueue", "title"]),
+              edit,
+            )
           : current,
       entry,
     );
@@ -1451,7 +1461,13 @@ export function createLinkedPullRequestSummaryAtomFamily<R, E>(
       edit: (_input, value, edits) =>
         edits.reduce(
           (current, edit) =>
-            withEdit(current, edit, ["state", "isDraft", "autoMergeEnabled", "title"]),
+            withEdit(current, edit, [
+              "state",
+              "isDraft",
+              "autoMergeEnabled",
+              "inMergeQueue",
+              "title",
+            ]),
           value,
         ),
     },
@@ -1644,6 +1660,8 @@ export function createPullRequestEnvironmentAtoms<R, E>(
               "closedAt",
               "autoMergeEnabled",
               "autoMergeMethod",
+              "mergeQueueEnabled",
+              "mergeQueueEntry",
             ]),
           };
           if (reply.autoMergeEnabled !== false) return patched;
@@ -1654,7 +1672,14 @@ export function createPullRequestEnvironmentAtoms<R, E>(
           edits.reduce(
             (current, edit) =>
               withLabelEdit(
-                withEdit(current, edit, ["state", "isDraft", "autoMergeEnabled", "title", "body"]),
+                withEdit(current, edit, [
+                  "state",
+                  "isDraft",
+                  "autoMergeEnabled",
+                  "inMergeQueue",
+                  "title",
+                  "body",
+                ]),
                 edit,
               ),
             value,
