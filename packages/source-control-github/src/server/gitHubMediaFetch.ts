@@ -181,7 +181,15 @@ export const make = Effect.gen(function* () {
           return lfs;
         }
       }
-      if (response === null || contentTypeOf(response) !== "text/html") return response;
+      // SAML SSO answers token-authenticated upload fetches with an HTML sign-in page, while
+      // GitHub App installation tokens (ghs_...) get 404 text/plain on private user-attachments
+      // even though POST /markdown resolves them to a signed media URL.
+      if (
+        response === null ||
+        (contentTypeOf(response) !== "text/html" && response.status !== 404)
+      ) {
+        return response;
+      }
     }
     if (cacheKey === null || repository === undefined || signedIn === null) return response;
     const signed = yield* renderSignedUrl(request.url, repository);
