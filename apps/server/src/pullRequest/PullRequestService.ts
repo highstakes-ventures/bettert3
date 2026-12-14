@@ -359,8 +359,6 @@ const ACTION_ACCESS_REFUSALS: Record<PullRequestAction, string> = {
     "Auto-merge needs write access on this repository, and the repository has to allow it.",
   "disable-auto-merge":
     "You need write access on this repository to stop it being merged for you once it is ready.",
-  "remove-from-merge-queue":
-    "You need write access on this repository to remove it from the merge queue.",
   revert: "You need write access on this repository to open a revert pull request.",
   "delete-branch": "You need write access on the source repository to delete its branch.",
   "approve-workflows":
@@ -1648,7 +1646,6 @@ export const make = Effect.gen(function* () {
       ...(input.item.checksState === undefined || input.item.checksState === null
         ? {}
         : { checksState: input.item.checksState }),
-      ...(input.item.inMergeQueue === undefined ? {} : { inMergeQueue: input.item.inMergeQueue }),
       ...(input.item.visibility === undefined ? {} : { visibility: input.item.visibility }),
       viewerReviewRequested:
         input.item.author?.login.toLowerCase() !== viewer &&
@@ -2142,15 +2139,7 @@ export const make = Effect.gen(function* () {
     ...(changeRequest.autoMergeMethod === undefined
       ? {}
       : { autoMergeMethod: changeRequest.autoMergeMethod }),
-    ...(changeRequest.inMergeQueue === undefined
-      ? {}
-      : { inMergeQueue: changeRequest.inMergeQueue }),
-    ...(changeRequest.mergeQueueEnabled === undefined
-      ? {}
-      : { mergeQueueEnabled: changeRequest.mergeQueueEnabled }),
-    ...(changeRequest.mergeQueueEntry === undefined
-      ? {}
-      : { mergeQueueEntry: changeRequest.mergeQueueEntry }),
+    ...(changeRequest.mergeQueue === undefined ? {} : { mergeQueue: changeRequest.mergeQueue }),
   });
 
   const summaryUncached: PullRequestService["Service"]["summary"] = (input) =>
@@ -2279,18 +2268,18 @@ export const make = Effect.gen(function* () {
             ...(changeRequest.autoMergeMethod === undefined
               ? {}
               : { autoMergeMethod: changeRequest.autoMergeMethod }),
+            ...(changeRequest.mergeQueueEnabled === undefined
+              ? {}
+              : { mergeQueueEnabled: changeRequest.mergeQueueEnabled }),
+            ...(changeRequest.mergeQueue === undefined
+              ? {}
+              : { mergeQueue: changeRequest.mergeQueue }),
             ...(changeRequest.maintainerCanModify === undefined
               ? {}
               : { maintainerCanModify: changeRequest.maintainerCanModify }),
             ...(changeRequest.workflowApprovalsRequired === undefined
               ? {}
               : { workflowApprovalsRequired: changeRequest.workflowApprovalsRequired }),
-            ...(changeRequest.mergeQueueEnabled === undefined
-              ? {}
-              : { mergeQueueEnabled: changeRequest.mergeQueueEnabled }),
-            ...(changeRequest.mergeQueueEntry === undefined
-              ? {}
-              : { mergeQueueEntry: changeRequest.mergeQueueEntry }),
             ...(changeRequest.mergeQueueRemoval === undefined
               ? {}
               : { mergeQueueRemoval: changeRequest.mergeQueueRemoval }),
@@ -2591,21 +2580,20 @@ export const make = Effect.gen(function* () {
                           .removeAgentCreditsOnMerge,
                     ),
                     Effect.mapError(
-                      () =>
+                      (cause) =>
                         new PullRequestOperationError({
                           operation: "runAction",
                           detail: "Could not read merge settings.",
+                          cause,
                         }),
                     ),
                   )
                 : Effect.succeed(false);
             return pinnedHead(project, input, "runAction").pipe(
-              Effect.flatMap((expectedHeadSha) =>
-                Effect.map(mergeSettings, (removeAgentCreditsOnMerge) => ({
-                  expectedHeadSha,
-                  removeAgentCreditsOnMerge,
-                })),
-              ),
+              Effect.zipWith(mergeSettings, (expectedHeadSha, removeAgentCreditsOnMerge) => ({
+                expectedHeadSha,
+                removeAgentCreditsOnMerge,
+              })),
               Effect.flatMap(({ expectedHeadSha, removeAgentCreditsOnMerge }) =>
                 project.api
                   .runAction({
@@ -2620,6 +2608,9 @@ export const make = Effect.gen(function* () {
                       ? {}
                       : { expectedStackHeads: input.expectedStackHeads }),
                     ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
+                    ...(input.expectedInMergeQueue === undefined
+                      ? {}
+                      : { expectedInMergeQueue: input.expectedInMergeQueue }),
                     ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
                     ...(input.updateMethod === undefined
                       ? {}
@@ -4121,9 +4112,7 @@ export const make = Effect.gen(function* () {
         return staleDiff.dropExpired;
       }),
     ),
-    Effect.flatMap((stale) =>
-      Effect.map(Cache.keys(diffCache), (keys) => stale + Array.from(keys).length),
-    ),
+    Effect.zipWith(Cache.keys(diffCache), (stale, keys) => stale + Array.from(keys).length),
     Effect.map((held) => {
       if (held > 0) armDiffSweep();
     }),
@@ -4220,9 +4209,7 @@ export const make = Effect.gen(function* () {
           number,
         })),
       } as unknown as PullRequestListStatsInput).pipe(
-        Effect.flatMap((result) =>
-          Clock.currentTimeMillis.pipe(Effect.map((at) => ({ result, at }))),
-        ),
+        Effect.zipWith(Clock.currentTimeMillis, (result, at) => ({ result, at })),
       );
     },
     {

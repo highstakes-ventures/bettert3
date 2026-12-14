@@ -111,7 +111,6 @@ const actionSuccessLabels = (term: ChangeRequestTermKind): Record<PullRequestAct
   "update-branch": m(msg("Branch updated with the base branch")),
   "enable-auto-merge": m(msg("Auto-merge enabled")),
   "disable-auto-merge": m(msg("Auto-merge disabled")),
-  "remove-from-merge-queue": m(msg("Removed from merge queue")),
   revert: m(
     msg`Revert ${select(
       { term },
@@ -162,7 +161,6 @@ const actionFailureLabels = (term: ChangeRequestTermKind): Record<PullRequestAct
   "update-branch": m(msg("Could not update this branch")),
   "enable-auto-merge": m(msg("Could not enable auto-merge")),
   "disable-auto-merge": m(msg("Could not disable auto-merge")),
-  "remove-from-merge-queue": m(msg("Could not remove from merge queue")),
   revert: m(
     msg`Could not open a revert ${select(
       { term },
@@ -201,11 +199,6 @@ const actionFailureHints = (term: ChangeRequestTermKind): Record<PullRequestActi
   ),
   "disable-auto-merge": m(
     msg("The host refused it. Check that you have write access to this repository."),
-  ),
-  "remove-from-merge-queue": m(
-    msg(
-      "The host refused it. Check that you have write access and that this pull request is still in the merge queue.",
-    ),
   ),
   revert: m(
     msg`The host refused it. Check that you have write access and that this ${select(
@@ -567,7 +560,7 @@ export function usePullRequestHandoffs({
         title: m(msg("Could not open a thread for the checkout")),
         description: m(msg("Try again from the project, or open a thread first.")),
       });
-      return;
+      return "failed";
     }
     const checkout = prepareThread.run({
       reference: detail.url,
@@ -608,7 +601,7 @@ export function usePullRequestHandoffs({
           isAtomCommandInterrupted(prepared) ? undefined : squashAtomCommandFailure(prepared),
         ),
       });
-      return;
+      return "failed";
     }
     if (task === null) {
       toastManager.update(

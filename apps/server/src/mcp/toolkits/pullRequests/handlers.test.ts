@@ -720,6 +720,29 @@ describe("source control tools", () => {
     commits: [],
   };
 
+  it.effect("reports queue availability before entry and the estimate while queued", () =>
+    Effect.gen(function* () {
+      const entry = { state: "queued", position: 2, estimatedTimeToMerge: 60 } as const;
+      let current: PullRequestDetail = { ...detail, mergeQueueEnabled: true };
+      const harness = yield* makeHarness({
+        thread: branchThread,
+        pullRequests: {
+          detail: () => Effect.succeed(current),
+          activity: () => Effect.succeed(activity),
+        },
+      });
+      expect(yield* harness.call("pull_request_read", {})).toMatchObject({
+        mergeQueueEnabled: true,
+        mergeQueueEntry: null,
+      });
+      current = { ...current, mergeQueue: entry };
+      expect(yield* harness.call("pull_request_read", {})).toMatchObject({
+        mergeQueueEnabled: true,
+        mergeQueueEntry: entry,
+      });
+    }),
+  );
+
   it.effect("reads the thread's branch PR compactly, adding only the sections asked", () =>
     Effect.gen(function* () {
       const asked: Array<PullRequestRef> = [];

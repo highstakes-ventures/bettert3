@@ -1,4 +1,5 @@
 import {
+  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   type OrchestrationV2ThreadProjection,
@@ -38,16 +39,91 @@ const projection = {
 } as unknown as OrchestrationV2ThreadProjection;
 
 describe("pending context handoff", () => {
+  const providers = [from, to].map((instanceId): ServerProvider => ({
+    instanceId,
+    driver: ProviderDriverKind.make(instanceId === from ? "codex" : "claudeAgent"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-10-11T00:00:00Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+  }));
+
+  it("hides a stale handoff when the destination disappears or is unavailable", () => {
+    const selection = { instanceId: to, model: "first" };
+    expect(resolvePendingHandoff(projection, selection, [])).toBeNull();
+    expect(
+      resolvePendingHandoff(projection, selection, [
+        { ...providers[1]!, availability: "unavailable" },
+      ]),
+    ).toBeNull();
+  });
+
   it("appears on selection, updates the destination, and disappears on returning", () => {
-    expect(resolvePendingHandoff(projection, { instanceId: to, model: "first" }, [])).toEqual({
+    expect(
+      resolvePendingHandoff(projection, { instanceId: to, model: "first" }, providers),
+    ).toEqual({
       from: [{ instanceId: from, model: "source" }],
       to: { instanceId: to, model: "first" },
     });
     expect(
-      resolvePendingHandoff(projection, { instanceId: to, model: "second" }, [])?.to.model,
+      resolvePendingHandoff(projection, { instanceId: to, model: "second" }, providers)?.to.model,
     ).toBe("second");
-    expect(resolvePendingHandoff(projection, { instanceId: from, model: "source" }, [])).toBeNull();
-    expect(resolvePendingHandoff(projection, { instanceId: from, model: "other" }, [])).toBeNull();
+    expect(
+      resolvePendingHandoff(projection, { instanceId: from, model: "source" }, providers),
+    ).toBeNull();
+    expect(
+      resolvePendingHandoff(projection, { instanceId: from, model: "other" }, providers),
+    ).toBeNull();
+  });
+
+  it("is none for a fresh session until its run starts", () => {
+    const selection = { instanceId: to, model: "first" };
+    // Armed by /clear, before the send.
+    expect(resolvePendingHandoff(projection, selection, providers, true)).toBeNull();
+    const fresh = {
+      ...run("fresh", 2, to, "first"),
+      status: "starting",
+      contextHandoffId: null,
+      startedAt: null,
+      freshContext: true,
+    };
+    const sent = {
+      ...projection,
+      runs: [...projection.runs, fresh],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(sent, selection, providers)).toBeNull();
+    // Cancelled before it started, it sent nothing, so the old conversation is still handed off.
+    const cancelled = {
+      ...projection,
+      runs: [...projection.runs, { ...fresh, status: "cancelled" }],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(cancelled, selection, providers)?.from).toEqual([
+      { instanceId: from, model: "source" },
+    ]);
+    // A scheduled task's fresh run leaves the thread's conversation to hand off.
+    const scheduled = {
+      runs: sent.runs,
+      visibleTurnItems: [
+        ...projection.visibleTurnItems,
+        { item: { type: "user_message", runId: fresh.id, scheduledTaskId: "task" } },
+      ],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(scheduled, selection, providers)?.from).toEqual([
+      { instanceId: from, model: "source" },
+    ]);
+    // Once it starts, a switch away from it hands its conversation off as usual.
+    const started = {
+      ...projection,
+      runs: [...projection.runs, { ...fresh, startedAt: "2026-10-11T00:01:00Z" }],
+    } as unknown as typeof projection;
+    expect(
+      resolvePendingHandoff(started, { instanceId: from, model: "source" }, providers)?.from,
+    ).toEqual([{ instanceId: to, model: "first" }]);
   });
 });
 
@@ -92,5 +168,17 @@ describe("model switch change", () => {
     expect(
       resolveModelSwitchChange({ from: selection("gpt"), to: selection("mini") }, providers),
     ).toEqual({ modelChanged: true, effort: null });
+  });
+
+  it("labels the default variant sentinel when the catalog lacks the model", () => {
+    expect(
+      resolveModelSwitchChange(
+        {
+          from: selection("retired", { variant: "t3:default" }),
+          to: selection("retired", { variant: "high" }),
+        },
+        providers,
+      ),
+    ).toEqual({ modelChanged: false, effort: { from: "Default", to: "high" } });
   });
 });

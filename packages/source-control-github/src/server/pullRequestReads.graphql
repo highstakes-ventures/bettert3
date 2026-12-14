@@ -125,26 +125,6 @@ query PullRequestCore(
       autoMergeRequest {
         mergeMethod
       }
-      isMergeQueueEnabled @include(if: $mergeQueue)
-      isInMergeQueue @include(if: $mergeQueue)
-      mergeQueueEntry @include(if: $mergeQueue) {
-        state
-        position
-        estimatedTimeToMerge
-        headCommit {
-          statusCheckRollup {
-            contexts(first: 100) {
-              nodes {
-                ...CheckContext
-              }
-              pageInfo {
-                hasNextPage
-                endCursor
-              }
-            }
-          }
-        }
-      }
       # Merge queue checks run on a commit of the queue's own, so a pull request the queue drops
       # can keep a green head. Only this event says it left without merging.
       mergeQueueRemovals: timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT])
@@ -154,6 +134,25 @@ query PullRequestCore(
             id
             createdAt
             reason
+          }
+        }
+      }
+      isMergeQueueEnabled @include(if: $mergeQueue)
+      isInMergeQueue
+      mergeQueueEntry {
+        state
+        position
+        estimatedTimeToMerge @include(if: $mergeQueue)
+        headCommit @include(if: $mergeQueue) {
+          statusCheckRollup {
+            contexts(first: 100) {
+              nodes {
+                ...CheckContext
+              }
+              pageInfo {
+                hasNextPage
+              }
+            }
           }
         }
       }
@@ -654,10 +653,12 @@ query PullRequestMergeMessage(
 # What `gh pr merge` and `gh pr update-branch` read before they act.
 query PullRequestActionState($owner: String!, $name: String!, $number: Int!, $headRef: String!) {
   repository(owner: $owner, name: $name) {
+    autoMergeAllowed
     pullRequest(number: $number) {
       id
       headRefOid
       isMergeQueueEnabled
+      isInMergeQueue
       mergeStateStatus
       baseRef {
         compare(headRef: $headRef) {

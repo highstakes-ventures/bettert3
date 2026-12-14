@@ -22,8 +22,8 @@ import type {
   PullRequestListState,
   PullRequestMergeCapabilities,
   PullRequestMergeMethod,
-  PullRequestMergeQueueEntry,
   PullRequestMergeQueueRemoval,
+  PullRequestMergeQueueEntry,
   PullRequestMergeability,
   PullRequestOmittedFileStat,
   PullRequestReaction,
@@ -110,7 +110,6 @@ export interface ProviderChangeRequest {
   readonly labels: ReadonlyArray<PullRequestLabel>;
   readonly reviewDecision?: PullRequestReviewDecision | null | undefined;
   readonly checksState?: PullRequestChecksState | null | undefined;
-  readonly inMergeQueue?: boolean;
   /** Absent where the host has no private change requests or names no visibility. */
   readonly visibility?: PullRequestVisibility;
 }
@@ -140,9 +139,7 @@ export interface ProviderChangeRequestSummary {
   /** Absent means the read did not report auto-merge state, not that it is off. */
   readonly autoMergeEnabled?: boolean | undefined;
   readonly autoMergeMethod?: PullRequestMergeMethod | undefined;
-  readonly inMergeQueue?: boolean | undefined;
-  readonly mergeQueueEnabled?: boolean | undefined;
-  readonly mergeQueueEntry?: PullRequestMergeQueueEntry | null | undefined;
+  readonly mergeQueue?: PullRequestMergeQueueEntry | undefined;
 }
 
 export interface ProviderChangeRequestStackLayer {
@@ -287,9 +284,9 @@ export interface ProviderChangeRequestDetail extends ProviderChangeRequest {
   readonly behindBy?: number;
   readonly autoMergeEnabled?: boolean;
   readonly autoMergeMethod?: PullRequestMergeMethod;
-  readonly workflowApprovalsRequired?: number;
   readonly mergeQueueEnabled?: boolean;
-  readonly mergeQueueEntry?: PullRequestMergeQueueEntry | null;
+  readonly mergeQueue?: PullRequestMergeQueueEntry;
+  readonly workflowApprovalsRequired?: number;
   readonly mergeQueueRemoval?: PullRequestMergeQueueRemoval;
 }
 
@@ -584,6 +581,7 @@ export interface PullRequestProviderApi {
       readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
       /** Hosts that can pin a merge to a head commit do; the caller has already checked it. */
       readonly expectedHeadSha?: string;
+      readonly expectedInMergeQueue?: boolean;
       readonly removeAgentCreditsOnMerge?: boolean;
       readonly mergeMethod?: PullRequestMergeMethod;
       readonly updateMethod?: PullRequestUpdateMethod;

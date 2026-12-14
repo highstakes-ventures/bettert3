@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The Studio tests use real temporary directories and native file paths.
 import { describe, it, expect } from "vite-plus/test";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

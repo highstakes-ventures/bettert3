@@ -35,6 +35,15 @@ export const AutoMergeRequest = Schema.Struct({
 })
 export interface AutoMergeRequest extends Schema.Struct.Type<typeof AutoMergeRequest.fields> {}
 
+/** Entries in a MergeQueue */
+export const PullRequestActionSummaryMergeQueueEntryMergeQueueEntry = Schema.Struct({
+  /** The state of this entry in the queue */
+  state: GraphQL.enumLiterals(Shared.MergeQueueEntryState.literals),
+  /** The position of this entry in the queue */
+  position: Shared.Int
+})
+export interface PullRequestActionSummaryMergeQueueEntryMergeQueueEntry extends Schema.Struct.Type<typeof PullRequestActionSummaryMergeQueueEntryMergeQueueEntry.fields> {}
+
 /**
  * `fragment PullRequestActionSummary on PullRequest`
  *
@@ -69,24 +78,13 @@ export const PullRequestActionSummary = Schema.Struct({
     ActorOther
   ])),
   /** Returns the auto-merge request object if one exists for this pull request. */
-  autoMergeRequest: Schema.NullOr(AutoMergeRequest)
+  autoMergeRequest: Schema.NullOr(AutoMergeRequest),
+  /** Indicates whether the pull request is in a merge queue */
+  isInMergeQueue: Schema.Boolean,
+  /** The merge queue entry of the pull request in the base branch's merge queue */
+  mergeQueueEntry: Schema.NullOr(PullRequestActionSummaryMergeQueueEntryMergeQueueEntry)
 })
 export interface PullRequestActionSummary extends Schema.Struct.Type<typeof PullRequestActionSummary.fields> {}
-
-/**
- * `fragment PullRequestMergeQueueSummary on MergeQueueEntry`
- *
- * Entries in a MergeQueue
- */
-export const PullRequestMergeQueueSummary = Schema.Struct({
-  /** The state of this entry in the queue */
-  state: GraphQL.enumLiterals(Shared.MergeQueueEntryState.literals),
-  /** The position of this entry in the queue */
-  position: Shared.Int,
-  /** The estimated time in seconds until this entry will be merged */
-  estimatedTimeToMerge: Schema.NullOr(Shared.Int)
-})
-export interface PullRequestMergeQueueSummary extends Schema.Struct.Type<typeof PullRequestMergeQueueSummary.fields> {}
 
 /** A review comment associated with a given repository pull request. */
 export const PullRequestReviewComment = Schema.Struct({
@@ -480,7 +478,7 @@ export const MergePullRequest = GraphQL.mutation("MergePullRequest", {
       { name: "mergePullRequest", body: ["(input:$", "input", "){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -520,7 +518,7 @@ export const EnablePullRequestAutoMerge = GraphQL.mutation("EnablePullRequestAut
       { name: "enablePullRequestAutoMerge", body: ["(input:$", "input", "){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -553,7 +551,7 @@ export const DisablePullRequestAutoMerge = GraphQL.mutation("DisablePullRequestA
       { name: "disablePullRequestAutoMerge", body: ["(input:{pullRequestId:$", "pullRequestId", "}){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -579,7 +577,7 @@ export const DisableStackAutoMerge = GraphQL.mutation("DisableStackAutoMerge", {
       { name: "disablePullRequestAutoMerge", body: ["(input:{pullRequestId:$", "pullRequestId", " includeStack:true}){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -597,7 +595,6 @@ export declare namespace DisableStackAutoMerge {
 
 /** Entries in a MergeQueue */
 export const EnqueuePullRequestMergeQueueEntryMergeQueueEntry = Schema.Struct({
-  ...PullRequestMergeQueueSummary.fields,
   /** The pull request that will be added to a merge group */
   pullRequest: Schema.NullOr(PullRequestActionSummary)
 })
@@ -617,11 +614,10 @@ export const EnqueuePullRequest = GraphQL.mutation("EnqueuePullRequest", {
       { name: "input", body: "EnqueuePullRequestInput!" }
     ],
     selections: [
-      { name: "enqueuePullRequest", body: ["(input:$", "input", "){mergeQueueEntry{...PullRequestMergeQueueSummary pullRequest{...PullRequestActionSummary}}}"] }
+      { name: "enqueuePullRequest", body: ["(input:$", "input", "){mergeQueueEntry{pullRequest{...PullRequestActionSummary}}}"] }
     ],
     fragments: [
-      { name: "PullRequestMergeQueueSummary", body: ["on MergeQueueEntry{state position estimatedTimeToMerge}"] },
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -637,17 +633,10 @@ export declare namespace EnqueuePullRequest {
   export type Result = typeof EnqueuePullRequest.result.Type
 }
 
-/** Entries in a MergeQueue */
-export const DequeuePullRequestMergeQueueEntryMergeQueueEntry = Schema.Struct({
-  /** The pull request that will be added to a merge group */
-  pullRequest: Schema.NullOr(PullRequestActionSummary)
-})
-export interface DequeuePullRequestMergeQueueEntryMergeQueueEntry extends Schema.Struct.Type<typeof DequeuePullRequestMergeQueueEntryMergeQueueEntry.fields> {}
-
 /** Autogenerated return type of DequeuePullRequest. */
 export const DequeuePullRequestPayload = Schema.Struct({
   /** The merge queue entry of the dequeued pull request. */
-  mergeQueueEntry: Schema.NullOr(DequeuePullRequestMergeQueueEntryMergeQueueEntry)
+  mergeQueueEntry: Schema.NullOr(EnqueuePullRequestMergeQueueEntryMergeQueueEntry)
 })
 export interface DequeuePullRequestPayload extends Schema.Struct.Type<typeof DequeuePullRequestPayload.fields> {}
 
@@ -661,7 +650,7 @@ export const DequeuePullRequest = GraphQL.mutation("DequeuePullRequest", {
       { name: "dequeuePullRequest", body: ["(input:{id:$", "pullRequestId", "}){mergeQueueEntry{pullRequest{...PullRequestActionSummary}}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -696,7 +685,7 @@ export const UpdatePullRequestBranch = GraphQL.mutation("UpdatePullRequestBranch
       { name: "updatePullRequestBranch", body: ["(input:{pullRequestId:$", "pullRequestId", " expectedHeadOid:$", "expectedHeadOid", " updateMethod:$", "updateMethod", "}){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -731,7 +720,7 @@ export const MarkPullRequestReadyForReview = GraphQL.mutation("MarkPullRequestRe
       { name: "markPullRequestReadyForReview", body: ["(input:{pullRequestId:$", "pullRequestId", "}){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -764,7 +753,7 @@ export const ConvertPullRequestToDraft = GraphQL.mutation("ConvertPullRequestToD
       { name: "convertPullRequestToDraft", body: ["(input:{pullRequestId:$", "pullRequestId", "}){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -797,7 +786,7 @@ export const ClosePullRequest = GraphQL.mutation("ClosePullRequest", {
       { name: "closePullRequest", body: ["(input:{pullRequestId:$", "pullRequestId", "}){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {
@@ -830,7 +819,7 @@ export const ReopenPullRequest = GraphQL.mutation("ReopenPullRequest", {
       { name: "reopenPullRequest", body: ["(input:{pullRequestId:$", "pullRequestId", "}){pullRequest{...PullRequestActionSummary}}"] }
     ],
     fragments: [
-      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}}"] }
+      { name: "PullRequestActionSummary", body: ["on PullRequest{number title url headRefName baseRefName state isDraft updatedAt mergedAt closedAt headRefOid author{__typename login avatarUrl...on User{name}}autoMergeRequest{mergeMethod}isInMergeQueue mergeQueueEntry{state position}}"] }
     ]
   },
   variables: {

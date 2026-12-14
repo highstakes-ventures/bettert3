@@ -281,9 +281,9 @@ export function useSidebarCategoryDrag(input: {
     setCategoryDragState({ ...activeCategoryState, targetCategoryKey: null });
   }
 
-  const categoryGroups = groupThreadsBySection(betterT3.sectionProjects, input.activeThreads, {
-    includeEmpty: true,
-  });
+  const categoryGroups = betterT3.isSectionGrouped
+    ? groupThreadsBySection(betterT3.sectionProjects, input.activeThreads, { includeEmpty: true })
+    : [];
 
   const resolveCategoryAtPoint = (point: { x: number; y: number }) => {
     const list = input.threadListRef.current;
@@ -508,9 +508,7 @@ export function SidebarListFooterExtensions({
 }) {
   return (
     <>
-      <li className="list-none empty:hidden">
-        <SidebarThreadUndoNotice />
-      </li>
+      <SidebarThreadUndoNotice />
       <AutomaticChatsSection
         expanded={betterT3.automaticShelfOpen}
         onToggle={betterT3.toggleAutomaticShelf}

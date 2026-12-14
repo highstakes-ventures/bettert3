@@ -119,7 +119,6 @@ describe("gitHubViewerPermissions", () => {
         "merge",
         "enable-auto-merge",
         "disable-auto-merge",
-        "remove-from-merge-queue",
         "revert",
         "approve-workflows",
         "ready",

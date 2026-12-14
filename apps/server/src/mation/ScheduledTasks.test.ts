@@ -20,6 +20,12 @@ import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+function withMationProxy(proxy: Execution.AutomationExecutionService["Service"]["proxy"]) {
+  return Adapter.layer.pipe(
+    Layer.provide(Layer.mock(Execution.AutomationExecutionService)({ proxy })),
+  );
+}
+
 it.effect.each([
   { ownsSchedules: undefined, url: "http://mation.test" },
   { ownsSchedules: "0", url: "http://mation.test" },
@@ -104,28 +110,23 @@ it.effect(
     return Effect.gen(function* () {
       const first = yield* Deferred.make<void>();
       const failed = yield* Deferred.make<void>();
-      const selected = Adapter.layer.pipe(
-        Layer.provide(
-          Layer.mock(Execution.AutomationExecutionService)({
-            proxy: () =>
-              Effect.gen(function* () {
-                calls += 1;
-                if (calls === 1) yield* Deferred.succeed(first, undefined);
-                if (calls === 2) {
-                  yield* Deferred.succeed(failed, undefined);
-                  return yield* new Execution.MationOperationError({
-                    operation: "proxy",
-                    cause: new Error("Mation temporarily unavailable"),
-                  });
-                }
-                return {
-                  status: 200,
-                  body: new TextEncoder().encode('{"tasks":[]}'),
-                  contentType: "application/json",
-                };
-              }),
-          }),
-        ),
+      const selected = withMationProxy(() =>
+        Effect.gen(function* () {
+          calls += 1;
+          if (calls === 1) yield* Deferred.succeed(first, undefined);
+          if (calls === 2) {
+            yield* Deferred.succeed(failed, undefined);
+            return yield* new Execution.MationOperationError({
+              operation: "proxy",
+              cause: new Error("Mation temporarily unavailable"),
+            });
+          }
+          return {
+            status: 200,
+            body: new TextEncoder().encode('{"tasks":[]}'),
+            contentType: "application/json",
+          };
+        }),
       );
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -145,35 +146,69 @@ it.effect(
   },
 );
 
+function mationTask(boundThread: string | null) {
+  return {
+    id: "task",
+    title: "Daily",
+    prompt: "Review",
+    enabled: true,
+    schedule: { type: "interval", everyMs: 60_000 },
+    projectId: "old-project",
+    threadId: boundThread,
+    workspaceStrategy: { type: "root" },
+    modelSelection: { instanceId: "codex", model: "model" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "user",
+    creationSource: "mcp",
+    createdAt: "2026-11-02T10:00:00Z",
+    updatedAt: "2026-11-02T10:00:00Z",
+    nextRunAt: null,
+    lastRunAt: null,
+    lastRunStatus: "never",
+    lastRunError: null,
+    runCount: 0,
+  };
+}
+
+it.effect("waits for Mation to record completion before using the next run time", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const nextRunAt = "2026-11-02T10:01:00Z";
+    let reads = 0;
+    const service = withMationProxy(() =>
+      Effect.gen(function* () {
+        const running = reads++ === 0;
+        const task = {
+          ...mationTask("bound"),
+          lastRunStatus: running ? "running" : "succeeded",
+          nextRunAt: running ? null : nextRunAt,
+        };
+        if (running) yield* Deferred.succeed(started, undefined);
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: new TextEncoder().encode(JSON.stringify({ tasks: [task] })),
+        };
+      }),
+    );
+    const settled = yield* Effect.gen(function* () {
+      const tasks = yield* Scheduled.ScheduledTaskService;
+      return yield* tasks.findSettled(ScheduledTaskId.make("task"));
+    }).pipe(Effect.provide(service), Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("5 seconds");
+    assert.equal((yield* Fiber.join(settled))?.nextRunAt, nextRunAt);
+    assert.equal(reads, 2);
+  }),
+);
+
 it.effect.each([null, "other-thread", "moving-thread"])(
   "keeps Mation-owned tasks unchanged when promoting a chat bound to %s",
   (boundThread) =>
     Effect.gen(function* () {
       const calls: string[] = [];
-      const tasks = [
-        {
-          id: "task",
-          title: "Daily",
-          prompt: "Review",
-          enabled: true,
-          schedule: { type: "interval", everyMs: 60_000 },
-          projectId: "old-project",
-          threadId: boundThread,
-          workspaceStrategy: { type: "root" },
-          modelSelection: { instanceId: "codex", model: "model" },
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          createdBy: "user",
-          creationSource: "mcp",
-          createdAt: "2026-11-02T10:00:00Z",
-          updatedAt: "2026-11-02T10:00:00Z",
-          nextRunAt: null,
-          lastRunAt: null,
-          lastRunStatus: "never",
-          lastRunError: null,
-          runCount: 0,
-        },
-      ];
+      const tasks = [mationTask(boundThread)];
       const result = yield* Effect.gen(function* () {
         const service = yield* Scheduled.ScheduledTaskService;
         return yield* service
@@ -184,20 +219,14 @@ it.effect.each([null, "other-thread", "moving-thread"])(
           .pipe(Effect.result);
       }).pipe(
         Effect.provide(
-          Adapter.layer.pipe(
-            Layer.provide(
-              Layer.mock(Execution.AutomationExecutionService)({
-                proxy: (path) => {
-                  calls.push(path);
-                  return Effect.succeed({
-                    status: 200,
-                    body: new TextEncoder().encode(JSON.stringify({ tasks })),
-                    contentType: "application/json",
-                  });
-                },
-              }),
-            ),
-          ),
+          withMationProxy((path) => {
+            calls.push(path);
+            return Effect.succeed({
+              status: 200,
+              body: new TextEncoder().encode(JSON.stringify({ tasks })),
+              contentType: "application/json",
+            });
+          }),
         ),
       );
       assert.equal(result._tag, boundThread === "moving-thread" ? "Failure" : "Success");
@@ -206,66 +235,67 @@ it.effect.each([null, "other-thread", "moving-thread"])(
     }),
 );
 
-it.effect.each(["continue", "new_thread", "fresh_session"] as const)(
-  "Mation accepts only context modes it can persist: %s",
-  (threadMode) =>
-    Effect.gen(function* () {
-      const input = {
-        title: "Review",
-        prompt: "Review work",
-        enabled: true,
-        projectId: ProjectId.make("project"),
-        threadId: threadMode === "new_thread" ? null : ThreadId.make("thread"),
-        threadMode,
-        schedule: { type: "interval" as const, everyMs: 60_000 },
-        workspaceStrategy: { type: "root" as const },
-        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
-        runtimeMode: "full-access" as const,
-        interactionMode: "default" as const,
-        createdBy: "user" as const,
-        creationSource: "mcp" as const,
-      };
-      const task = {
-        ...input,
-        id: ScheduledTaskId.make("task"),
-        createdAt: "2026-11-11T08:00:00Z",
-        updatedAt: "2026-11-11T08:00:00Z",
-        nextRunAt: null,
-        lastRunAt: null,
-        lastRunStatus: "never" as const,
-        lastRunError: null,
-        runCount: 0,
-      };
-      const calls: string[] = [];
-      const outcome = yield* Effect.gen(function* () {
-        const service = yield* Scheduled.ScheduledTaskService;
-        return yield* service.upsert(input).pipe(Effect.result);
-      }).pipe(
-        Effect.provide(
-          Adapter.layer.pipe(
-            Layer.provide(
-              Layer.mock(Execution.AutomationExecutionService)({
-                proxy: (path) => {
-                  calls.push(path);
-                  return Effect.succeed({
-                    status: 200,
-                    contentType: "application/json",
-                    body: new TextEncoder().encode(JSON.stringify({ task })),
-                  });
-                },
-              }),
-            ),
-          ),
-        ),
-      );
-      if (threadMode === "fresh_session") {
-        assert.equal(outcome._tag, "Failure");
-        if (outcome._tag === "Failure")
-          assert.match(outcome.failure.message, /fresh session.*not supported/i);
-        assert.deepEqual(calls, []);
-      } else {
-        assert.equal(outcome._tag, "Success");
-        assert.deepEqual(calls, ["/api/t3/tasks/upsert"]);
-      }
-    }),
+it.effect.each([
+  { threadMode: "continue" },
+  { threadMode: "new_thread" },
+  { threadMode: "fresh_session" },
+  { threadMode: "continue", gateScript: "test -f ready" },
+] as const)("Mation accepts only scheduling options it can persist: %j", (options) =>
+  Effect.gen(function* () {
+    const { threadMode } = options;
+    const input = {
+      title: "Review",
+      prompt: "Review work",
+      enabled: true,
+      projectId: ProjectId.make("project"),
+      threadId: threadMode === "new_thread" ? null : ThreadId.make("thread"),
+      ...options,
+      schedule: { type: "interval" as const, everyMs: 60_000 },
+      workspaceStrategy: { type: "root" as const },
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      createdBy: "user" as const,
+      creationSource: "mcp" as const,
+    };
+    const task = {
+      ...input,
+      id: ScheduledTaskId.make("task"),
+      createdAt: "2026-11-11T08:00:00Z",
+      updatedAt: "2026-11-11T08:00:00Z",
+      nextRunAt: null,
+      lastRunAt: null,
+      lastRunStatus: "never" as const,
+      lastRunError: null,
+      runCount: 0,
+    };
+    const calls: string[] = [];
+    const outcome = yield* Effect.gen(function* () {
+      const service = yield* Scheduled.ScheduledTaskService;
+      return yield* service.upsert(input).pipe(Effect.result);
+    }).pipe(
+      Effect.provide(
+        withMationProxy((path) => {
+          calls.push(path);
+          return Effect.succeed({
+            status: 200,
+            contentType: "application/json",
+            body: new TextEncoder().encode(JSON.stringify({ task })),
+          });
+        }),
+      ),
+    );
+    if ("gateScript" in options) {
+      assert.equal(outcome._tag, "Failure");
+      assert.deepEqual(calls, []);
+    } else if (threadMode === "fresh_session") {
+      assert.equal(outcome._tag, "Failure");
+      if (outcome._tag === "Failure")
+        assert.match(outcome.failure.message, /fresh session.*not supported/i);
+      assert.deepEqual(calls, []);
+    } else {
+      assert.equal(outcome._tag, "Success");
+      assert.deepEqual(calls, ["/api/t3/tasks/upsert"]);
+    }
+  }),
 );

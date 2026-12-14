@@ -117,18 +117,10 @@ export function resolvePullRequestState(
   input: {
     readonly state: PullRequestState;
     readonly isDraft: boolean;
-    readonly inMergeQueue?: boolean;
   },
   resolve: MessageResolver = m,
 ): PullRequestStatePresentation {
-  const key =
-    input.state !== "open"
-      ? input.state
-      : input.inMergeQueue === true
-        ? "queued"
-        : input.isDraft
-          ? "draft"
-          : input.state;
+  const key = input.state === "open" && input.isDraft ? "draft" : input.state;
   const presentation = PULL_REQUEST_STATE_PRESENTATION[key];
   return { ...presentation, label: resolve(presentation.label) };
 }
@@ -163,19 +155,14 @@ function resolvePullRequestConflict(
 export function PullRequestStateGlyph({
   state,
   isDraft,
-  inMergeQueue,
   className,
 }: {
   state: PullRequestState;
   isDraft: boolean;
-  inMergeQueue?: boolean | undefined;
   className?: string;
 }) {
   const m = useMessages();
-  const presentation = resolvePullRequestState(
-    { state, isDraft, ...(inMergeQueue === undefined ? {} : { inMergeQueue }) },
-    m,
-  );
+  const presentation = resolvePullRequestState({ state, isDraft }, m);
   return (
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}
@@ -577,13 +564,22 @@ export function PullRequestDiffStat({
   deletions: number;
   className?: string;
 }) {
+  const gt = useGT();
   if (additions === 0 && deletions === 0) {
     return null;
   }
   return (
-    <span className={cn("inline-flex items-baseline gap-1 tabular-nums", className)}>
-      <span className="text-diff-addition-foreground">+{formatDiffCount(additions)}</span>
-      <span className="text-diff-deletion">-{formatDiffCount(deletions)}</span>
+    <span
+      role="group"
+      aria-label={gt`${{ additions }} additions, ${{ deletions }} deletions`}
+      className={cn("inline-flex items-baseline gap-1 tabular-nums", className)}
+    >
+      <span aria-hidden="true" className="text-diff-addition-foreground">
+        +{formatDiffCount(additions)}
+      </span>
+      <span aria-hidden="true" className="text-diff-deletion">
+        -{formatDiffCount(deletions)}
+      </span>
     </span>
   );
 }

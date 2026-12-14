@@ -30,21 +30,28 @@ describe("buildCodexAdditionalContext", () => {
 });
 
 describe("Codex orchestration context", () => {
-  it("advertises managed model options and independent review rounds", () => {
-    const orchestration = Object.entries(buildCodexAdditionalContext({ model: "gpt-6.1-sol" }))
-      .filter(([key]) => key.startsWith("t3_code_orchestration_"))
-      .map(([, entry]) => entry.value)
-      .join("\n");
-    for (const contract of [
-      "orchestrator_capabilities",
-      "Prefer native subagent tools",
-      "inheritedOptions",
-      "target.options",
-      "For every T3 delegated review round, call",
-      "Do not use `t3_thread_send`",
-      "acp-mcp-call",
-    ]) {
-      NodeAssert.ok(orchestration.includes(contract), contract);
-    }
-  });
+  it.each([true, false])(
+    "routes reviews through a fresh delegate with nativeSubagents=%s",
+    (nativeSubagents) => {
+      const orchestration = Object.entries(
+        buildCodexAdditionalContext(
+          { model: "gpt-6.1-sol" },
+          { browser: false, device: false, nativeSubagents },
+        ),
+      )
+        .filter(([key]) => key.startsWith("t3_code_orchestration_"))
+        .map(([, entry]) => entry.value)
+        .join("\n");
+      for (const contract of [
+        "orchestrator_capabilities",
+        nativeSubagents ? "use your native tool" : "Use `delegate_task` for subagents",
+        "target.options",
+        "Every new delegate review or re-check is a new `delegate_task`",
+        "never a `t3_thread_send`",
+      ]) {
+        NodeAssert.ok(orchestration.includes(contract), contract);
+      }
+      NodeAssert.ok(!orchestration.includes("acp-mcp-call"));
+    },
+  );
 });

@@ -1,28 +1,12 @@
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
-import { threadListVisibility } from "@t3tools/client-runtime/state/thread-list-policy";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
   isListedThreadLineage,
   scheduledTaskKeepsThreadWaiting,
   type ScheduledTask,
 } from "@t3tools/contracts";
 import { isAutomaticThread } from "@t3tools/shared/threadAttention";
-import type { SidebarSection } from "~/components/Sidebar.logic";
 import type { SidebarThreadSummary } from "~/types";
-
-export function resolveSidebarThreadSection(input: {
-  readonly hasOpenTodo?: boolean;
-  readonly snoozed: boolean;
-  readonly settled: boolean;
-  readonly pinned: boolean;
-}): SidebarSection {
-  if (input.hasOpenTodo) return "active";
-  if (input.snoozed) return "snoozed";
-  if (input.settled) return "settled";
-  if (input.pinned) return "pinned";
-  return "active";
-}
 
 export function isSidebarHiddenThread(thread: Pick<SidebarThreadSummary, "lineage">): boolean {
   return !isListedThreadLineage(thread.lineage);
@@ -32,46 +16,6 @@ export function isAutomaticSidebarThread(thread: {
   readonly source?: SidebarThreadSummary["source"];
 }): boolean {
   return isAutomaticThread(thread.source ?? {});
-}
-
-/**
- * `delegatedUnderParent` holds the tasks linked environments run for a thread
- * the sidebar lists, by thread key; they show under that thread, as subagents do.
- */
-export function filterSidebarV2VisibleThreads<
-  T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
-    projectId: string;
-    id?: string;
-    source?: SidebarThreadSummary["source"];
-  },
->(
-  threads: readonly T[],
-  scopedProjectKeys: ReadonlySet<string> | null,
-  delegatedUnderParent: ReadonlySet<string> = new Set(),
-  automatic?: {
-    readonly environmentId: string | null;
-    readonly todoThreadKeys?: ReadonlySet<string>;
-  },
-): T[] {
-  const context = {
-    automaticEnvironmentId: automatic?.environmentId ?? null,
-    todoThreadKeys: automatic?.todoThreadKeys,
-  };
-  return threads.filter((thread) => {
-    const visibility = threadListVisibility(thread, context);
-    return (
-      (visibility === "keep" ||
-        (visibility !== "hide" &&
-          thread.archivedAt === null &&
-          !isShownUnderParent(
-            { environmentId: thread.environmentId, threadId: thread.id },
-            thread.lineage,
-            delegatedUnderParent,
-          ))) &&
-      (scopedProjectKeys === null ||
-        scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`))
-    );
-  });
 }
 
 type SidebarThreadStatus =

@@ -72,6 +72,7 @@ vi.mock("~/sidebarProjectGrouping", () => ({
       projectKey: project.id,
       displayName: project.title,
       title: project.title,
+      memberProjects: [project],
       memberProjectRefs: [{ environmentId: project.environmentId, projectId: project.id }],
     })),
   buildSidebarProjectPickerEntries: ({ groups }: { groups: { projectKey: string }[] }) =>
@@ -88,7 +89,6 @@ vi.mock("~/lib/t3ProjectFileDefaults", () => ({
   readT3ProjectFile: () => state.readProjectFile(),
 }));
 vi.mock("~/state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
-vi.mock("~/state/server", () => ({ primaryServerKeybindingsAtom: "keybindings" }));
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
   useAtomValue: () => ({}),

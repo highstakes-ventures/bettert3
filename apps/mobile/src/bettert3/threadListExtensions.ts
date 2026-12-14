@@ -100,6 +100,7 @@ type ThreadRowEntryLike = {
   readonly item: {
     readonly thread: EnvironmentThreadShell;
     readonly pinned: boolean;
+    readonly outline?: unknown;
   };
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
@@ -130,10 +131,15 @@ export function buildBetterT3SectionActiveListItems<TEntry extends { readonly ty
   if (input.sectionGrouping && input.sectionProjects) {
     const activeRows = activeItems.filter(
       (entry): entry is Extract<TEntry, ThreadRowEntryLike> =>
-        isThreadRowEntry(entry) && !entry.item.pinned,
+        isThreadRowEntry(entry) && !entry.item.pinned && entry.item.outline === undefined,
     );
     const rowByThread = new Map(activeRows.map((entry) => [entry.item.thread, entry]));
-    result.push(...activeItems.filter((entry) => !isThreadRowEntry(entry) || entry.item.pinned));
+    result.push(
+      ...activeItems.filter(
+        (entry) =>
+          !isThreadRowEntry(entry) || entry.item.pinned || entry.item.outline !== undefined,
+      ),
+    );
     for (const group of groupThreadsBySection(
       input.sectionProjects,
       activeRows.map((entry) => entry.item.thread),
@@ -217,6 +223,10 @@ export function partitionBetterT3TimerThreads(input: {
   const workingThreads: EnvironmentThreadShell[] = [];
   const checkWorking = input.isWorking ?? isThreadWorking;
   for (const thread of input.activeThreads) {
+    if (thread.group) {
+      activeThreads.push(thread);
+      continue;
+    }
     const section = resolveInboxThreadSection(thread, {
       hasTimer: threadListPlacement(thread, input).hasTimer,
       workingShelfEnabled: input.workingShelfEnabled,
@@ -227,6 +237,11 @@ export function partitionBetterT3TimerThreads(input: {
   }
   let promotedToActive = false;
   for (const thread of input.workingThreads) {
+    if (thread.group) {
+      activeThreads.push(thread);
+      promotedToActive = true;
+      continue;
+    }
     const section = resolveInboxThreadSection(thread, {
       hasTimer: threadListPlacement(thread, input).hasTimer,
       workingShelfEnabled: input.workingShelfEnabled,

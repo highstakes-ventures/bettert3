@@ -18,9 +18,8 @@ import type {
   PullRequestLabel,
   PullRequestMergeCapabilities,
   PullRequestMergeMethod,
-  PullRequestMergeQueueEntry,
   PullRequestMergeQueueRemoval,
-  PullRequestMergeQueueState,
+  PullRequestMergeQueueEntry,
   PullRequestOmittedFileStat,
   PullRequestMergeability,
   PullRequestReaction,
@@ -48,14 +47,16 @@ import type { ProviderChangeRequestSummary } from "@t3tools/source-control-core/
 
 import type * as GitHubSchema from "../../schema/github.graphql.ts";
 import type {
-  PullRequestSummaryRepositoryPullRequestPullRequest as SummarizedPullRequest,
+  PullRequestSummaryFields,
   PullRequestWatchFingerprintRepositoryPullRequestPullRequest as WatchedPullRequest,
 } from "./pullRequestBatches.graphql.ts";
 import {
   PageInfo as ListingPageInfo,
   PullRequestList,
   PullRequestRow,
+  PullRequestRowStack,
   PullRequestSearch,
+  PullRequestSearchWithStacks,
 } from "./pullRequestListings.graphql.ts";
 import type { PullRequestActionSummary } from "./pullRequestMutations.graphql.ts";
 import type {
@@ -374,7 +375,6 @@ export interface GitHubPullRequestListItem {
   readonly hasTeamReviewRequest: boolean;
   readonly labels: ReadonlyArray<PullRequestLabel>;
   readonly checksState: PullRequestChecksState | null;
-  readonly inMergeQueue?: boolean;
 }
 
 export interface GitHubPullRequestDetail extends GitHubPullRequestListItem {
@@ -390,7 +390,7 @@ export interface GitHubPullRequestDetail extends GitHubPullRequestListItem {
   readonly autoMergeEnabled?: boolean;
   readonly autoMergeMethod?: PullRequestMergeMethod;
   readonly mergeQueueEnabled?: boolean;
-  readonly mergeQueueEntry?: PullRequestMergeQueueEntry | null;
+  readonly mergeQueue?: PullRequestMergeQueueEntry;
 }
 
 export interface GitHubWorkflowRunApproval {
@@ -516,61 +516,55 @@ function toMergeMethod(value: string | null | undefined): PullRequestMergeMethod
   }
 }
 
-function toMergeQueueState(state: string): PullRequestMergeQueueState | null {
-  switch (state.trim().toUpperCase()) {
-    case "QUEUED":
-      return "queued";
-    case "AWAITING_CHECKS":
-      return "awaiting-checks";
-    case "MERGEABLE":
-      return "mergeable";
-    case "UNMERGEABLE":
-      return "unmergeable";
-    case "LOCKED":
-      return "locked";
-    default:
-      return null;
-  }
+const MERGE_QUEUE_STATES = {
+  QUEUED: "queued",
+  AWAITING_CHECKS: "awaiting-checks",
+  MERGEABLE: "mergeable",
+  UNMERGEABLE: "unmergeable",
+  LOCKED: "locked",
+} as const satisfies Record<GitHubSchema.MergeQueueEntryState, PullRequestMergeQueueEntry["state"]>;
+
+interface MergeQueueEntryFields {
+  readonly state: GitHubSchema.MergeQueueEntryState;
+  readonly position: number;
+  readonly estimatedTimeToMerge?: number | null | undefined;
 }
 
-export function toMergeQueueEntry(
-  entry:
-    | {
-        readonly state: string;
-        readonly position: number;
-        readonly estimatedTimeToMerge?: number | null | undefined;
-      }
-    | null
-    | undefined,
-): PullRequestMergeQueueEntry | null {
-  if (entry == null || !Number.isSafeInteger(entry.position) || entry.position < 1) return null;
-  const state = toMergeQueueState(entry.state);
-  if (state === null) return null;
-  const estimated = entry.estimatedTimeToMerge;
+// GitHub can enqueue a ready pull request without creating an auto-merge request.
+function autoMergeFields(
+  raw: Pick<DetailFields, "autoMergeRequest" | "isInMergeQueue" | "mergeQueueEntry">,
+) {
+  const autoMergeMethod = toMergeMethod(raw.autoMergeRequest?.mergeMethod);
+  const entry = raw.isInMergeQueue ? raw.mergeQueueEntry : null;
+  const estimate = entry?.estimatedTimeToMerge;
   return {
-    state,
-    position: entry.position,
-    ...(estimated === undefined
+    ...(raw.autoMergeRequest === undefined
       ? {}
-      : {
-          estimatedTimeToMerge:
-            typeof estimated === "number" && Number.isSafeInteger(estimated) && estimated >= 0
-              ? estimated
-              : null,
-        }),
+      : { autoMergeEnabled: raw.autoMergeRequest !== null || raw.isInMergeQueue === true }),
+    ...(autoMergeMethod === undefined ? {} : { autoMergeMethod }),
+    ...(entry
+      ? {
+          mergeQueue: {
+            state: MERGE_QUEUE_STATES[entry.state],
+            position: entry.position,
+            ...(estimate === undefined
+              ? {}
+              : {
+                  estimatedTimeToMerge:
+                    estimate !== null && Number.isSafeInteger(estimate) && estimate >= 0
+                      ? estimate
+                      : null,
+                }),
+          },
+        }
+      : {}),
   };
 }
 
 export function toPullRequestActionSummary(
   raw: PullRequestActionSummary | null | undefined,
-  mergeQueue?: {
-    readonly inMergeQueue?: boolean;
-    readonly mergeQueueEnabled?: boolean;
-    readonly mergeQueueEntry?: PullRequestMergeQueueEntry | null;
-  },
 ): ProviderChangeRequestSummary | undefined {
   if (raw == null) return undefined;
-  const autoMergeMethod = toMergeMethod(raw.autoMergeRequest?.mergeMethod);
   return {
     number: raw.number,
     title: raw.title,
@@ -584,15 +578,7 @@ export function toPullRequestActionSummary(
     closedAt: trimmed(raw.closedAt),
     author: toActor(raw.author),
     headSha: raw.headRefOid,
-    autoMergeEnabled: raw.autoMergeRequest !== null,
-    ...(autoMergeMethod === undefined ? {} : { autoMergeMethod }),
-    ...(mergeQueue?.inMergeQueue === undefined ? {} : { inMergeQueue: mergeQueue.inMergeQueue }),
-    ...(mergeQueue?.mergeQueueEnabled === undefined
-      ? {}
-      : { mergeQueueEnabled: mergeQueue.mergeQueueEnabled }),
-    ...(mergeQueue?.mergeQueueEntry === undefined
-      ? {}
-      : { mergeQueueEntry: mergeQueue.mergeQueueEntry }),
+    ...autoMergeFields(raw),
   };
 }
 
@@ -887,10 +873,11 @@ interface DetailFields extends ListItemFields {
     | { readonly mergeMethod?: string | null | undefined }
     | null
     | undefined;
+  readonly isInMergeQueue?: boolean | undefined;
+  readonly mergeQueueEntry?: MergeQueueEntryFields | null | undefined;
 }
 
 function toDetail(raw: DetailFields): GitHubPullRequestDetail {
-  const autoMergeMethod = toMergeMethod(raw.autoMergeRequest?.mergeMethod);
   return {
     ...toListItem(raw),
     ...(typeof raw.isCrossRepository === "boolean"
@@ -903,10 +890,7 @@ function toDetail(raw: DetailFields): GitHubPullRequestDetail {
     mergedAt: trimmed(raw.mergedAt),
     closedAt: trimmed(raw.closedAt),
     checks: toChecks(raw.statusCheckRollup),
-    ...(raw.autoMergeRequest === undefined
-      ? {}
-      : { autoMergeEnabled: raw.autoMergeRequest !== null }),
-    ...(autoMergeMethod === undefined ? {} : { autoMergeMethod }),
+    ...autoMergeFields(raw),
   };
 }
 
@@ -914,6 +898,7 @@ const decodeUnknownList = decodeJsonResult(Schema.Array(Schema.Unknown));
 const decodeWorkflowRuns = decodeJsonResult(RawWorkflowRunsSchema);
 const decodeFileEntry = Schema.decodeUnknownExit(RawPullRequestFileSchema);
 const decodeRow = Schema.decodeUnknownExit(PullRequestRow);
+const decodeRowStack = Schema.decodeUnknownExit(PullRequestRowStack);
 
 /** Decode rows individually so one invalid node cannot blank the entire listing. */
 const LenientRows = Schema.Struct({
@@ -924,6 +909,12 @@ const LenientRows = Schema.Struct({
 export const LenientPullRequestSearch = GraphQL.query(PullRequestSearch.name, {
   document: PullRequestSearch.document,
   variables: PullRequestSearch.variables,
+  result: Schema.Struct({ search: LenientRows }),
+});
+
+export const LenientPullRequestSearchWithStacks = GraphQL.query(PullRequestSearchWithStacks.name, {
+  document: PullRequestSearchWithStacks.document,
+  variables: PullRequestSearchWithStacks.variables,
   result: Schema.Struct({ search: LenientRows }),
 });
 
@@ -967,7 +958,8 @@ function toRow(
   const decodedNode = decodeRow(entry);
   if (!Exit.isSuccess(decodedNode)) return null;
   const node = decodedNode.value;
-  const stack = toStackMembership(node);
+  const decodedStack = decodeRowStack(entry);
+  const stack = Exit.isSuccess(decodedStack) ? toStackMembership(decodedStack.value) : undefined;
   const reviewRequests = nodesOf(node.reviewRequests).flatMap(
     (request): ReadonlyArray<ReviewRequestFields> => {
       const reviewer = request.requestedReviewer;
@@ -978,7 +970,6 @@ function toRow(
       return slug === null ? [] : [{ slug }];
     },
   );
-  const queueState = trimmed(node.mergeQueueEntry?.headCommit?.statusCheckRollup?.state);
   return {
     item: {
       ...toListItem({
@@ -986,12 +977,8 @@ function toRow(
         latestReviews: nodesOf(node.latestReviews),
         reviewRequests,
         labels: nodesOf(node.labels),
-        statusCheckRollup: [
-          ...rollupStates(node.commits),
-          ...(queueState === null ? [] : [{ state: queueState }]),
-        ],
+        statusCheckRollup: rollupStates(node.commits),
       }),
-      ...(typeof node.isInMergeQueue === "boolean" ? { inMergeQueue: node.isInMergeQueue } : {}),
       ...(stack === undefined ? {} : { stack }),
     },
     repository: trimmed(node.repository.nameWithOwner),
@@ -1067,13 +1054,11 @@ export interface GitHubPullRequestSummary {
   readonly mergeability: PullRequestMergeability;
   /** Null means no stack; absent means not requested. */
   readonly stack?: PullRequestStackMembership | null;
-  readonly inMergeQueue?: boolean;
-  readonly mergeQueueEnabled?: boolean;
-  readonly mergeQueueEntry?: PullRequestMergeQueueEntry | null;
 }
 
-export function toPullRequestSummary(pr: SummarizedPullRequest): GitHubPullRequestSummary {
-  const queueState = trimmed(pr.mergeQueueEntry?.headCommit?.statusCheckRollup?.state);
+export function toPullRequestSummary(
+  pr: PullRequestSummaryFields & Parameters<typeof toStackMembership>[0],
+): GitHubPullRequestSummary {
   return {
     number: pr.number,
     title: pr.title,
@@ -1090,19 +1075,9 @@ export function toPullRequestSummary(pr: SummarizedPullRequest): GitHubPullReque
     deletions: pr.deletions,
     changedFiles: pr.changedFiles,
     reviewDecision: toReviewDecisionWithReviews(pr.reviewDecision, nodesOf(pr.latestReviews)),
-    checksState: rollupChecksState([
-      ...rollupStates(pr.commits),
-      ...(queueState === null ? [] : [{ state: queueState }]),
-    ]),
+    checksState: rollupChecksState(rollupStates(pr.commits)),
     mergeability: toMergeability(pr.mergeable),
     ...(pr.stack === undefined ? {} : { stack: toStackMembership(pr) ?? null }),
-    ...(typeof pr.isInMergeQueue === "boolean" ? { inMergeQueue: pr.isInMergeQueue } : {}),
-    ...(typeof pr.isMergeQueueEnabled === "boolean"
-      ? { mergeQueueEnabled: pr.isMergeQueueEnabled }
-      : {}),
-    ...(pr.mergeQueueEntry === undefined
-      ? {}
-      : { mergeQueueEntry: toMergeQueueEntry(pr.mergeQueueEntry) }),
   };
 }
 
@@ -1174,12 +1149,15 @@ type CoreRequestedReviewer = NonNullable<
   >["nodes"]
 >[number];
 
-export function toMergeQueueCheckContexts(
-  result: PullRequestCore.Result,
-): ReadonlyArray<GitHubCheckContext> {
-  const queueContexts =
-    result.repository?.pullRequest?.mergeQueueEntry?.headCommit?.statusCheckRollup?.contexts;
-  return toCheckContexts(nodesOf(queueContexts));
+export function mergeQueueChecks(result: PullRequestCore.Result) {
+  const pr = result.repository?.pullRequest;
+  const contexts = pr?.isInMergeQueue
+    ? pr.mergeQueueEntry?.headCommit?.statusCheckRollup?.contexts
+    : undefined;
+  return {
+    checks: toCheckContexts(nodesOf(contexts)),
+    truncated: contexts?.pageInfo.hasNextPage === true,
+  };
 }
 
 export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullRequestCore | null {
@@ -1187,9 +1165,12 @@ export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullReq
   const pr = repository?.pullRequest;
   if (repository == null || pr == null) return null;
   const contexts = nodesOf(pr.commits)[0]?.commit.statusCheckRollup?.contexts;
-  const queueContexts = pr.mergeQueueEntry?.headCommit?.statusCheckRollup?.contexts;
+  const queue = mergeQueueChecks(result);
   const removal = nodesOf(pr.mergeQueueRemovals).at(-1);
   return {
+    ...(typeof pr.isMergeQueueEnabled === "boolean"
+      ? { mergeQueueEnabled: pr.isMergeQueueEnabled }
+      : {}),
     ...(removal === undefined || !("id" in removal)
       ? {}
       : {
@@ -1223,18 +1204,8 @@ export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullReq
               ],
       ),
       labels: nodesOf(pr.labels),
-      statusCheckRollup: [
-        ...toCheckContexts(nodesOf(contexts)),
-        ...toCheckContexts(nodesOf(queueContexts)),
-      ],
+      statusCheckRollup: [...toCheckContexts(nodesOf(contexts)), ...queue.checks],
     }),
-    ...(typeof pr.isInMergeQueue === "boolean" ? { inMergeQueue: pr.isInMergeQueue } : {}),
-    ...(typeof pr.isMergeQueueEnabled === "boolean"
-      ? { mergeQueueEnabled: pr.isMergeQueueEnabled }
-      : {}),
-    ...(pr.mergeQueueEntry === undefined
-      ? {}
-      : { mergeQueueEntry: toMergeQueueEntry(pr.mergeQueueEntry) }),
     headRepositoryNameWithOwner: trimmed(pr.headRepository?.nameWithOwner),
     maintainerCanModify: pr.maintainerCanModify,
     canEditMaintainerEdits:
@@ -1266,7 +1237,7 @@ export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullReq
             behindBy: pr.baseRef.compare.behindBy,
             viewerCanUpdate: pr.viewerCanUpdateBranch,
           },
-    checksTruncated: contexts?.pageInfo.hasNextPage === true,
+    checksTruncated: contexts?.pageInfo.hasNextPage === true || queue.truncated,
   };
 }
 

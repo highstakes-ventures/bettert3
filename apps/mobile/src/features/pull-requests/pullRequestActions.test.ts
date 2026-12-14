@@ -18,7 +18,6 @@ const ALL_PR_ACTIONS: readonly PullRequestAction[] = [
   "update-branch",
   "enable-auto-merge",
   "disable-auto-merge",
-  "remove-from-merge-queue",
   "approve-workflows",
   "close",
   "reopen",
@@ -73,16 +72,5 @@ describe("mobile pull request actions", () => {
         "rebase",
       ),
     ).toBe("merge");
-  });
-
-  it("offers remove-from-merge-queue and hides merge while queued", () => {
-    expect(canPerformPullRequestAction(detail(), "remove-from-merge-queue")).toBe(false);
-    const queued = detail({
-      mergeQueueEnabled: true,
-      mergeQueueEntry: { state: "awaiting-checks", position: 1 },
-    });
-    expect(canPerformPullRequestAction(queued, "remove-from-merge-queue")).toBe(true);
-    expect(canPerformPullRequestAction(queued, "merge")).toBe(false);
-    expect(canPerformPullRequestAction(queued, "enable-auto-merge")).toBe(false);
   });
 });

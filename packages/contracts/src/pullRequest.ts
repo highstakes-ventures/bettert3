@@ -74,7 +74,6 @@ export const PullRequestAction = Schema.Literals([
   "update-branch",
   "enable-auto-merge",
   "disable-auto-merge",
-  "remove-from-merge-queue",
   "revert",
   "approve-workflows",
 ]);
@@ -392,8 +391,6 @@ export const PullRequestListEntry = Schema.Struct({
   labels: Schema.Array(PullRequestLabel),
   reviewDecision: Schema.optional(PullRequestReviewDecision),
   checksState: Schema.optional(PullRequestChecksState),
-  /** Present when the host reports merge-queue membership for this pull request. */
-  inMergeQueue: Schema.optional(Schema.Boolean),
   /** Absent where the host has no private pull requests or names no visibility. */
   visibility: Schema.optional(PullRequestVisibility),
 });
@@ -523,20 +520,9 @@ export const PullRequestPreview = Schema.Struct({
 });
 export type PullRequestPreview = typeof PullRequestPreview.Type;
 
-/** The current stage of a pull request inside the host's merge queue. */
-export const PullRequestMergeQueueState = Schema.Literals([
-  "queued",
-  "awaiting-checks",
-  "mergeable",
-  "unmergeable",
-  "locked",
-]);
-export type PullRequestMergeQueueState = typeof PullRequestMergeQueueState.Type;
-
-/** Where a pull request currently sits in the host's merge queue. */
 export const PullRequestMergeQueueEntry = Schema.Struct({
-  state: PullRequestMergeQueueState,
-  position: PositiveInt,
+  state: Schema.Literals(["queued", "awaiting-checks", "mergeable", "unmergeable", "locked"]),
+  position: NonNegativeInt,
   estimatedTimeToMerge: Schema.optional(Schema.NullOr(NonNegativeInt)),
 });
 export type PullRequestMergeQueueEntry = typeof PullRequestMergeQueueEntry.Type;
@@ -570,12 +556,7 @@ export const PullRequestSummary = Schema.Struct({
   /** Absent means the read did not report auto-merge state, not that it is off. */
   autoMergeEnabled: Schema.optional(Schema.Boolean),
   autoMergeMethod: Schema.optional(PullRequestMergeMethod),
-  /** Present when the host reports whether this pull request is currently in a merge queue. */
-  inMergeQueue: Schema.optional(Schema.Boolean),
-  /** Absent means the read did not report whether the base branch uses a merge queue. */
-  mergeQueueEnabled: Schema.optional(Schema.Boolean),
-  /** Null when not queued; absent when the read did not ask. */
-  mergeQueueEntry: Schema.optional(Schema.NullOr(PullRequestMergeQueueEntry)),
+  mergeQueue: Schema.optional(PullRequestMergeQueueEntry),
 });
 export type PullRequestSummary = typeof PullRequestSummary.Type;
 
@@ -720,11 +701,10 @@ export const PullRequestDetail = Schema.Struct({
   /** Absent means the host does not report auto-merge state, not that it is off. */
   autoMergeEnabled: Schema.optional(Schema.Boolean),
   autoMergeMethod: Schema.optional(PullRequestMergeMethod),
-  workflowApprovalsRequired: Schema.optional(NonNegativeInt),
-  /** Absent where the host does not report whether the target branch uses a merge queue. */
+  /** Set while the pull request waits in the host's merge queue; it also counts as auto-merge. */
   mergeQueueEnabled: Schema.optional(Schema.Boolean),
-  /** Null when not in a merge queue; absent where the host has no merge queue or did not report one. */
-  mergeQueueEntry: Schema.optional(Schema.NullOr(PullRequestMergeQueueEntry)),
+  mergeQueue: Schema.optional(PullRequestMergeQueueEntry),
+  workflowApprovalsRequired: Schema.optional(NonNegativeInt),
   /** Absent where the host has no merge queue or does not report one. */
   mergeQueueRemoval: Schema.optional(PullRequestMergeQueueRemoval),
   maintainerCanModify: Schema.optional(Schema.Boolean),
@@ -885,6 +865,7 @@ export const PullRequestActionInput = Schema.Struct({
   expectedStackHeads: Schema.optional(Schema.Array(PullRequestStackHead)),
   /** Merges refuse when the head commit is no longer this one. */
   expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
+  expectedInMergeQueue: Schema.optional(Schema.Boolean),
   ...PullRequestRef.fields,
   action: PullRequestAction,
   mergeMethod: Schema.optional(PullRequestMergeMethod),

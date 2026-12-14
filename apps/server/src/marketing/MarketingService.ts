@@ -205,7 +205,7 @@ const make = Effect.gen(function* () {
           Effect.mapError(failure),
           Effect.flatMap((p) =>
             Effect.fromOption(p).pipe(
-              Effect.mapError(() => new MarketingFailure({ reason: "forbidden" })),
+              Effect.mapError((cause) => new MarketingFailure({ reason: "forbidden", cause })),
             ),
           ),
         );
@@ -298,7 +298,7 @@ const make = Effect.gen(function* () {
       Effect.mapError(failure),
       Effect.flatMap((p) =>
         Effect.fromOption(p).pipe(
-          Effect.mapError(() => new MarketingFailure({ reason: "forbidden" })),
+          Effect.mapError((cause) => new MarketingFailure({ reason: "forbidden", cause })),
         ),
       ),
     );

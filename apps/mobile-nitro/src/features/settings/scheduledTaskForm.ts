@@ -60,7 +60,7 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
           : [0, 1, 2, 3, 4, 5, 6],
       };
     case "once":
-      return { ...DEFAULT_SCHEDULE, mode: "once", runAt: task.schedule.runAt };
+      return { ...DEFAULT_SCHEDULE, mode: "once", runAt: task.schedule.at };
     case "interval":
       return {
         ...DEFAULT_SCHEDULE,
@@ -141,7 +141,7 @@ export function scheduleFromDraft(draft: ScheduleDraft): ScheduledTaskUpsertSche
   }
   if (draft.mode === "once") {
     const runAt = new Date(draft.runAt);
-    return Number.isNaN(runAt.getTime()) ? null : { type: "once", runAt: runAt.toISOString() };
+    return Number.isNaN(runAt.getTime()) ? null : { type: "once", at: runAt.toISOString() };
   }
   if (draft.mode === "interval") {
     const minutes = parseIntervalMinutes(draft.intervalMinutes);
@@ -218,11 +218,6 @@ export function formatRunAtTime(value: Date): string {
   return value.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** The next whole hour, where a one-time run starts when the user picks "Once". */
-export function nextWholeHour(now: number): string {
-  return new Date(Math.ceil(now / 3_600_000) * 3_600_000).toISOString();
-}
-
 export function describeSchedule(
   task: Pick<ScheduledTask, "schedule" | "nextRunAt">,
   timeZone: string | undefined,
@@ -231,7 +226,7 @@ export function describeSchedule(
 ): string {
   if (task.schedule.type === "webhook") return resolve(msg("On webhook"));
   if (task.schedule.type === "once") {
-    const runAt = new Date(task.schedule.runAt);
+    const runAt = new Date(task.schedule.at);
     return resolve(
       msg`Once, ${{ date: formatRunAtDate(runAt) }} at ${{ time: formatRunAtTime(runAt) }}`,
     );

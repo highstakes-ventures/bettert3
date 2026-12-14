@@ -6,6 +6,7 @@ import type {
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { RelativeTime } from "~/components/RelativeTime";
 
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -28,7 +29,6 @@ export const PULL_REQUEST_ROW_NUMBER_CLASS =
 export function PullRequestRowGlyph({
   state,
   isDraft,
-  inMergeQueue,
   mergeability,
   baseBranch,
   below,
@@ -36,7 +36,6 @@ export function PullRequestRowGlyph({
 }: {
   state: PullRequestState;
   isDraft: boolean;
-  inMergeQueue?: boolean | undefined;
   mergeability?: PullRequestMergeability | undefined;
   baseBranch?: string | undefined;
   below?: ReactNode;
@@ -45,7 +44,7 @@ export function PullRequestRowGlyph({
   return (
     <span className={cn("flex w-4 shrink-0 flex-col items-center gap-0.5", className)}>
       <span className="relative inline-flex">
-        <PullRequestStateGlyph state={state} isDraft={isDraft} inMergeQueue={inMergeQueue} />
+        <PullRequestStateGlyph state={state} isDraft={isDraft} />
         {/* Offset the wrapper to keep the badge-sized tooltip trigger anchored. */}
         <span className="absolute -right-1 -bottom-1 inline-flex">
           <PullRequestConflictGlyph
@@ -72,7 +71,7 @@ export function PullRequestRowLines({
   updatedAt,
 }: {
   number: ReactNode;
-  title: ReactNode;
+  title: string;
   status?: ReactNode;
   signals?: ReactNode;
   meta?: ReactNode;
@@ -83,7 +82,9 @@ export function PullRequestRowLines({
     <span className="min-w-0 flex-1">
       <span className="flex min-w-0 items-center gap-1.5">
         {number}
-        <span className="min-w-0 truncate text-sm">{title}</span>
+        <span className="min-w-0 truncate text-sm" dir={textDirection(title)}>
+          {title}
+        </span>
         {signals ? (
           <span className="flex shrink-0 items-center gap-1 text-2xs">{signals}</span>
         ) : null}

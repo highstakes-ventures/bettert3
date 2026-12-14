@@ -1,4 +1,5 @@
 import {
+  type ScheduledTaskId,
   ScheduledTaskDeleteResult,
   ScheduledTaskError,
   ScheduledTaskListResult,
@@ -8,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -50,6 +52,10 @@ export const layer = Layer.effect(
       ),
     );
     const list = () => call("", undefined, ScheduledTaskListResult);
+    const refresh = Schedule.spaced("5 seconds");
+    const find = Effect.fn("MationScheduledTasks.find")((id: ScheduledTaskId) =>
+      list().pipe(Effect.map(({ tasks }) => tasks.find((task) => task.id === id) ?? null)),
+    );
     const unsupported = () =>
       Effect.fail(
         new ScheduledTaskError({
@@ -59,11 +65,17 @@ export const layer = Layer.effect(
       );
     return ScheduledTasks.ScheduledTaskService.of({
       list,
-      subscribeList: () =>
-        Stream.fromEffect(list()).pipe(
-          Stream.repeat(Schedule.spaced("5 seconds")),
-          Stream.retry(Schedule.spaced("5 seconds")),
+      find,
+      findSettled: Effect.fn("MationScheduledTasks.findSettled")((id) =>
+        Stream.fromEffect(find(id)).pipe(
+          Stream.repeat(refresh),
+          Stream.filter((task) => task?.lastRunStatus !== "running"),
+          Stream.runHead,
+          Effect.map(Option.getOrNull),
         ),
+      ),
+      subscribeList: () =>
+        Stream.fromEffect(list()).pipe(Stream.repeat(refresh), Stream.retry(refresh)),
       upsert: Effect.fn("ScheduledTasks.ScheduledTaskService.upsert")((input) =>
         input.threadMode === "fresh_session"
           ? Effect.fail(
@@ -72,7 +84,13 @@ export const layer = Layer.effect(
                   "Fresh session scheduling is not supported by Mation. Keep the conversation or use a new thread for each run.",
               }),
             )
-          : call("upsert", input, ScheduledTaskMutationResult),
+          : input.gateScript != null
+            ? Effect.fail(
+                new ScheduledTaskError({
+                  message: "Mation does not support gate scripts. Remove the script before saving.",
+                }),
+              )
+            : call("upsert", input, ScheduledTaskMutationResult),
       ),
       setEnabled: Effect.fn("ScheduledTasks.ScheduledTaskService.setEnabled")((input) =>
         call("enabled", input, ScheduledTaskMutationResult),

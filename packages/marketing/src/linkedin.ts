@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The LinkedIn publisher reads a local token file and uses cancellable Node timers.
 import * as Schema from "effect/Schema";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeTimersPromises from "node:timers/promises";

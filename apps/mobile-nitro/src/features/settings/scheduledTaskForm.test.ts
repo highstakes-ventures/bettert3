@@ -1,15 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
-import { mFallback } from "gt-i18n";
+import { ScheduledTaskSchedule } from "@t3tools/contracts";
+import { Schema } from "effect";
 
-import {
-  DEFAULT_SCHEDULE,
-  describeSchedule,
-  scheduleDraftForTask,
-  scheduleFromDraft,
-  toggleWeekday,
-} from "./scheduledTaskForm.ts";
+import { DEFAULT_SCHEDULE, scheduleDraftForTask, scheduleFromDraft } from "./scheduledTaskForm.ts";
+
+const decodeSchedule = Schema.decodeSync(ScheduledTaskSchedule);
 
 describe("scheduleDraftForTask", () => {
+  it("keeps a one-time schedule when reopening and saving it", () => {
+    const at = "2027-01-02T10:00:00.000Z";
+    const schedule = decodeSchedule({ type: "once", runAt: at });
+    expect(scheduleFromDraft(scheduleDraftForTask({ schedule }))).toEqual({ type: "once", at });
+  });
+
   it("opens legacy sub-minute schedules at the writable minimum", () => {
     const draft = scheduleDraftForTask({ schedule: { type: "interval", everyMs: 30_000 } });
     expect(draft.intervalMinutes).toBe("1");
@@ -112,22 +115,4 @@ it("rejects dedupe keys without valid request placeholders", () => {
   expect(
     scheduleFromDraft({ ...DEFAULT_SCHEDULE, mode: "webhook", coalesceKey: "{{body.bad" }),
   ).toBeNull();
-});
-
-describe("describeSchedule", () => {
-  it("names interval and webhook schedules", () => {
-    const describe = (schedule: Parameters<typeof describeSchedule>[0]["schedule"]) =>
-      describeSchedule({ schedule, nextRunAt: null }, undefined, mFallback, "en");
-    expect(describe({ type: "interval", everyMs: 7_200_000 })).toBe("Every 2 hours");
-    expect(describe({ type: "interval", everyMs: 5_400_000 })).toBe("Every 1 hour 30 minutes");
-    expect(describe({ type: "interval", everyMs: 60_000 })).toBe("Every minute");
-    expect(describe({ type: "webhook", signature: null })).toBe("On webhook");
-  });
-});
-
-describe("toggleWeekday", () => {
-  it("adds in order and removes", () => {
-    expect(toggleWeekday([1, 5], 3)).toEqual([1, 3, 5]);
-    expect(toggleWeekday([1, 3, 5], 3)).toEqual([1, 5]);
-  });
 });

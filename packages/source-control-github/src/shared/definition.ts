@@ -125,7 +125,6 @@ export const definition = defineSourceControl({
     "update-branch",
     "enable-auto-merge",
     "disable-auto-merge",
-    "remove-from-merge-queue",
     "revert",
     "approve-workflows",
   ] as const),

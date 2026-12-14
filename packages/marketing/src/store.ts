@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The standalone Studio store uses Node file permissions and atomic renames.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
@@ -41,6 +42,7 @@ export class MarketingStore {
     this.directory = directory;
     this.now = now;
   }
+  // oxlint-disable-next-line effecttsgo/global-date -- Callers outside Effect use the system clock unless a test supplies one.
   static async open(directory: string, now = () => new Date().toISOString()) {
     const store = new MarketingStore(directory, now);
     await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });

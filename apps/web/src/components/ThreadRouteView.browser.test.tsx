@@ -6,12 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 const state = vi.hoisted(() => ({
   ticketWorkflowId: undefined as string | undefined,
   loaded: true,
-  navigate: vi.fn(),
   command: vi.fn(),
-}));
-vi.mock("@tanstack/react-router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  useNavigate: () => state.navigate,
 }));
 vi.mock("../state/cloudChats", () => ({ cloudChats: { open: {} } }));
 vi.mock("../state/use-atom-command", () => ({ useAtomCommand: () => state.command }));
@@ -45,14 +40,20 @@ vi.mock("../state/entities", () => ({
       : null,
 }));
 vi.mock("../state/query", () => ({ useEnvironmentQuery: () => ({ data: { status: "live" } }) }));
-vi.mock("../state/shell", () => ({ useEnvironmentShellStatus: () => "live" }));
-vi.mock("../state/threads", async () => ({
-  threadFamilies: { mount: () => () => {} },
-  environmentThreadShells: {
-    hiddenThreadKeysAtom: (await import("effect/reactivity")).Atom.make(new Set()),
-  },
-  useEnvironmentThread: () => ({ status: "loading", data: { _id: "Option", _tag: "None" } }),
+vi.mock("../state/shell", () => ({
+  useEnvironmentShellStatus: () => "live",
+  expectsPrimaryEnvironment: () => true,
 }));
+vi.mock("../state/threads", async () => {
+  const { EMPTY_ENVIRONMENT_THREAD_STATE } = await import("@t3tools/client-runtime/state/threads");
+  return {
+    threadFamilies: { mount: () => () => {} },
+    environmentThreadShells: {
+      hiddenThreadKeysAtom: (await import("effect/reactivity")).Atom.make(new Set()),
+    },
+    useEnvironmentThread: () => EMPTY_ENVIRONMENT_THREAD_STATE,
+  };
+});
 
 import { ThreadRouteView } from "./ThreadRouteView";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
@@ -67,7 +68,7 @@ it("opens the linked ticket when entering a refinement chat, including after its
   using _state = setup();
 
   state.loaded = false;
-  await using screen = await render(view(), { router: false });
+  await using screen = await render(view());
   expect(panel()).toBeNull();
   state.loaded = true;
   state.ticketWorkflowId = "ticket-run";
@@ -88,14 +89,13 @@ it("leaves an ordinary chat's existing panel alone", async () => {
   using _state = setup();
 
   useRightPanelStore.getState().open(ref, "files");
-  await using _screen = await render(view(), { router: false });
+  await using _screen = await render(view());
   expect(panel()).toMatchObject({ kind: "files" });
 });
 
 function setup() {
   state.ticketWorkflowId = undefined;
   state.loaded = true;
-  state.navigate.mockClear();
   useRightPanelStore.setState({
     byThreadKey: {},
     userActionRevisionByThreadKey: {},

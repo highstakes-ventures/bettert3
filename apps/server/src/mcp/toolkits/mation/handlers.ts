@@ -17,6 +17,9 @@ export const layer = Access.toLayer(MationToolkit, {
       return yield* (yield* Pai.PaiService)
         .publish({ items: input.items, calendar: input.calendar }, caller, input.requestId)
         .pipe(
+          Effect.tapError((error) =>
+            Effect.logDebug("Mation report failed", error.operation, error.reason),
+          ),
           Effect.mapError(
             () =>
               new OrchestratorMcpFailure({

@@ -1,6 +1,4 @@
-import type { SidebarListItem, SidebarSection } from "~/components/Sidebar.logic";
-
-type ThreadItem = Extract<SidebarListItem, { kind: "thread" }>;
+import type { SidebarListItem } from "~/components/Sidebar.logic";
 
 /** A category owns the space below its heading up to the next heading or shelf. */
 export function resolveSidebarCategoryTarget(
@@ -18,15 +16,9 @@ export function resolveSidebarCategoryTarget(
   return headings.findLast((heading) => point.y >= heading.top)?.key ?? null;
 }
 
-export function isSidebarCardSection(section: SidebarSection): boolean {
-  return (
-    section === "pinned" || section === "active" || section === "timer" || section === "working"
-  );
-}
-
 export function appendSidebarTimerShelf(
   items: readonly SidebarListItem[],
-  timerGroup: readonly ThreadItem[],
+  timerGroup: readonly SidebarListItem[],
   projected: SidebarListItem[],
 ): void {
   if (items.some((item) => item.kind === "marker" && item.marker === "timer-header")) {

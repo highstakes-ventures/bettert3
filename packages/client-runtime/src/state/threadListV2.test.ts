@@ -1,9 +1,14 @@
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { previewThreads } from "../threadRowPreviewThreads.ts";
 // Through the entry apps import, which evaluates threadListV2.ts before threadList.ts.
-import { buildThreadListV2Items, buildThreadListV2ListItems } from "./threadList.ts";
+import {
+  buildThreadListV2Items,
+  buildThreadListV2ListItems,
+  partitionThreadList,
+} from "./threadList.ts";
+import { threadListVisibility } from "./threadListPolicy.ts";
 
 const NOW = "2026-06-02T00:00:00.000Z";
 const [pinned, active, working, settledOpen, settledOther] = previewThreads({
@@ -63,4 +68,32 @@ describe("buildThreadListV2Items", () => {
       settledOpen!.id,
     ]);
   });
+});
+
+it("keeps a Todo-linked archived thread within its project scope", () => {
+  const projectId = ProjectId.make("todo-project");
+  const archived = { ...active!, projectId, archivedAt: NOW };
+  const automatic = {
+    ...working!,
+    projectId,
+    source: { ...working!.source, backgroundWorkflowId: "automatic-worker" },
+  };
+  const todoThreadKeys = new Set([archived.environmentId + ":" + archived.id]);
+  const list = (scope: ReadonlySet<string>, keys: ReadonlySet<string>) =>
+    partitionThreadList({
+      threads: [archived, automatic],
+      now: NOW,
+      scopedProjectKeys: scope,
+      visibility: (thread) =>
+        threadListVisibility(thread, {
+          automaticEnvironmentId: archived.environmentId,
+          todoThreadKeys: keys,
+        }),
+    }).visibleThreads.map((thread) => thread.id);
+
+  expect(list(new Set([archived.environmentId + ":" + projectId]), todoThreadKeys)).toEqual([
+    archived.id,
+  ]);
+  expect(list(new Set([archived.environmentId + ":other"]), todoThreadKeys)).toEqual([]);
+  expect(list(new Set([archived.environmentId + ":" + projectId]), new Set())).toEqual([]);
 });

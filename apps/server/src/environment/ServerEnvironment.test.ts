@@ -145,6 +145,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           mationOwnsSchedules ? "mation" : "t3",
         );
         expect(descriptor.capabilities.scheduledTaskThreadModes).toBe(!mationOwnsSchedules);
+        expect(descriptor.capabilities.scheduledTaskGateScripts).toBe(!mationOwnsSchedules);
       }),
   );
   it.effect.each([

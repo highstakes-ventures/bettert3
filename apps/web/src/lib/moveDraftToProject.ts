@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 
+import { carryFanoutSelections } from "../components/chat/useDraftEnvironmentRouting";
 import {
   composerDraftHasUserContent,
   composerTargetKey,
@@ -44,6 +45,8 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     isProjectMissing,
   });
   const moved = store.getDraftSession(draftId);
+  const destinationRef = moved ? scopeProjectRef(moved.environmentId, moved.projectId) : projectRef;
+  carryFanoutSelections(session, destinationRef.environmentId);
   if (
     moved !== null &&
     moved.runDestination === null &&
@@ -58,14 +61,16 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     // A send waits on this; a read stuck on a reconnecting machine falls back to no project file.
     trackPendingWorkspaceDefault(
       draftId,
-      projectRef,
+      destinationRef,
       current,
-      retargetDraftWorkspace(session, projectRef, AbortSignal.timeout(5_000)).then((workspace) => ({
-        ...current,
-        ...workspace,
-      })),
+      retargetDraftWorkspace(session, destinationRef, AbortSignal.timeout(5_000)).then(
+        (workspace) => ({
+          ...current,
+          ...workspace,
+        }),
+      ),
     );
   }
-  seedDraftModelSelection(draftId, projectRef);
+  seedDraftModelSelection(draftId, destinationRef);
   return true;
 }

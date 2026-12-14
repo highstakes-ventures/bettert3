@@ -108,6 +108,16 @@ const decodeClaims = Schema.decodeUnknownEffect(Claims);
 const decodeTurns = Schema.decodeUnknownEffect(Turns);
 const decodeThreads = Schema.decodeUnknownEffect(ThreadList);
 const isCloudChatError = Schema.is(CloudChatError);
+
+// The original errors can contain account tokens, headers or private Cloud messages.
+const cloudFailure =
+  (reason: CloudChatError["reason"]) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.tapError(() => Effect.logDebug("Codex Cloud request failed", reason)),
+      Effect.mapError(() => new CloudChatError({ reason })),
+    );
+
 class CloudIdentity extends Data.Class<{
   readonly token: string;
   readonly accountId: string;
@@ -284,9 +294,7 @@ const make = Effect.gen(function* () {
   ) {
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const current = yield* settings.getSettings.pipe(
-          Effect.mapError(() => new CloudChatError({ reason: "authentication" })),
-        );
+        const current = yield* settings.getSettings.pipe(cloudFailure("authentication"));
         // Cloud history belongs to the default CLI account, independent of custom accounts.
         const instance = current.providerInstances[instanceId];
         if (!instance && instanceId !== "codex")
@@ -294,7 +302,7 @@ const make = Effect.gen(function* () {
         if (instance && (instance.driver !== "codex" || !resolveProviderInstanceEnabled(instance)))
           return yield* new CloudChatError({ reason: "authentication" });
         const config = yield* decodeConfig(instance?.config ?? {}).pipe(
-          Effect.mapError(() => new CloudChatError({ reason: "authentication" })),
+          cloudFailure("authentication"),
         );
         if (config.setupMode === "managed")
           return yield* new CloudChatError({ reason: "authentication" });
@@ -307,11 +315,11 @@ const make = Effect.gen(function* () {
           cwd,
         }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.mapError(() => new CloudChatError({ reason: "authentication" })),
+          cloudFailure("authentication"),
         );
         const auth = yield* client
           .request("getAuthStatus", { includeToken: true, refreshToken: false })
-          .pipe(Effect.mapError(() => new CloudChatError({ reason: "authentication" })));
+          .pipe(cloudFailure("authentication"));
         const token = auth.authToken;
         if (!token || auth.authMethod !== "chatgpt")
           return yield* new CloudChatError({ reason: "authentication" });
@@ -319,9 +327,7 @@ const make = Effect.gen(function* () {
           try: () => decodeJwt(token),
           catch: () => new CloudChatError({ reason: "authentication" }),
         });
-        const parsedClaims = yield* decodeClaims(claims).pipe(
-          Effect.mapError(() => new CloudChatError({ reason: "authentication" })),
-        );
+        const parsedClaims = yield* decodeClaims(claims).pipe(cloudFailure("authentication"));
         const accountId = parsedClaims["https://api.openai.com/auth"].chatgpt_account_id;
         if (expectedAccount !== null && accountId !== expectedAccount)
           return yield* new CloudChatError({ reason: "accountChanged" });
@@ -354,10 +360,7 @@ const make = Effect.gen(function* () {
               HttpClientRequest.setHeader("X-OpenAI-Product-Sku", "codex"),
             ),
           )
-          .pipe(
-            Effect.timeout("20 seconds"),
-            Effect.mapError(() => new CloudChatError({ reason: "connection" })),
-          );
+          .pipe(Effect.timeout("20 seconds"), cloudFailure("connection"));
         if (response.status !== 200) return yield* new CloudChatError({ reason: "connection" });
         const page = yield* response.json.pipe(
           Effect.flatMap(
@@ -368,7 +371,7 @@ const make = Effect.gen(function* () {
               }),
             ),
           ),
-          Effect.mapError(() => new CloudChatError({ reason: "protocol" })),
+          cloudFailure("protocol"),
         );
         destinations.push(
           ...page.data.map((config) => ({
@@ -456,11 +459,7 @@ const make = Effect.gen(function* () {
       cursor: cursor ?? null,
       sortDirection,
       itemsView,
-    }).pipe(
-      Effect.flatMap((value) =>
-        decodeTurns(value).pipe(Effect.mapError(() => new CloudChatError({ reason: "protocol" }))),
-      ),
-    );
+    }).pipe(Effect.flatMap((value) => decodeTurns(value).pipe(cloudFailure("protocol"))));
   let cachedAccount: string | null = null;
   type Summary = {
     title: string;
@@ -488,9 +487,7 @@ const make = Effect.gen(function* () {
           threadId: destination.existingThreadId,
           includeTurns: false,
         });
-        const { thread } = yield* decodeCloudThread(response).pipe(
-          Effect.mapError(() => new CloudChatError({ reason: "protocol" })),
-        );
+        const { thread } = yield* decodeCloudThread(response).pipe(cloudFailure("protocol"));
         if (
           thread.id !== destination.existingThreadId ||
           thread.canAcceptDirectInput === false ||
@@ -510,7 +507,7 @@ const make = Effect.gen(function* () {
       return yield* CodexCloudTransport.open({
         token: auth.token,
         destination: verified,
-      }).pipe(Effect.mapError(() => new CloudChatError({ reason: "connection" })));
+      }).pipe(cloudFailure("connection"));
     }),
     interrupt: Effect.fn("CodexCloudChats.interrupt")((input) =>
       withCloud(input.accountId, (request) =>
@@ -530,9 +527,7 @@ const make = Effect.gen(function* () {
             threadId: input.threadId,
             includeTurns: false,
           });
-          const { thread } = yield* decodeCloudThread(response).pipe(
-            Effect.mapError(() => new CloudChatError({ reason: "protocol" })),
-          );
+          const { thread } = yield* decodeCloudThread(response).pipe(cloudFailure("protocol"));
           const environment = thread.environments[0];
           if (
             thread.id !== input.threadId ||
@@ -585,13 +580,7 @@ const make = Effect.gen(function* () {
             sourceKinds: [],
             useStateDbOnly: true,
             sortKey: "created_at",
-          }).pipe(
-            Effect.flatMap((value) =>
-              decodeThreads(value).pipe(
-                Effect.mapError(() => new CloudChatError({ reason: "protocol" })),
-              ),
-            ),
-          );
+          }).pipe(Effect.flatMap((value) => decodeThreads(value).pipe(cloudFailure("protocol"))));
           const visible = page.data.filter(
             (t) => !t.ephemeral && !t.parentThreadId && t.threadSource !== "chatgpt_hidden",
           );

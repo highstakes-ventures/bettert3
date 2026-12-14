@@ -23,6 +23,11 @@ fragment PullRequestActionSummary on PullRequest {
   autoMergeRequest {
     mergeMethod
   }
+  isInMergeQueue
+  mergeQueueEntry {
+    state
+    position
+  }
 }
 
 mutation AddReviewThreadReply($threadId: ID!, $body: String!) {
@@ -160,16 +165,9 @@ mutation DisableStackAutoMerge($pullRequestId: ID!) {
   }
 }
 
-fragment PullRequestMergeQueueSummary on MergeQueueEntry {
-  state
-  position
-  estimatedTimeToMerge
-}
-
 mutation EnqueuePullRequest($input: EnqueuePullRequestInput!) {
   enqueuePullRequest(input: $input) {
     mergeQueueEntry {
-      ...PullRequestMergeQueueSummary
       pullRequest {
         ...PullRequestActionSummary
       }
