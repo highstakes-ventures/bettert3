@@ -1,9 +1,6 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   isThreadWorking,
   resolveInboxThreadSection,
@@ -15,7 +12,6 @@ import {
   threadListPlacement,
   threadListVisibility,
 } from "@t3tools/client-runtime/state/thread-list-policy";
-import { threadMatchesSection } from "@t3tools/client-runtime/state/thread-sections";
 import type { EnvironmentId, ThreadGroup } from "@t3tools/contracts";
 
 import {
@@ -40,8 +36,6 @@ interface BetterT3SidebarOptimisticDrop {
 interface BetterT3SidebarThreadPartitionInput {
   readonly timerThreadKeys: ReadonlySet<string>;
   readonly todoThreadKeys: ReadonlySet<string>;
-  readonly sectionFilter: string | null;
-  readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly threads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
@@ -80,12 +74,10 @@ export function createBetterT3SidebarPartitioner(
       scopedProjectKeys: input.scopedProjectKeys,
       delegatedUnderParent: input.delegatedUnderParent,
       visibility: (thread) =>
-        threadMatchesSection(input.sectionFilter, input.projectByKey, thread)
-          ? threadListVisibility(thread, {
-              automaticEnvironmentId: input.primaryEnvironmentId,
-              todoThreadKeys: input.todoThreadKeys,
-            })
-          : "hide",
+        threadListVisibility(thread, {
+          automaticEnvironmentId: input.primaryEnvironmentId,
+          todoThreadKeys: input.todoThreadKeys,
+        }),
       snoozeEnvironmentIds: input.serverConfigs,
       settlementEnvironmentIds: input.serverConfigs,
       workingShelfEnabled: input.workingShelfEnabled,

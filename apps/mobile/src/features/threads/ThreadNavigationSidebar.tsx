@@ -83,7 +83,6 @@ import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
 import { useThreadRowLayout } from "./thread-row-layout";
 import {
-  ThreadListV2SectionControl,
   ThreadListV2TimerShelfHeader,
   renderThreadListV2ProjectFolderRow,
   ThreadListV2PendingRow,
@@ -321,8 +320,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
-    sectionGrouping,
-    collapsedThreadSections,
     timerShelfExpanded,
     toggleTimerShelf,
     settledShelfExpanded,
@@ -375,9 +372,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
-    sectionProjects: projects,
-    sectionGrouping,
-    collapsedThreadSections,
     timerThreadKeys,
     timerShelfExpanded,
     threads: launchingThreads,
@@ -552,9 +546,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
     switch (item.type) {
-      case "v2-section":
-      case "v2-section-view":
-        return <ThreadListV2SectionControl item={item} />;
       case "v2-shelf-spacer":
         return <ThreadListV2ShelfSpacer store={shelfAnchor.store} />;
       case "v2-pending": {

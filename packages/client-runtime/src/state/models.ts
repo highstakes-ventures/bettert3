@@ -248,7 +248,6 @@ export interface EnvironmentThreadShell {
   readonly autoSettleDisabledAt?: string | null;
   readonly pinOrderKey: string | null;
   readonly activeOrderKey: string | null;
-  readonly sectionId?: string | null;
   readonly activeOrderAt?: string | null;
   readonly group?: OrchestrationV2ThreadShell["group"];
   readonly pullRequests: ReadonlyArray<import("@t3tools/contracts").ThreadPullRequestLink>;
@@ -437,7 +436,6 @@ export function presentThreadShell(
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),
     pinOrderKey: thread.pinOrderKey ?? null,
     activeOrderKey: thread.activeOrderKey ?? null,
-    sectionId: thread.sectionId ?? null,
     ...(thread.activeOrderAt === undefined
       ? {}
       : { activeOrderAt: nullableIso(thread.activeOrderAt) }),

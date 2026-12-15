@@ -7,7 +7,6 @@ import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-  ProjectId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -73,24 +72,6 @@ export const resolveProviderSessionId = Effect.fn("Orchestrator.providerSessionI
         });
   },
 );
-
-export function validateThreadSection(
-  projects: ProjectStore.ProjectStoreV2["Service"],
-  projectId: ProjectId,
-  sectionId: string | null | undefined,
-) {
-  if (sectionId == null) return Effect.void;
-  return projects
-    .get(projectId)
-    .pipe(
-      Effect.flatMap((project) =>
-        Option.isNone(project) ||
-        !project.value.sections?.some((section) => section.id === sectionId)
-          ? Effect.fail("The section does not belong to this thread's project.")
-          : Effect.void,
-      ),
-    );
-}
 
 export function validateCloudThreadCreate(
   command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
@@ -190,21 +171,16 @@ export const validateThreadProjectMove = Effect.fn("Orchestrator.validateThreadP
     ) {
       return yield* Effect.fail("Stop all chat work before moving it to another project.");
     }
-    return target.value.sections?.some((section) => section.id === input.thread.sectionId)
-      ? input.thread.sectionId
-      : null;
   },
 );
 
 export function applyThreadProjectMove(
   thread: OrchestrationV2AppThread,
   command: Extract<OrchestrationV2Command, { readonly type: "thread.project.move" }>,
-  movedSectionId: OrchestrationV2AppThread["sectionId"],
 ): OrchestrationV2AppThread {
   return {
     ...thread,
     projectId: command.targetProjectId,
-    sectionId: movedSectionId,
     ...(thread.linkedPullRequest
       ? {
           linkedPullRequest: {

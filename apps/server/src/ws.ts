@@ -3011,7 +3011,6 @@ export const layerWsRpc = (
                     Effect.flatMap((workspaceStrategy) =>
                       ThreadMessageIntake.launchThread({
                         commandId: input.commandId,
-                        ...(input.sectionId === undefined ? {} : { sectionId: input.sectionId }),
                         ...(input.runDestination ? { runDestination: input.runDestination } : {}),
                         ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
                         ...(input.reuseExistingThread === undefined

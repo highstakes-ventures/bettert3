@@ -801,7 +801,6 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 jumpLabel={null}
                 snoozeShortcutLabel={null}
                 currentEnvironmentId={environmentId}
-                onSectionChange={noop}
                 environmentLabel={
                   showsEnvironments && sample.remote
                     ? gt({ context: "sample computer name" })`Studio Mac`

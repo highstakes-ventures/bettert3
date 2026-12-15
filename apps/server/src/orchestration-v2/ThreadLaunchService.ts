@@ -106,7 +106,6 @@ export interface ThreadLaunchInitialMessage {
 export interface ThreadLaunchInput {
   readonly automationOrigin?: import("@t3tools/contracts").OrchestrationV2AppThread["automationOrigin"];
   readonly runDestination?: CodexCloudDestination;
-  readonly sectionId?: string | null;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
@@ -1661,7 +1660,6 @@ const make = Effect.gen(function* () {
               threadId: candidateThreadId,
               projectId: input.projectId,
               title: input.title,
-              sectionId: input.sectionId ?? null,
               ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
               modelSelection: input.modelSelection,
               runtimeMode: input.runtimeMode,

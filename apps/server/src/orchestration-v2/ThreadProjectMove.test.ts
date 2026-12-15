@@ -208,29 +208,6 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("clears a stale section while preserving the rest of the chat", () =>
-  Effect.gen(function* () {
-    const { orchestrator, projections } = yield* seed;
-    const projection = yield* projections.getThreadProjection(threadId);
-    yield* projections.apply({
-      id: EventId.make("historical-section"),
-      type: "thread.metadata-updated",
-      threadId,
-      occurredAt: yield* DateTime.now,
-      payload: { ...projection.thread, sectionId: "removed-project-section" },
-    });
-    const before = yield* projections.getThreadProjection(threadId);
-    yield* orchestrator.dispatch(move);
-    const after = yield* projections.getThreadProjection(threadId);
-    assert.deepEqual(after.thread, {
-      ...before.thread,
-      projectId: targetProjectId,
-      sectionId: null,
-    });
-    assert.deepEqual(after.messages, before.messages);
-  }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
 it.effect("rejects queued work instead of rebinding a provider execution", () =>
   Effect.gen(function* () {
     const { orchestrator, projections } = yield* seed;

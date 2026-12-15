@@ -79,7 +79,6 @@ import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout } from "../threads/thread-row-layout";
 import {
-  ThreadListV2SectionControl,
   ThreadListV2TimerShelfHeader,
   renderThreadListV2ProjectFolderRow,
   ThreadListV2PendingRow,
@@ -471,8 +470,6 @@ export function HomeScreen(props: HomeScreenProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
-    sectionGrouping,
-    collapsedThreadSections,
     timerShelfExpanded,
     toggleTimerShelf,
     settledShelfExpanded,
@@ -526,9 +523,6 @@ export function HomeScreen(props: HomeScreenProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
-    sectionProjects: props.projects,
-    sectionGrouping,
-    collapsedThreadSections,
     timerThreadKeys,
     timerShelfExpanded,
     threads: props.threads,
@@ -670,9 +664,6 @@ export function HomeScreen(props: HomeScreenProps) {
   const renderV2Item = ({ item }: { readonly item: HomeListItem }) => {
     if (item.type === "v2-shelf-spacer") {
       return <ThreadListV2ShelfSpacer store={shelfAnchor.store} />;
-    }
-    if (item.type === "v2-section" || item.type === "v2-section-view") {
-      return <ThreadListV2SectionControl item={item} />;
     }
     if (item.type === "v2-pending") {
       const pendingScopeKey = scopedProjectKey(

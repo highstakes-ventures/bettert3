@@ -1,9 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import { resolveThreadSection } from "@t3tools/client-runtime/state/thread-sections";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import type {
   CodexCloudDestination,
@@ -23,7 +19,6 @@ import { ThreadExecutionIcon, executionLocationLabel } from "~/components/Thread
 import { ThreadRefinementIndicator } from "~/components/ThreadStatusIndicators";
 import { ConvertChatToTodoButton } from "~/components/chat/ConvertChatToTodoButton";
 import { ThreadAutomationsIndicator } from "~/components/chat/ThreadAutomationsPanel";
-import { ThreadSectionPicker } from "~/components/sidebar/ThreadSections";
 import { MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useEnvironmentQuery } from "~/state/query";
@@ -148,11 +143,8 @@ export function useSidebarThreadRowStatus(
 export function SidebarDecoratedThreadTitle(props: {
   preview: boolean | undefined;
   thread: EnvironmentThreadShell;
-  threadRef: ScopedThreadRef;
   currentEnvironmentId: string | null;
   environmentMachine: EnvironmentMachineKind;
-  project: EnvironmentProject | null;
-  onSectionChange: (threadRef: ScopedThreadRef, sectionId: string | null) => void;
   title: ReactNode;
 }) {
   if (props.preview) return <>{props.title}</>;
@@ -179,13 +171,6 @@ export function SidebarDecoratedThreadTitle(props: {
         threadId={props.thread.id}
         size="icon-micro"
       />
-      {props.project ? (
-        <ThreadSectionPicker
-          project={props.project}
-          section={resolveThreadSection(props.project, props.thread)}
-          onChange={(id) => props.onSectionChange(props.threadRef, id)}
-        />
-      ) : null}
     </>
   );
 }

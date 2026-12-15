@@ -27,9 +27,6 @@ export interface PersistedUiState {
   projectOrderCwds?: string[];
   defaultAdvertisedEndpointKey?: string | null;
   sidebarProjectScopeKey?: string | null;
-  sidebarThreadGrouping?: string;
-  sidebarSectionFilter?: string | null;
-  collapsedThreadSections?: string[];
   sidebarProjectScopeKeys?: string[];
   pullRequestMergeMethod?: string;
 }
@@ -37,9 +34,6 @@ export interface PersistedUiState {
 export interface UiProjectState {
   projectExpandedById: Record<string, boolean>;
   projectOrder: string[];
-  sidebarThreadGrouping: "chats" | "section";
-  sidebarSectionFilter: string | null;
-  collapsedThreadSections: string[];
   sidebarProjectScopeKeys: string[];
 }
 
@@ -61,9 +55,6 @@ export interface UiState
 const initialState: UiState = {
   projectExpandedById: {},
   projectOrder: [],
-  sidebarThreadGrouping: "chats",
-  sidebarSectionFilter: null,
-  collapsedThreadSections: [],
   sidebarProjectScopeKeys: [],
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
@@ -150,9 +141,6 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     projectOrder,
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
     defaultAdvertisedEndpointKey: sanitizeOptionalKey(parsed.defaultAdvertisedEndpointKey),
-    sidebarThreadGrouping: parsed.sidebarThreadGrouping === "section" ? "section" : "chats",
-    sidebarSectionFilter: sanitizeOptionalKey(parsed.sidebarSectionFilter),
-    collapsedThreadSections: sanitizeStringArray(parsed.collapsedThreadSections),
     sidebarProjectScopeKeys: sanitizeStringArray(
       parsed.sidebarProjectScopeKeys ?? [parsed.sidebarProjectScopeKey],
     ),
@@ -196,9 +184,6 @@ export function persistState(state: UiState): void {
         projectOrder: state.projectOrder,
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
-        sidebarThreadGrouping: state.sidebarThreadGrouping,
-        sidebarSectionFilter: state.sidebarSectionFilter,
-        collapsedThreadSections: state.collapsedThreadSections,
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
         // Older clients read only this field.
         sidebarProjectScopeKey:
@@ -379,9 +364,6 @@ interface UiStateStore extends UiState {
   markThreadVisited: (threadId: string, visitedAt: string) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
-  setSidebarThreadGrouping: (grouping: "chats" | "section") => void;
-  setSidebarSectionFilter: (filter: string | null) => void;
-  toggleThreadSection: (key: string) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
@@ -400,14 +382,6 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => markThreadUnread(state, threadId, latestTurnCompletedAt)),
   setDefaultAdvertisedEndpointKey: (key) =>
     set((state) => setDefaultAdvertisedEndpointKey(state, key)),
-  setSidebarThreadGrouping: (sidebarThreadGrouping) => set({ sidebarThreadGrouping }),
-  setSidebarSectionFilter: (sidebarSectionFilter) => set({ sidebarSectionFilter }),
-  toggleThreadSection: (key) =>
-    set((state) => ({
-      collapsedThreadSections: state.collapsedThreadSections.includes(key)
-        ? state.collapsedThreadSections.filter((entry) => entry !== key)
-        : [...state.collapsedThreadSections, key],
-    })),
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),

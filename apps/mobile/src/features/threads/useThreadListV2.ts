@@ -60,7 +60,6 @@ export function useThreadListV2SnoozePresets(
 function threadListMinute(now: string) {
   return `${now.slice(0, 16)}:00.000Z`;
 }
-type ListInput = Parameters<typeof buildThreadListV2ListItems>[0];
 type LayoutInput = Parameters<typeof buildThreadListV2Items>[0];
 
 const EMPTY_ENVIRONMENT_IDS: ReadonlySet<EnvironmentId> = new Set();
@@ -165,9 +164,6 @@ function observeInbox(
  * its own memo boundary to preserve the list's identity during unrelated navigation renders.
  */
 export function useThreadListV2(input: {
-  readonly sectionProjects?: NonNullable<ListInput["sectionProjects"]>;
-  readonly sectionGrouping?: boolean;
-  readonly collapsedThreadSections?: readonly string[];
   readonly timerThreadKeys?: ReadonlySet<string>;
   readonly timerShelfExpanded?: boolean;
   readonly threads: LayoutInput["threads"];
@@ -396,15 +392,6 @@ export function useThreadListV2(input: {
         (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
     );
   }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
-  const scopedProjectKeys = useMemo(
-    () =>
-      input.projectRefs == null
-        ? null
-        : new Set(
-            input.projectRefs.map((ref) => scopedProjectKey(ref.environmentId, ref.projectId)),
-          ),
-    [input.projectRefs],
-  );
   const visibleReorderMask = visibleReorderSupportMask(
     layout.items,
     input.pinReorderEnvironmentIds,
@@ -418,14 +405,6 @@ export function useThreadListV2(input: {
     );
     return buildThreadListV2ListItems({
       items: layout.items,
-      sectionProjects: (input.sectionProjects ?? []).filter(
-        (project) =>
-          (input.environmentId === null || project.environmentId === input.environmentId) &&
-          (scopedProjectKeys === null ||
-            scopedProjectKeys.has(scopedProjectKey(project.environmentId, project.id))),
-      ),
-      sectionGrouping: input.sectionGrouping,
-      collapsedThreadSections: input.collapsedThreadSections,
       timerCount: layout.timerCount,
       timerShelfExpanded: input.timerShelfExpanded,
       timerShelfHeaderIndex: layout.timerShelfHeaderIndex,
@@ -451,11 +430,6 @@ export function useThreadListV2(input: {
       resolve: messages,
     });
   }, [
-    input.sectionProjects,
-    input.sectionGrouping,
-    input.collapsedThreadSections,
-    scopedProjectKeys,
-    input.environmentId,
     input.timerShelfExpanded,
     layout,
     pendingTasks,

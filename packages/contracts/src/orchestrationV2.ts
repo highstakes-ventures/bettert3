@@ -3707,7 +3707,6 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("thread.create"),
     automationOrigin: OrchestrationV2AppThread.fields.automationOrigin,
     runDestination: BetterT3ThreadFields.threadFields.runDestination,
-    sectionId: BetterT3ThreadFields.threadFields.sectionId,
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     threadId: ThreadId,
@@ -3894,7 +3893,6 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),
-    sectionId: BetterT3ThreadFields.threadFields.sectionId,
     commandId: CommandId,
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -4672,7 +4670,6 @@ export type OrchestrationV2ArchivedShellSnapshot = typeof OrchestrationV2Archive
 
 export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   runDestination: BetterT3ThreadFields.threadFields.runDestination,
-  sectionId: BetterT3ThreadFields.threadFields.sectionId,
   commandId: CommandId,
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   threadId: Schema.optional(ThreadId),

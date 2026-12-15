@@ -22,13 +22,6 @@ export function metadataCommand(input: {
   switch (input.action) {
     case "move_to_project":
       throw new Error("Project moves are dispatched through ThreadLifecycleService.");
-    case "set_section":
-      return {
-        type: "thread.metadata.update",
-        commandId: input.commandId,
-        threadId: input.threadId,
-        sectionId: input.update.sectionId!,
-      };
     case "link_pull_request":
       return {
         type: "thread.metadata.update",

@@ -373,20 +373,6 @@ describe.each([
     );
   });
 
-  it("keeps the chosen section when opening a new or reusable draft", async () => {
-    testState.reset(draft);
-    const projectRef = { environmentId: "environment-ssh", projectId: "project-remote" } as never;
-    const pending = useNewThreadHandler()(projectRef, { sectionId: "research" });
-    testState.completeProjectFileRead(null);
-    const opened = await pending;
-    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
-      "remote-project",
-      projectRef,
-      opened!.draftId,
-      expect.objectContaining({ sectionId: "research" }),
-    );
-  });
-
   it("opens the draft before the project file is read, then applies its workspace default", async () => {
     testState.reset(draft, { envMode: null, startFromOrigin: false });
     const opened = await useNewThreadHandler()({

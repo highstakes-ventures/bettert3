@@ -17,10 +17,7 @@ import {
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  resolveThreadProviderStack,
-  type EnvironmentProject,
-} from "@t3tools/client-runtime/state/models";
+import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import {
   filterSearchableThreads,
   threadSearchMatchKey,
@@ -75,7 +72,6 @@ import {
 } from "./threadOrder";
 import {
   betterT3ThreadListV2ItemsAreEqual,
-  buildBetterT3SectionActiveListItems,
   buildBetterT3TimerItems,
   buildBetterT3TimerShelfListItems,
   filterBetterT3VisibleThreads,
@@ -553,9 +549,6 @@ function resolveThreadListV2ItemTimeLabel(
 }
 
 export function buildThreadListV2ListItems(input: {
-  readonly sectionProjects?: readonly EnvironmentProject[];
-  readonly sectionGrouping?: boolean;
-  readonly collapsedThreadSections?: readonly string[];
   readonly timerCount?: number;
   readonly timerShelfExpanded?: boolean;
   readonly timerShelfHeaderIndex?: number | null;
@@ -643,7 +636,7 @@ export function buildThreadListV2ListItems(input: {
     ...pendingItems,
     ...(input.projectFolders != null
       ? spliceProjectFolderListItems(threadItems, activeEnd, input.projectFolders, shelfDisabled)
-      : buildBetterT3SectionActiveListItems(threadItems.slice(0, activeEnd), input)),
+      : threadItems.slice(0, activeEnd)),
     ...buildBetterT3TimerShelfListItems(threadItems, {
       ...input,
       timerEnd,

@@ -59,7 +59,6 @@ export const THREAD_SHELL_WIRE_POLICY = {
   backgroundWorkflowId: "keep",
   executionDestination: "keep",
   runDestination: "keep",
-  sectionId: "keep",
   completedRunDurationMs: "keep",
   activityRunExecutionStartedAt: "keep",
   createdBy: { default: "user" },
@@ -137,7 +136,6 @@ export const THREAD_SHELL_WIRE_POLICY = {
 } as const satisfies ShellWirePolicy<ThreadShellEncoded, ThreadShellDerivedKey>;
 
 export const PROJECT_SHELL_WIRE_POLICY = {
-  sections: "keep",
   id: "keep",
   title: "keep",
   hasCustomTitle: "keep",

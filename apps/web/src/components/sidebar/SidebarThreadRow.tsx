@@ -648,7 +648,6 @@ type SidebarThreadRowProps = {
   jumpLabel: string | null;
   snoozeShortcutLabel: string | null;
   currentEnvironmentId: string | null;
-  onSectionChange: (threadRef: ScopedThreadRef, sectionId: string | null) => void;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
   project: EnvironmentProject | null;
@@ -1501,11 +1500,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <SidebarDecoratedThreadTitle
       preview={props.preview}
       thread={thread}
-      threadRef={threadRef}
       currentEnvironmentId={props.currentEnvironmentId}
       environmentMachine={props.environmentMachine}
-      project={props.project}
-      onSectionChange={props.onSectionChange}
       title={title}
     />
   );

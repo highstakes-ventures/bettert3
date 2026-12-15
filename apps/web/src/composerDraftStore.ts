@@ -1854,8 +1854,7 @@ function createDraftThreadState(
       ? (existingThread?.startFromOrigin ?? false)
       : options.startFromOrigin;
   const environmentSelection =
-    options?.environmentSelection ??
-    (options?.sectionId != null ? "manual" : existingThread?.environmentSelection);
+    options?.environmentSelection ?? existingThread?.environmentSelection;
   const checkoutPullRequest = resolveCheckoutPullRequest(
     existingThread,
     options?.checkoutPullRequest,
@@ -3238,7 +3237,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 : options.startFromOrigin;
             const environmentSelection =
               options.environmentSelection ??
-              (options.branch != null || options.worktreePath != null || options.sectionId != null
+              (options.branch != null || options.worktreePath != null
                 ? "manual"
                 : existing.environmentSelection);
             const checkoutPullRequest = resolveCheckoutPullRequest(

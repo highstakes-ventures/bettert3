@@ -125,14 +125,7 @@ import {
   type SidebarRowLayout,
   type SidebarRowToken,
 } from "@t3tools/client-runtime/thread-row-layout";
-import {
-  ThreadListV2SectionBadge,
-  useThreadListV2SectionRow,
-} from "../../bettert3/ThreadListSectionControls";
-export {
-  ThreadListV2SectionControl,
-  ThreadListV2TimerShelfHeader,
-} from "../../bettert3/ThreadListSectionControls";
+export { ThreadListV2TimerShelfHeader } from "../../bettert3/ThreadListSectionControls";
 
 interface StatusLabel {
   // Null when the icon and timer carry the status on their own.
@@ -1175,11 +1168,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onStartMultiSelect,
     onToggleMultiSelect,
   } = props;
-  const { section, sectionMenuItems, handleSectionMenuAction } = useThreadListV2SectionRow(
-    props.project,
-    thread,
-    props.canOperateThread,
-  );
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const selectionMode = props.selectionMode === true;
@@ -1528,7 +1516,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       },
     ];
     const organizeBase: MenuAction[] = [
-      ...sectionMenuItems,
       ...(canMoveWorkspace
         ? [
             {
@@ -1652,7 +1639,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     );
   }, [
     autoSettleMenuItems,
-    sectionMenuItems,
     canShareWithGuest,
     canContinueElsewhere,
     canMoveWorkspace,
@@ -1673,7 +1659,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   ]);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
-      if (handleSectionMenuAction(nativeEvent.event)) return;
       if (nativeEvent.event === "select") {
         onStartMultiSelect?.(thread);
         return;
@@ -1756,7 +1741,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       gt,
       m,
       onNewThreadOnBranch,
-      handleSectionMenuAction,
       onStartMultiSelect,
       thread,
       navigation,
@@ -2223,7 +2207,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             >
               {thread.title}
             </Text>
-            <ThreadListV2SectionBadge section={section} />
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(

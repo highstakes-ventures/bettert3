@@ -1639,8 +1639,6 @@ export function useComposerSend(input: ComposerSendInput) {
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
                       ...resolveCreateThreadBetterT3Fields(
-                        activeProject,
-                        draftThread,
                         input.runDestination,
                         activeThreadBranch,
                         activeThread.worktreePath,

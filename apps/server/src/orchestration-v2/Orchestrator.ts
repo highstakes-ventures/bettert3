@@ -4469,9 +4469,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* mapDispatchError(command)(CloudExecution.validateCloudThreadCreate(command));
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
-    yield* mapDispatchError(command)(
-      CloudExecution.validateThreadSection(projects, command.projectId, command.sectionId),
-    );
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
     const group =
       command.group !== undefined &&
@@ -4486,7 +4483,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       creationSource: command.creationSource,
       id: command.threadId,
       projectId: command.projectId,
-      sectionId: command.sectionId ?? null,
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
       providerInstanceId: command.modelSelection.instanceId,
@@ -4888,21 +4884,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} is deleted.`,
       });
     }
-    const movedSectionId =
-      command.type === "thread.project.move"
-        ? yield* mapDispatchError(command)(
-            CloudExecution.validateThreadProjectMove({
-              command,
-              thread,
-              projects,
-              fileSystem,
-              projectionStore,
-              isActiveRun,
-              latestExecutedRun,
-              derivePendingBackgroundWork,
-            }),
-          )
-        : thread.sectionId;
+    if (command.type === "thread.project.move") {
+      yield* mapDispatchError(command)(
+        CloudExecution.validateThreadProjectMove({
+          command,
+          thread,
+          projects,
+          fileSystem,
+          projectionStore,
+          isActiveRun,
+          latestExecutedRun,
+          derivePendingBackgroundWork,
+        }),
+      );
+    }
     if (
       command.type === "thread.pull-request.watch" &&
       command.watching &&
@@ -4955,11 +4950,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} was stopped.`,
         });
       }
-    }
-    if (command.type === "thread.metadata.update" && command.sectionId !== undefined) {
-      yield* mapDispatchError(command)(
-        CloudExecution.validateThreadSection(projects, thread.projectId, command.sectionId),
-      );
     }
     if (command.type === "thread.group.set") {
       const sameGroup = (group: ThreadGroup | null | undefined) =>
@@ -5733,7 +5723,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           };
         }
         case "thread.project.move":
-          return CloudExecution.applyThreadProjectMove(thread, command, movedSectionId);
+          return CloudExecution.applyThreadProjectMove(thread, command);
         case "thread.workspace.move":
           return {
             ...thread,
@@ -5762,7 +5752,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
-            ...(command.sectionId === undefined ? {} : { sectionId: command.sectionId }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&

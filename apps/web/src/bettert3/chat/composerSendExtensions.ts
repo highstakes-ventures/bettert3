@@ -106,21 +106,15 @@ export function validateCloudRunDestinationSend(
 }
 
 export function resolveCreateThreadBetterT3Fields(
-  activeProject: { readonly sections?: ReadonlyArray<{ readonly id: string }> | undefined },
-  draftThread: { readonly sectionId?: string | null | undefined } | null | undefined,
   runDestination: CodexCloudDestination | null,
   activeThreadBranch: string | null,
   worktreePath: string | null,
 ): {
-  readonly sectionId: string | null;
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly runDestination?: CodexCloudDestination;
 } {
   return {
-    sectionId: activeProject.sections?.some((section) => section.id === draftThread?.sectionId)
-      ? (draftThread?.sectionId ?? null)
-      : null,
     branch: runDestination ? null : activeThreadBranch,
     worktreePath: runDestination ? null : worktreePath,
     ...(runDestination ? { runDestination } : {}),

@@ -99,7 +99,6 @@ export function fromProjection(
     ...(projection.thread.runDestination === undefined
       ? {}
       : { runDestination: projection.thread.runDestination }),
-    sectionId: projection.thread.sectionId ?? null,
     // Imported run dates can be ordering fallbacks. Cloud retains timing authority
     // even after a native run becomes the latest run.
     completedRunDurationMs: projection.runs.some((run) =>
@@ -145,7 +144,6 @@ export function fromState(state: ShellFeatureState) {
     ...(state.thread.runDestination === undefined
       ? {}
       : { runDestination: state.thread.runDestination }),
-    sectionId: state.thread.sectionId ?? null,
     completedRunDurationMs: state.completedRunDurationMs,
     activityRunExecutionStartedAt: state.activityRunExecutionStartedAt,
     ...(state.hasEmailReview ? { hasEmailReview: true } : {}),

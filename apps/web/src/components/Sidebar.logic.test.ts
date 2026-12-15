@@ -81,8 +81,6 @@ function sidebarPartition(
     todoThreadKeys,
     primaryEnvironmentId: localEnvironmentId,
     timerThreadKeys: new Set(),
-    sectionFilter: null,
-    projectByKey: new Map(),
     delegatedUnderParent: new Set(),
     serverConfigs: new Map(),
     connectedEnvironmentIds: [],

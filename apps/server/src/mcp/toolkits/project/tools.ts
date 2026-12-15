@@ -149,9 +149,6 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       }),
     ),
     title: TrimmedNonEmptyString,
-    sectionId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).annotate({
-      description: "Section id belonging to the destination project. Omit for No section.",
-    }),
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     runtimeMode: Schema.optional(RuntimeMode),

@@ -6,7 +6,6 @@ export const threadFields = {
   /** Original automatic kickoff. Null means automatic with unknown historical origin. */
   automationOrigin: Schema.optional(Schema.NullOr(Schema.Literals(["t3", "external"]))),
   runDestination: Schema.optional(CodexCloudDestination),
-  sectionId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** The user opened this ticket's chat for human refinement. Survives settlement. */
   refinementOpened: Schema.optional(Schema.Boolean),
 };
@@ -33,7 +32,6 @@ export const threadShellFields = {
   /** Actual attached runtime, not the thread's requested runDestination. */
   executionDestination: providerSessionFields.executionDestination,
   runDestination: threadFields.runDestination,
-  sectionId: threadFields.sectionId,
   /** Sum of settled execution. Null when imported history requires Cloud timing. */
   completedRunDurationMs: Schema.optional(Schema.NullOr(NonNegativeInt)),
   /** Provider start of the activity run, without a wake's inherited work start. */

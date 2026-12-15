@@ -10,7 +10,6 @@ import {
 } from "./Sidebar.logic";
 
 import { appendSidebarTimerShelf } from "../bettert3/sidebar/sidebarDragExtensions";
-export { resolveSidebarCategoryTarget } from "../bettert3/sidebar/sidebarDragExtensions";
 
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };

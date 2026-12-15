@@ -78,13 +78,11 @@ interface NewThreadWorkspaceOptions {
   worktreePath?: string | null;
   envMode?: DraftThreadEnvMode;
   startFromOrigin?: boolean;
-  sectionId?: string | null;
   workspaceExplicit?: boolean;
 }
 
 function pickExplicitWorkspaceOptions(options: NewThreadWorkspaceOptions | undefined) {
   const workspace = {
-    ...(options?.sectionId !== undefined ? { sectionId: options.sectionId } : {}),
     ...(options?.branch !== undefined ? { branch: options.branch } : {}),
     ...(options?.worktreePath !== undefined ? { worktreePath: options.worktreePath } : {}),
     ...(options?.envMode !== undefined ? { envMode: options.envMode } : {}),
@@ -117,7 +115,6 @@ export function createNewThreadHandler(router: AnyRouter) {
       worktreePath?: string | null;
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
-      sectionId?: string | null;
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
@@ -293,11 +290,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     const hasEnvModeOption = options?.envMode !== undefined;
     const hasStartFromOriginOption = options?.startFromOrigin !== undefined;
     const hasExplicitWorkspaceOption =
-      options?.sectionId !== undefined ||
-      hasBranchOption ||
-      hasWorktreePathOption ||
-      hasEnvModeOption ||
-      hasStartFromOriginOption;
+      hasBranchOption || hasWorktreePathOption || hasEnvModeOption || hasStartFromOriginOption;
     const group = options?.group;
     const storedDraftThread = getDraftSessionByLogicalProjectKey(logicalProjectKey, group?.id);
     const storedDraftThreadRef = storedDraftThread
@@ -412,7 +405,6 @@ export function createNewThreadHandler(router: AnyRouter) {
       !composerDraftHasUserContent(getComposerDraft(currentRouteTarget.draftId))
     ) {
       if (
-        options?.sectionId !== undefined ||
         hasBranchOption ||
         hasWorktreePathOption ||
         hasEnvModeOption ||
@@ -445,7 +437,6 @@ export function createNewThreadHandler(router: AnyRouter) {
         isProjectMissing,
         threadId,
         createdAt,
-        ...(options?.sectionId === undefined ? {} : { sectionId: options.sectionId }),
         branch: options?.branch ?? null,
         worktreePath: options?.worktreePath ?? null,
         envMode: initialEnvMode,

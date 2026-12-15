@@ -1,5 +1,3 @@
-import { ThreadSectionPicker } from "./ThreadSections";
-import { threadSectionKey } from "@t3tools/client-runtime/state/thread-sections";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -126,7 +124,6 @@ export function draftTerminalLabel(
 
 const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   draftId: DraftId;
-  sectionId: string | null;
   composer: ComposerThreadDraftState | null;
   terminalLabel: string | null;
   project: EnvironmentProject | null;
@@ -251,17 +248,6 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
             >
               {props.projectDisplayName}
             </span>
-            {props.project ? (
-              <ThreadSectionPicker
-                project={props.project}
-                section={
-                  props.project.sections?.find((section) => section.id === props.sectionId) ?? null
-                }
-                onChange={(sectionId) =>
-                  useComposerDraftStore.getState().setDraftThreadContext(draftId, { sectionId })
-                }
-              />
-            ) : null}
             <span
               className={cn(
                 "ml-auto flex h-5 min-w-5 shrink-0 items-center justify-end",
@@ -364,7 +350,6 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   projectIconFallbacksByKey?: ReadonlyMap<string, ReadonlyArray<EnvironmentProject>>;
   projectDisplayNameByKey: ReadonlyMap<string, string>;
   scopedProjectKeys?: ReadonlySet<string> | null;
-  sectionFilter?: string | null;
   routeDraftId: string | null;
   layout: SidebarRowLayout;
   onNavigateToDraft: (draftId: DraftId) => void;
@@ -391,12 +376,6 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     if (!session) return [];
     const projectKey = `${session.environmentId}:${session.projectId}`;
     if (props.scopedProjectKeys && !props.scopedProjectKeys.has(projectKey)) return [];
-    if (props.sectionFilter) {
-      const project = props.projectByKey.get(projectKey);
-      const section = project?.sections?.find((section) => section.id === session.sectionId);
-      if (!project || threadSectionKey(project, section?.id ?? null) !== props.sectionFilter)
-        return [];
-    }
     return [{ draftId, session, composer }];
   });
   if (drafts.length === 0) {
@@ -411,7 +390,6 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
           <SidebarDraftRow
             key={draftId}
             draftId={draftId}
-            sectionId={session.sectionId ?? null}
             composer={composer}
             terminalLabel={draftTerminalLabel(session, props.terminalLabels)}
             project={props.projectByKey.get(projectKey) ?? null}

@@ -194,8 +194,6 @@ export interface Preferences {
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
   readonly threadListTimerShelfExpanded?: boolean;
-  readonly threadSectionGrouping?: boolean;
-  readonly collapsedThreadSections?: readonly string[];
   readonly threadListCollapsedProjectFolders?: readonly string[];
   readonly threadListFilters?: ThreadListFilters;
   readonly threadSearchHistory?: ReadonlyArray<string>;
@@ -300,8 +298,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
     threadListTimerShelfExpanded?: boolean;
-    threadSectionGrouping?: boolean;
-    collapsedThreadSections?: readonly string[];
     threadListCollapsedProjectFolders?: readonly string[];
     threadListFilters?: ThreadListFilters;
     threadSearchHistory?: ReadonlyArray<string>;
@@ -508,12 +504,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
     preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;
   }
-  if (typeof parsed.threadSectionGrouping === "boolean")
-    preferences.threadSectionGrouping = parsed.threadSectionGrouping;
-  if (Array.isArray(parsed.collapsedThreadSections))
-    preferences.collapsedThreadSections = parsed.collapsedThreadSections.filter(
-      (key): key is string => typeof key === "string",
-    );
   if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
     preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
   }

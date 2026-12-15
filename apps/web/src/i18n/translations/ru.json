@@ -23707,44 +23707,6 @@
       "v": "v"
     }
   ],
-  "bad8bbecdafdfe0a": "Category",
-  "671c331f4360af73": "Uncategorized",
-  "5ab1d06ff216c8c3": "Could not move chat",
-  "d2d0457d9e1f27bd": "Could not update category",
-  "90a8b1fa959ea030": "Could not save this category. Check the name and connection, then try again.",
-  "389bf0b1de8f2e47": "View: By category, filtered",
-  "6632916a13989732": "View: By category",
-  "1f35145d94258937": "View: Chats, filtered",
-  "c2dca398bd49bf49": "View: Chats",
-  "933e117a3bfb11e2": ["Category: ", ["name"]],
-  "3d6f74da20d1077f": "Category: Uncategorized",
-  "712246d1dcd6b291": ["Category ", ["name"], " in ", ["project"]],
-  "fa4a13d599e4d351": ["Category Uncategorized in ", ["project"]],
-  "f8040c6f1353c880": ["New chat in ", ["name"]],
-  "0f3133b90ef1fab4": "New chat in Uncategorized",
-  "657813e2d07ddac2": ["Manage ", ["name"]],
-  "c97e71ea99179f3b": "Edit category",
-  "d80cc1548a1c8389": "New category",
-  "99a1d9f7402a8172": [
-    "Organize chats in ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "514b081b12954e45": [
-    "New category in ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "8c832a04815bdfdd": "Chats",
-  "9726946cbe35a59c": "By category",
-  "bee5c7e16059fa7f": "All categories",
-  "7f0f51b6153559c6": "Uncategorized",
-  "56eb55c53a019918": "Delete category. Keep chats",
   "919d0d8d212b87a7": ["Add a personal todo, ", ["count"], " open"],
   "d246bb464d2f6eda": "Add a todo",
   "bd552766bcbbe3b3": "Десктопное приложение",

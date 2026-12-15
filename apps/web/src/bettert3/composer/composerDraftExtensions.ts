@@ -42,7 +42,6 @@ export const PersistedAcceptedModelSelection = Schema.Struct({
 });
 
 export const PersistedDraftThreadExtensionFields = {
-  sectionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   runDestination: Schema.optionalKey(Schema.NullOr(CodexCloudDestination)),
 };
 
@@ -51,12 +50,10 @@ export const PersistedComposerDraftStoreExtensionFields = {
 };
 
 export interface DraftSessionExtensionFields {
-  sectionId?: string | null;
   runDestination?: CodexCloudDestination | null;
 }
 
 export interface DraftThreadExtensionOptions {
-  sectionId?: string | null;
   runDestination?: CodexCloudDestination | null;
 }
 
@@ -85,22 +82,15 @@ export interface ComposerDraftStoreExtensionActions {
 export function resolveDraftThreadExtensionFields(
   existingThread: DraftSessionExtensionFields | undefined,
   options: DraftThreadExtensionOptions | undefined,
-  projectChanged: boolean,
+  _projectChanged: boolean,
 ): {
   runDestination: CodexCloudDestination | null;
-  sectionId: string | null;
 } {
   return {
     runDestination:
       options?.runDestination === undefined
         ? (existingThread?.runDestination ?? null)
         : options.runDestination,
-    sectionId:
-      options?.sectionId === undefined
-        ? projectChanged
-          ? null
-          : (existingThread?.sectionId ?? null)
-        : options.sectionId,
   };
 }
 
@@ -108,37 +98,26 @@ export function draftThreadExtensionsEqual(
   left: DraftSessionExtensionFields,
   right: DraftSessionExtensionFields,
 ): boolean {
-  return (
-    left.sectionId === right.sectionId && Equal.equals(left.runDestination, right.runDestination)
-  );
+  return Equal.equals(left.runDestination, right.runDestination);
 }
 
 export function normalizePersistedDraftThreadExtensions(candidateDraftThread: {
-  readonly sectionId?: unknown;
   readonly runDestination?: unknown;
 }): {
-  sectionId: string | null;
   runDestination?: CodexCloudDestination;
 } {
-  return {
-    sectionId:
-      typeof candidateDraftThread.sectionId === "string" ? candidateDraftThread.sectionId : null,
-    ...(isCodexCloudDestination(candidateDraftThread.runDestination)
-      ? { runDestination: candidateDraftThread.runDestination }
-      : {}),
-  };
+  return isCodexCloudDestination(candidateDraftThread.runDestination)
+    ? { runDestination: candidateDraftThread.runDestination }
+    : {};
 }
 
 export function hydrateDraftThreadExtensions(persistedDraftThread: {
   readonly runDestination?: CodexCloudDestination | null | undefined;
-  readonly sectionId?: string | null | undefined;
 }): {
   runDestination: CodexCloudDestination | null;
-  sectionId: string | null;
 } {
   return {
     runDestination: persistedDraftThread.runDestination ?? null,
-    sectionId: persistedDraftThread.sectionId ?? null,
   };
 }
 

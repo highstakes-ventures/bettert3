@@ -97,13 +97,7 @@ function resultFromThread(input: {
   readonly sequence: number;
   readonly thread: Pick<
     OrchestrationV2AppThread,
-    | "id"
-    | "projectId"
-    | "sectionId"
-    | "title"
-    | "titleRegeneration"
-    | "linkedPullRequest"
-    | "updatedAt"
+    "id" | "projectId" | "title" | "titleRegeneration" | "linkedPullRequest" | "updatedAt"
   >;
 }): ThreadMetadataMcpUpdateResult {
   return {
@@ -121,7 +115,6 @@ function resultFromThread(input: {
             startedAt: DateTime.formatIso(input.thread.titleRegeneration.startedAt),
           },
     linkedPullRequest: input.thread.linkedPullRequest ?? null,
-    sectionId: input.thread.sectionId ?? null,
     updatedAt: DateTime.formatIso(input.thread.updatedAt),
   };
 }

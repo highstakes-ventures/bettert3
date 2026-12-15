@@ -40,7 +40,6 @@ type DestinationOptions = Partial<
     | "worktreePath"
     | "envMode"
     | "startFromOrigin"
-    | "sectionId"
     | "loadBalancedEnvironmentId"
     | "createdAt"
     | "runtimeMode"
@@ -121,7 +120,6 @@ export function resolveDraftDestination(input: {
             worktreePath: null,
             envMode: "local",
             startFromOrigin: false,
-            sectionId: null,
             ...options,
           }
         : options,
