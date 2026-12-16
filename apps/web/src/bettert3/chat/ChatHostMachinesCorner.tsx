@@ -21,6 +21,7 @@ import {
   type HostEnvironmentCandidate,
   type HostMachineCornerItem,
   type HostTargetMatchReason,
+  type HostTelemetryMetricId,
   type HostTelemetryRingMetric,
   type HostTelemetryRings,
 } from "./ChatHostMachinesCorner.logic";
@@ -31,10 +32,28 @@ export interface ChatHostMachinesCornerProps {
   readonly handoff?: OrchestrationV2ThreadHandoff | null | undefined;
 }
 
-function ringStrokeClassName(tone: HostCornerTone, position: "outer" | "inner"): string {
+function ringStrokeClassName(metricId: HostTelemetryMetricId, tone: HostCornerTone): string {
   if (tone === "error") return "text-error";
   if (tone === "warning") return "text-warning";
-  return position === "outer" ? "text-foreground/85" : "text-foreground/55";
+  if (metricId === "ram") return "text-sky-500 dark:text-sky-400";
+  if (metricId === "cpu") return "text-emerald-500 dark:text-emerald-400";
+  return "text-violet-500 dark:text-violet-400";
+}
+
+function ringTrackClassName(metricId: HostTelemetryMetricId, tone: HostCornerTone): string {
+  if (tone === "error") return "text-error/25 dark:text-error/20";
+  if (tone === "warning") return "text-warning/25 dark:text-warning/20";
+  if (metricId === "ram") return "text-sky-500/25 dark:text-sky-400/20";
+  if (metricId === "cpu") return "text-emerald-500/25 dark:text-emerald-400/20";
+  return "text-violet-500/25 dark:text-violet-400/20";
+}
+
+function metricFillBgClassName(metricId: HostTelemetryMetricId, tone: HostCornerTone): string {
+  if (tone === "error") return "bg-error";
+  if (tone === "warning") return "bg-warning";
+  if (metricId === "ram") return "bg-sky-500 dark:bg-sky-400";
+  if (metricId === "cpu") return "bg-emerald-500 dark:bg-emerald-400";
+  return "bg-violet-500 dark:bg-violet-400";
 }
 
 function toneTextClassName(tone: HostCornerTone, emphasized = false): string {
@@ -56,11 +75,11 @@ function ConcentricHostRingArc({
   strokeWidth,
 }: {
   readonly metric: HostTelemetryRingMetric;
-  readonly position: "outer" | "inner";
+  readonly position: "outer" | "middle" | "inner";
   readonly radius: number;
   readonly strokeWidth: number;
 }) {
-  const center = 12;
+  const center = 13;
   const clampedFill = Math.max(0, Math.min(100, metric.percent));
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - clampedFill / 100);
@@ -74,7 +93,7 @@ function ConcentricHostRingArc({
         fill="none"
         stroke="currentColor"
         strokeWidth={strokeWidth}
-        className="text-muted-foreground/25 dark:text-muted-foreground/20"
+        className={ringTrackClassName(metric.id, metric.tone)}
       />
       {clampedFill > 0 ? (
         <circle
@@ -88,7 +107,7 @@ function ConcentricHostRingArc({
           strokeDasharray={circumference}
           strokeDashoffset={dashOffset}
           transform={`rotate(-90 ${center} ${center})`}
-          className={ringStrokeClassName(metric.tone, position)}
+          className={ringStrokeClassName(metric.id, metric.tone)}
         />
       ) : null}
     </g>
@@ -96,26 +115,45 @@ function ConcentricHostRingArc({
 }
 
 function ConcentricHostRings({ rings }: { readonly rings: HostTelemetryRings }) {
-  const hasInner = rings.inner !== null;
   return (
-    <svg aria-hidden viewBox="0 0 24 24" className="size-6 shrink-0" data-concentric-host-rings>
+    <svg
+      aria-hidden
+      viewBox="0 0 26 26"
+      className="size-[26px] shrink-0"
+      data-concentric-host-rings
+    >
       <ConcentricHostRingArc
         metric={rings.outer}
         position="outer"
-        radius={hasInner ? 9.75 : 9.25}
-        strokeWidth={hasInner ? 2 : 2.25}
+        radius={11.2}
+        strokeWidth={2.1}
       />
+      {rings.middle !== null ? (
+        <ConcentricHostRingArc
+          metric={rings.middle}
+          position="middle"
+          radius={7.8}
+          strokeWidth={2.1}
+        />
+      ) : null}
       {rings.inner !== null ? (
-        <ConcentricHostRingArc metric={rings.inner} position="inner" radius={5.5} strokeWidth={2} />
+        <ConcentricHostRingArc
+          metric={rings.inner}
+          position="inner"
+          radius={4.4}
+          strokeWidth={2.1}
+        />
       ) : null}
     </svg>
   );
 }
 
 function MetricHairlineBar({
+  metricId,
   percent,
   tone,
 }: {
+  readonly metricId: HostTelemetryMetricId;
   readonly percent: number | null;
   readonly tone: HostCornerTone;
 }) {
@@ -128,7 +166,7 @@ function MetricHairlineBar({
         <span
           className={cn(
             "absolute inset-y-0 left-0 rounded-full",
-            tone === "error" ? "bg-error" : tone === "warning" ? "bg-warning" : "bg-foreground/80",
+            metricFillBgClassName(metricId, tone),
           )}
           style={{ width: `max(${percent}%, 4px)` }}
         />
@@ -138,10 +176,12 @@ function MetricHairlineBar({
 }
 
 function MachineMetricCell({
+  metricId,
   label,
   percent,
   tone,
 }: {
+  readonly metricId: HostTelemetryMetricId;
   readonly label: string;
   readonly percent: number | null;
   readonly tone: HostCornerTone;
@@ -149,12 +189,18 @@ function MachineMetricCell({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex items-baseline justify-between gap-1 text-3xs leading-none">
-        <span className="text-muted-foreground">{label}</span>
+        <span className="inline-flex items-center gap-1 text-muted-foreground">
+          <span
+            aria-hidden
+            className={cn("size-1.5 shrink-0 rounded-full", metricFillBgClassName(metricId, tone))}
+          />
+          {label}
+        </span>
         <span className={cn("font-medium tabular-nums", toneTextClassName(tone))}>
           {percent === null ? "-" : `${percent}%`}
         </span>
       </div>
-      <MetricHairlineBar percent={percent} tone={tone} />
+      <MetricHairlineBar metricId={metricId} percent={percent} tone={tone} />
     </div>
   );
 }
@@ -247,9 +293,20 @@ function PopoverMachineRow({
       </div>
 
       <div className="grid grid-cols-3 gap-2">
-        <MachineMetricCell label={cpuLabel} percent={machine.cpuPercent} tone={machine.cpuTone} />
-        <MachineMetricCell label={ramLabel} percent={machine.ramPercent} tone={machine.ramTone} />
         <MachineMetricCell
+          metricId="cpu"
+          label={cpuLabel}
+          percent={machine.cpuPercent}
+          tone={machine.cpuTone}
+        />
+        <MachineMetricCell
+          metricId="ram"
+          label={ramLabel}
+          percent={machine.ramPercent}
+          tone={machine.ramTone}
+        />
+        <MachineMetricCell
+          metricId="disk"
           label={diskLabel}
           percent={machine.diskPercent}
           tone={machine.diskTone}

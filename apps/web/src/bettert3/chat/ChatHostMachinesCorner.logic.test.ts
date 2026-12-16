@@ -279,10 +279,27 @@ describe("host resource tones and rings", () => {
         ramTone: null,
         cpuPercent: 43,
         cpuTone: null,
+        diskPercent: 54,
+        diskTone: null,
       }),
     ).toEqual({
       outer: { id: "ram", percent: 65, tone: null },
-      inner: { id: "cpu", percent: 43, tone: null },
+      middle: { id: "cpu", percent: 43, tone: null },
+      inner: { id: "disk", percent: 54, tone: null },
+    });
+
+    expect(
+      resolveHostTelemetryRings({
+        status: "online",
+        ramPercent: 65,
+        ramTone: null,
+        cpuPercent: 43,
+        cpuTone: null,
+      }),
+    ).toEqual({
+      outer: { id: "ram", percent: 65, tone: null },
+      middle: { id: "cpu", percent: 43, tone: null },
+      inner: null,
     });
 
     expect(
@@ -292,6 +309,8 @@ describe("host resource tones and rings", () => {
         ramTone: null,
         cpuPercent: 43,
         cpuTone: null,
+        diskPercent: 54,
+        diskTone: null,
       }),
     ).toBeNull();
   });

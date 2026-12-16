@@ -236,8 +236,11 @@ it("shows the resolved host at rest with concentric rings and opens the full fle
   expect(svg?.querySelector("[data-host-ring='outer']")?.getAttribute("data-metric-id")).toBe(
     "ram",
   );
-  expect(svg?.querySelector("[data-host-ring='inner']")?.getAttribute("data-metric-id")).toBe(
+  expect(svg?.querySelector("[data-host-ring='middle']")?.getAttribute("data-metric-id")).toBe(
     "cpu",
+  );
+  expect(svg?.querySelector("[data-host-ring='inner']")?.getAttribute("data-metric-id")).toBe(
+    "disk",
   );
 
   await userEvent.click(trigger);

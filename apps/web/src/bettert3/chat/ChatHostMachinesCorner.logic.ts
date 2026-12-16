@@ -75,14 +75,17 @@ export interface HostEnvironmentCandidate {
   readonly arch: string | null;
 }
 
+export type HostTelemetryMetricId = "ram" | "cpu" | "disk";
+
 export interface HostTelemetryRingMetric {
-  readonly id: "ram" | "cpu";
+  readonly id: HostTelemetryMetricId;
   readonly percent: number;
   readonly tone: HostCornerTone;
 }
 
 export interface HostTelemetryRings {
   readonly outer: HostTelemetryRingMetric;
+  readonly middle: HostTelemetryRingMetric | null;
   readonly inner: HostTelemetryRingMetric | null;
 }
 
@@ -193,23 +196,27 @@ export function resolveHostTelemetryRings(input: {
   readonly ramTone: HostCornerTone;
   readonly cpuPercent: number | null;
   readonly cpuTone: HostCornerTone;
+  readonly diskPercent?: number | null;
+  readonly diskTone?: HostCornerTone;
 }): HostTelemetryRings | null {
   if (input.status === "offline") return null;
-  const ramMetric: HostTelemetryRingMetric | null =
-    input.ramPercent !== null
-      ? { id: "ram", percent: input.ramPercent, tone: input.ramTone }
-      : null;
-  const cpuMetric: HostTelemetryRingMetric | null =
-    input.cpuPercent !== null
-      ? { id: "cpu", percent: input.cpuPercent, tone: input.cpuTone }
-      : null;
-
-  if (ramMetric !== null && cpuMetric !== null) {
-    return { outer: ramMetric, inner: cpuMetric };
+  const metrics: HostTelemetryRingMetric[] = [];
+  if (input.ramPercent !== null) {
+    metrics.push({ id: "ram", percent: input.ramPercent, tone: input.ramTone });
   }
-  if (ramMetric !== null) return { outer: ramMetric, inner: null };
-  if (cpuMetric !== null) return { outer: cpuMetric, inner: null };
-  return null;
+  if (input.cpuPercent !== null) {
+    metrics.push({ id: "cpu", percent: input.cpuPercent, tone: input.cpuTone });
+  }
+  if (input.diskPercent !== undefined && input.diskPercent !== null) {
+    metrics.push({ id: "disk", percent: input.diskPercent, tone: input.diskTone ?? null });
+  }
+  const outer = metrics[0];
+  if (!outer) return null;
+  return {
+    outer,
+    middle: metrics[1] ?? null,
+    inner: metrics[2] ?? null,
+  };
 }
 
 function normalizeToken(value: string): string {
@@ -383,7 +390,7 @@ function toCornerItem(machine: FactoryMachineSummary, isTarget: boolean): HostMa
       : status === "draining" || machine.admissionBlockedReason !== null
         ? "warning"
         : null;
-  const tone = status === "offline" ? "error" : worstTone(statusTone, ramTone, cpuTone);
+  const tone = status === "offline" ? "error" : worstTone(statusTone, ramTone, cpuTone, diskTone);
 
   return {
     id: machine.id,
@@ -410,6 +417,8 @@ function toCornerItem(machine: FactoryMachineSummary, isTarget: boolean): HostMa
       ramTone,
       cpuPercent,
       cpuTone,
+      diskPercent,
+      diskTone,
     }),
   };
 }
