@@ -41,11 +41,19 @@ function ringStrokeClassName(metricId: HostTelemetryMetricId, tone: HostCornerTo
 }
 
 function ringTrackClassName(metricId: HostTelemetryMetricId, tone: HostCornerTone): string {
-  if (tone === "error") return "text-error/25 dark:text-error/20";
-  if (tone === "warning") return "text-warning/25 dark:text-warning/20";
-  if (metricId === "ram") return "text-sky-500/25 dark:text-sky-400/20";
-  if (metricId === "cpu") return "text-emerald-500/25 dark:text-emerald-400/20";
-  return "text-violet-500/25 dark:text-violet-400/20";
+  if (tone === "error") return "text-error/30 dark:text-error/25";
+  if (tone === "warning") return "text-warning/30 dark:text-warning/25";
+  if (metricId === "ram") return "text-sky-500/30 dark:text-sky-400/25";
+  if (metricId === "cpu") return "text-emerald-500/30 dark:text-emerald-400/25";
+  return "text-violet-500/30 dark:text-violet-400/25";
+}
+
+function metricTextClassName(metricId: HostTelemetryMetricId, tone: HostCornerTone): string {
+  if (tone === "error") return "text-error-foreground";
+  if (tone === "warning") return "text-warning-foreground";
+  if (metricId === "ram") return "text-sky-600 dark:text-sky-400";
+  if (metricId === "cpu") return "text-emerald-600 dark:text-emerald-400";
+  return "text-violet-600 dark:text-violet-400";
 }
 
 function metricFillBgClassName(metricId: HostTelemetryMetricId, tone: HostCornerTone): string {
@@ -79,7 +87,7 @@ function ConcentricHostRingArc({
   readonly radius: number;
   readonly strokeWidth: number;
 }) {
-  const center = 13;
+  const center = 18;
   const clampedFill = Math.max(0, Math.min(100, metric.percent));
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - clampedFill / 100);
@@ -115,33 +123,33 @@ function ConcentricHostRingArc({
 }
 
 function ConcentricHostRings({ rings }: { readonly rings: HostTelemetryRings }) {
+  const ringCount = 1 + (rings.middle !== null ? 1 : 0) + (rings.inner !== null ? 1 : 0);
+  const strokeWidth = ringCount === 3 ? 3.1 : ringCount === 2 ? 3.3 : 3.5;
+  const outerRadius = ringCount === 3 ? 15.2 : ringCount === 2 ? 14.6 : 14;
+  const middleRadius = ringCount === 3 ? 10.55 : 9.4;
+
   return (
-    <svg
-      aria-hidden
-      viewBox="0 0 26 26"
-      className="size-[26px] shrink-0"
-      data-concentric-host-rings
-    >
+    <svg aria-hidden viewBox="0 0 36 36" className="size-9 shrink-0" data-concentric-host-rings>
       <ConcentricHostRingArc
         metric={rings.outer}
         position="outer"
-        radius={11.2}
-        strokeWidth={2.1}
+        radius={outerRadius}
+        strokeWidth={strokeWidth}
       />
       {rings.middle !== null ? (
         <ConcentricHostRingArc
           metric={rings.middle}
           position="middle"
-          radius={7.8}
-          strokeWidth={2.1}
+          radius={middleRadius}
+          strokeWidth={strokeWidth}
         />
       ) : null}
       {rings.inner !== null ? (
         <ConcentricHostRingArc
           metric={rings.inner}
           position="inner"
-          radius={4.4}
-          strokeWidth={2.1}
+          radius={5.9}
+          strokeWidth={strokeWidth}
         />
       ) : null}
     </svg>
@@ -160,7 +168,7 @@ function MetricHairlineBar({
   return (
     <span
       aria-hidden
-      className="relative h-[3px] w-full rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20"
+      className="relative h-1 w-full rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20"
     >
       {percent !== null && percent > 0 ? (
         <span
@@ -192,7 +200,7 @@ function MachineMetricCell({
         <span className="inline-flex items-center gap-1 text-muted-foreground">
           <span
             aria-hidden
-            className={cn("size-1.5 shrink-0 rounded-full", metricFillBgClassName(metricId, tone))}
+            className={cn("size-2 shrink-0 rounded-full", metricFillBgClassName(metricId, tone))}
           />
           {label}
         </span>
@@ -388,7 +396,13 @@ export function ChatHostMachinesCornerView({
   const { target, matchReason, handoffState } = cornerModel;
   const isPendingHandoff = matchReason === "handoff" && handoffState !== "departed";
   const restingPercent = target.ramPercent ?? target.cpuPercent;
-  const restingPercentTone = target.ramPercent !== null ? target.ramTone : target.cpuTone;
+  const restingMetrics: HostTelemetryRingMetric[] = target.rings
+    ? [
+        target.rings.outer,
+        ...(target.rings.middle !== null ? [target.rings.middle] : []),
+        ...(target.rings.inner !== null ? [target.rings.inner] : []),
+      ]
+    : [];
   const triggerAriaLabel =
     target.status === "offline"
       ? gt`Host machine ${{ machine: target.name }} is offline. Show all host machines`
@@ -417,7 +431,7 @@ export function ChatHostMachinesCornerView({
               data-machine-status={target.status}
               data-target-machine-id={target.id}
               className={cn(
-                "pointer-events-auto group flex min-w-0 max-w-full items-center gap-2 rounded-full border border-border/70 bg-card/85 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur-md transition-colors outline-none hover:border-border hover:bg-card focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:border-border data-popup-open:bg-card",
+                "pointer-events-auto group flex min-w-0 max-w-full items-center gap-2.5 rounded-2xl border border-border/70 bg-card/90 px-3 py-2 text-xs shadow-sm backdrop-blur-md transition-colors outline-none hover:border-border hover:bg-card focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:border-border data-popup-open:bg-card",
                 target.tone === "error" && "border-error/45 bg-error/10 hover:border-error/65",
                 target.tone === "warning" &&
                   "border-warning/45 bg-warning/10 hover:border-warning/65",
@@ -425,57 +439,53 @@ export function ChatHostMachinesCornerView({
             />
           }
         >
-          <span className="relative flex size-4 shrink-0 items-center justify-center">
-            <EnvironmentMachineIcon
-              kind={target.machineKind}
-              className="size-3.5 text-foreground/85"
-              aria-hidden
-            />
-            <span
-              aria-hidden
-              className={cn(
-                "absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-card",
-                statusDotClassName(target.status),
-              )}
-            />
-          </span>
-
           {target.rings !== null ? <ConcentricHostRings rings={target.rings} /> : null}
 
-          <span className="flex min-w-0 items-center gap-1 overflow-hidden font-medium">
-            {isPendingHandoff ? (
-              <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-            ) : null}
-            <span className="truncate text-foreground">{target.name}</span>
-            {target.status === "offline" ? (
-              <>
-                <span aria-hidden className="shrink-0 text-muted-foreground/70">
-                  ·
-                </span>
-                <span className="shrink-0 text-error-foreground">
-                  <T context="host machine compact offline status">Offline</T>
-                </span>
-              </>
-            ) : target.status === "draining" ? (
-              <>
-                <span aria-hidden className="shrink-0 text-muted-foreground/70">
-                  ·
-                </span>
-                <span className="shrink-0 text-warning-foreground">
-                  <T context="host machine compact draining status">Draining</T>
-                </span>
-              </>
-            ) : restingPercent !== null ? (
-              <>
-                <span aria-hidden className="shrink-0 text-muted-foreground/70">
-                  ·
-                </span>
+          <span className="flex min-w-0 flex-col gap-0.5 text-start leading-tight">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="relative flex size-4 shrink-0 items-center justify-center">
+                <EnvironmentMachineIcon
+                  kind={target.machineKind}
+                  className="size-3.5 text-foreground/85"
+                  aria-hidden
+                />
                 <span
-                  className={cn("shrink-0 tabular-nums", toneTextClassName(restingPercentTone))}
-                >
-                  {restingPercent}%
-                </span>
-              </>
+                  aria-hidden
+                  className={cn(
+                    "absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-card",
+                    statusDotClassName(target.status),
+                  )}
+                />
+              </span>
+              {isPendingHandoff ? (
+                <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+              ) : null}
+              <span className="truncate font-semibold text-foreground">{target.name}</span>
+            </span>
+
+            {target.status === "offline" ? (
+              <span className="text-2xs font-medium text-error-foreground">
+                <T context="host machine compact offline status">Offline</T>
+              </span>
+            ) : target.status === "draining" ? (
+              <span className="text-2xs font-medium text-warning-foreground">
+                <T context="host machine compact draining status">Draining</T>
+              </span>
+            ) : restingMetrics.length > 0 ? (
+              <span className="flex min-w-0 items-center gap-1 text-2xs font-medium tabular-nums">
+                {restingMetrics.map((metric, index) => (
+                  <span key={metric.id} className="inline-flex shrink-0 items-center gap-1">
+                    {index > 0 ? (
+                      <span aria-hidden className="text-muted-foreground/60">
+                        ·
+                      </span>
+                    ) : null}
+                    <span className={metricTextClassName(metric.id, metric.tone)}>
+                      {metric.percent}%
+                    </span>
+                  </span>
+                ))}
+              </span>
             ) : null}
           </span>
         </PopoverTrigger>

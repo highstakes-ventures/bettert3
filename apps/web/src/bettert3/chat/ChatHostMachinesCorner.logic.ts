@@ -14,8 +14,8 @@ import type { FactoryFleetState } from "~/state/factory";
 const CHAT_HOST_MACHINES_MIN_LEFT_GUTTER = 160;
 const CHAT_HOST_MACHINES_CORNER_GAP = 12;
 const CHAT_HOST_MACHINES_BOTTOM_INSET = 16;
-const CHAT_HOST_MACHINES_MAX_WIDTH = 248;
-const CHAT_HOST_MACHINES_RESERVED_HEIGHT = 56;
+const CHAT_HOST_MACHINES_MAX_WIDTH = 268;
+const CHAT_HOST_MACHINES_RESERVED_HEIGHT = 64;
 
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "stopped"]);
 

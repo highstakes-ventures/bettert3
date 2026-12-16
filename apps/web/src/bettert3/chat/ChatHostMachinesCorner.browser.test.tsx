@@ -228,7 +228,7 @@ it("shows the resolved host at rest with concentric rings and opens the full fle
 
   const trigger = screen.getByRole("button", { name: /Host machine MacBook Pro/i });
   await expect.element(trigger).toBeVisible();
-  await expect.element(trigger).toHaveTextContent("MacBook Pro·86%");
+  await expect.element(trigger).toHaveTextContent("MacBook Pro86%·38%·54%");
   expect(trigger.element().getAttribute("data-tone")).toBe("warning");
 
   const svg = trigger.element().querySelector("svg[data-concentric-host-rings]");
