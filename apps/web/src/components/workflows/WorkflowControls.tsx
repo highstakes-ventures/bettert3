@@ -1,9 +1,15 @@
 import { T, Var, useGT, plural, part } from "gt-react";
-import { randomUUID } from "~/lib/utils";
+import { newThreadId, randomUUID } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { DEFAULT_MODEL, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  CommandId,
+  DEFAULT_MODEL,
+  MessageId,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import type {
   EnvironmentId,
   ModelSelection,
@@ -26,10 +32,13 @@ import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { useEnvironmentScope } from "~/state/session";
+import { threadEnvironment } from "~/state/threads";
 import { useProject, useProjects } from "~/state/entities";
 import { usePrimaryEnvironment } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
@@ -54,12 +63,21 @@ import { useOpenWorkflowRun } from "./useOpenWorkflowRun";
 import {
   lastOpenedRefinementRunByEnvironment,
   nextRefinementRun,
+  peekWorkflowAction,
   readyRefinementQueue,
   requestWorkflowAction,
   takeWorkflowAction,
   useRefinementQueue,
   WORKFLOW_ACTION_EVENT,
 } from "./workflowActions";
+
+export function formatFactoryIntakePrompt(request: string): string {
+  const trimmed = request.trim();
+  if (/^(?:\/f|\$f)(?:\s|$)/i.test(trimmed)) {
+    return trimmed.replace(/^\/f(?=\s|$)/i, "$f");
+  }
+  return `$f\n\n${trimmed}`;
+}
 
 type Props = {
   environmentId: EnvironmentId;
@@ -192,22 +210,22 @@ function WorkflowControls(
   const ticketRequestRef = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [requestId, setRequestId] = useState<string | null>(null);
+  const [intakeAttempt, setIntakeAttempt] = useState<{
+    readonly id: string;
+    readonly threadId: ThreadId;
+  } | null>(null);
   const live = useEnvironmentQuery(
     serverEnvironment.workflowLive({
       environmentId: props.environmentId,
       input: { projectId: props.projectId, includeAllProjects: true },
     }),
   );
-  const canIntake = useAtomValue(
-    serverEnvironment.intakeWorkflow.permissionAtom(props.environmentId),
-  );
-  const intake = useAtomCommand(serverEnvironment.intakeWorkflow);
+  const canIntake = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const startFactoryIntake = useOrchestrationCommand(threadEnvironment.startTurn);
   const openWorkflowRun = useOpenWorkflowRun(props.environmentId);
   const { isMobile, setOpenMobile } = useSidebar();
   const modifiers = useShortcutModifierState();
   const queue = useRefinementQueue(props.environmentId, live.data?.runs ?? []);
-  const configured = live.data?.connected && live.data.configuration !== null;
   async function openRun(run: BetterT3WorkflowRun) {
     if (!(await openWorkflowRun(run))) return;
     setOpen(false);
@@ -231,7 +249,9 @@ function WorkflowControls(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers workflow keyboard and window-event listeners while controls are mounted
   useEffect(() => {
     const handleAction = () => {
-      if (!live.data) return;
+      const pending = peekWorkflowAction();
+      if (pending === null) return;
+      if (pending === "refine" && !live.data) return;
       const action = takeWorkflowAction();
       if (action === "ticket") openIntake();
       else if (action === "refine") refine();
@@ -243,18 +263,50 @@ function WorkflowControls(
     };
   });
   async function submit() {
-    if (busy || !canIntake || !text.trim() || !configured) return;
+    const trimmed = text.trim();
+    if (busy || !canIntake || !trimmed) return;
     setBusy(true);
-    const id = requestId ?? randomUUID();
-    setRequestId(id);
-    const result = await intake({
+    const attempt = intakeAttempt ?? { id: randomUUID(), threadId: newThreadId() };
+    setIntakeAttempt(attempt);
+    const title = (trimmed.replace(/^(?:\/f|\$f)\s+/i, "").split(/\r?\n/, 1)[0] ?? trimmed).slice(
+      0,
+      100,
+    );
+    const createdAt = new Date().toISOString();
+    const result = await startFactoryIntake({
       environmentId: props.environmentId,
-      input: { projectId: props.projectId, requestId: id, text: text.trim() },
+      input: {
+        commandId: CommandId.make(`factory-intake:${attempt.id}`),
+        threadId: attempt.threadId,
+        message: {
+          messageId: MessageId.make(`factory-intake:${attempt.id}`),
+          role: "user",
+          text: formatFactoryIntakePrompt(trimmed),
+          attachments: [],
+        },
+        modelSelection: props.modelSelection,
+        titleSeed: title,
+        runtimeMode: props.runtimeMode,
+        interactionMode: "default",
+        bootstrap: {
+          createThread: {
+            projectId: props.projectId,
+            title,
+            modelSelection: props.modelSelection,
+            runtimeMode: props.runtimeMode,
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdAt,
+          },
+        },
+        createdAt,
+      },
     });
     setBusy(false);
     if (result._tag === "Success") {
       setText("");
-      setRequestId(null);
+      setIntakeAttempt(null);
       setOpen(false);
     }
   }
@@ -344,7 +396,7 @@ function WorkflowControls(
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            {!configured || settings ? (
+            {settings ? (
               <WorkflowSetup
                 {...props}
                 configuration={live.data?.configuration ?? null}
@@ -364,7 +416,7 @@ function WorkflowControls(
                   disabled={busy || !canIntake}
                   onChange={(event) => {
                     setText(event.target.value);
-                    setRequestId(null);
+                    setIntakeAttempt(null);
                   }}
                   onKeyDown={(event) => {
                     if (
@@ -394,7 +446,7 @@ function WorkflowControls(
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
               <T>Cancel</T>
             </Button>
-            {configured && !settings && (
+            {!settings && (
               <Button disabled={busy || !canIntake || !text.trim()} onClick={() => void submit()}>
                 {busy ? gt`Adding…` : gt`Add ticket`}
               </Button>

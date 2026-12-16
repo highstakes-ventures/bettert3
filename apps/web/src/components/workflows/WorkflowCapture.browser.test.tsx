@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 
-const state = vi.hoisted(() => ({ intake: vi.fn() }));
+const state = vi.hoisted(() => ({ startTurn: vi.fn() }));
 
 vi.mock(import("@effect/atom-react"), async (original) => ({
   ...(await original()),
@@ -25,14 +25,23 @@ vi.mock(import("../../state/server"), () => ({
     updateSettings: { permissionAtom: () => null },
   } as never,
 }));
+vi.mock(import("../../state/session"), () => ({
+  useEnvironmentScope: (() => true) as never,
+}));
+vi.mock(import("../../state/threads"), () => ({
+  threadEnvironment: { startTurn: "startTurn", unsettle: "unsettle" } as never,
+}));
+vi.mock(import("../../state/use-orchestration-command"), () => ({
+  useOrchestrationCommand: (() => state.startTurn) as never,
+}));
 vi.mock(import("../../state/query"), () => ({
   useEnvironmentQuery: (() => ({
-    data: { connected: true, configuration: {}, runs: [] },
+    data: { connected: false, configuration: null, runs: [] },
     error: null,
   })) as never,
 }));
 vi.mock(import("../../state/use-atom-command"), () => ({
-  useAtomCommand: (() => state.intake) as never,
+  useAtomCommand: (() => vi.fn()) as never,
 }));
 vi.mock(import("../../hooks/useHandleNewThread"), () => ({
   useHandleNewThread: (() => ({
@@ -105,8 +114,8 @@ it("mounts ticket capture from the closed responsive mobile sidebar without navi
   expect(screen.router?.state.location.pathname).toBe("/");
 });
 
-it("focuses ticket capture, keeps Shift+Enter multiline, and submits Enter without navigating", async () => {
-  state.intake.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+it("focuses ticket capture, keeps Shift+Enter multiline, and submits Enter as a lightweight /f thread without navigating", async () => {
+  state.startTurn.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
   await using screen = await render(
     <SidebarProvider defaultOpen>
       <WorkflowActionShortcuts />
@@ -120,12 +129,38 @@ it("focuses ticket capture, keeps Shift+Enter multiline, and submits Enter witho
   await expect.element(field).toHaveFocus();
   await field.fill("Add a receipt export");
   await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
-  expect(state.intake).not.toHaveBeenCalled();
+  expect(state.startTurn).not.toHaveBeenCalled();
   await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(state.intake).toHaveBeenCalledOnce());
-  expect(state.intake.mock.calls[0]![0].input.text).toBe("Add a receipt export");
+  await vi.waitFor(() => expect(state.startTurn).toHaveBeenCalledOnce());
+  expect(state.startTurn.mock.calls[0]![0]).toMatchObject({
+    environmentId: "test",
+    input: {
+      message: {
+        role: "user",
+        text: "$f\n\nAdd a receipt export",
+        attachments: [],
+      },
+      titleSeed: "Add a receipt export",
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      bootstrap: {
+        createThread: {
+          projectId: "project",
+          title: "Add a receipt export",
+          branch: null,
+          worktreePath: null,
+        },
+      },
+    },
+  });
   expect(screen.router?.state.location.pathname).toBe("/");
   await expect.element(page.getByRole("dialog", { name: "Add a ticket" })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Add ticket", exact: true }).click();
+  await expect.element(field).toHaveFocus();
+  await field.fill("/f fix logout 500");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(state.startTurn).toHaveBeenCalledTimes(2));
+  expect(state.startTurn.mock.calls[1]![0].input.message.text).toBe("$f fix logout 500");
   await page.getByRole("button", { name: "Add ticket", exact: true }).click();
   await expect.element(field).toHaveFocus();
   await userEvent.keyboard("{Escape}");

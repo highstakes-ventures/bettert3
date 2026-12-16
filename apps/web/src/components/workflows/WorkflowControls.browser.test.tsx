@@ -58,7 +58,10 @@ vi.mock("~/state/query", () => ({
   }),
 }));
 vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => state.connect }));
-vi.mock("~/state/threads", () => ({ threadEnvironment: { unsettle: "unsettle" } }));
+vi.mock("~/state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("~/state/threads", () => ({
+  threadEnvironment: { startTurn: "startTurn", unsettle: "unsettle" },
+}));
 vi.mock("~/state/use-orchestration-command", () => ({
   useOrchestrationCommand: () => state.unsettle,
 }));

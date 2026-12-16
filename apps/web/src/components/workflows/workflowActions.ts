@@ -23,6 +23,10 @@ export function requestWorkflowAction(action: "ticket" | "refine") {
   window.dispatchEvent(new CustomEvent(WORKFLOW_ACTION_EVENT, { detail: action }));
 }
 
+export function peekWorkflowAction() {
+  return pendingAction;
+}
+
 // A closed mobile sidebar mounts its controls after the action opens the sheet.
 export function takeWorkflowAction() {
   const action = pendingAction;
