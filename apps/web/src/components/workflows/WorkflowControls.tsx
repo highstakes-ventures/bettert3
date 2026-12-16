@@ -161,7 +161,7 @@ function SidebarWorkflowSlots(props: { environmentId: EnvironmentId; projectId: 
     }),
   );
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem className="shrink-0">
       <WorkflowSlots environmentId={props.environmentId} slots={live.data?.implementationSlots} />
     </SidebarMenuItem>
   );

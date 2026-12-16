@@ -4118,7 +4118,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter showUndoNotice={isSearchingThreads} />
+      <SidebarChromeFooter />
     </SidebarFolderDrop>
   );
   return (

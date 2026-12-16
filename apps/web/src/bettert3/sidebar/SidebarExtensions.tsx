@@ -20,7 +20,6 @@ import type { SnoozePreset } from "~/components/Sidebar.snooze";
 import { SnoozeMenu } from "~/components/SnoozeMenu";
 import { AutomaticChatsSection } from "~/components/sidebar/AutomaticChatsSection";
 import { SidebarSectionHeader } from "~/components/sidebar/SidebarListMarkers";
-import { SidebarThreadUndoNotice } from "~/components/sidebar/SidebarThreadUndoNotice";
 import { TooltipProvider } from "~/components/ui/tooltip";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
@@ -239,14 +238,11 @@ export function SidebarListFooterExtensions({
   onAutomaticLayoutChange: () => void;
 }) {
   return (
-    <>
-      <SidebarThreadUndoNotice />
-      <AutomaticChatsSection
-        expanded={betterT3.automaticShelfOpen}
-        onToggle={betterT3.toggleAutomaticShelf}
-        onLayoutChange={onAutomaticLayoutChange}
-        onThreadOpen={betterT3.onThreadOpen}
-      />
-    </>
+    <AutomaticChatsSection
+      expanded={betterT3.automaticShelfOpen}
+      onToggle={betterT3.toggleAutomaticShelf}
+      onLayoutChange={onAutomaticLayoutChange}
+      onThreadOpen={betterT3.onThreadOpen}
+    />
   );
 }

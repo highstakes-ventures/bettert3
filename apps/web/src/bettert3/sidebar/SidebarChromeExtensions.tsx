@@ -2,7 +2,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { WorkflowIcon } from "lucide-react";
 
-import { SidebarThreadUndoNotice } from "~/components/sidebar/SidebarThreadUndoNotice";
 import { TodoSidebarButton } from "~/components/sidebar/TodoSidebarButton";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
@@ -15,7 +14,7 @@ export function SidebarBetterT3UtilityItems({ onNavigate }: { onNavigate: () => 
   return (
     <>
       <TodoSidebarButton onClick={onNavigate} />
-      <SidebarMenuItem>
+      <SidebarMenuItem className="shrink-0">
         <SharedTooltipTrigger
           render={
             <SidebarMenuButton
@@ -36,11 +35,6 @@ export function SidebarBetterT3UtilityItems({ onNavigate }: { onNavigate: () => 
   );
 }
 
-export function SidebarBetterT3FooterControls({ showUndoNotice }: { showUndoNotice: boolean }) {
-  return (
-    <>
-      <SidebarWorkflowControls />
-      {showUndoNotice ? <SidebarThreadUndoNotice /> : null}
-    </>
-  );
+export function SidebarBetterT3FooterControls() {
+  return <SidebarWorkflowControls />;
 }

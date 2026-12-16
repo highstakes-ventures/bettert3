@@ -40,6 +40,7 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
@@ -1363,5 +1364,97 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+describe("sidebar settled undo notice layout", () => {
+  it("keeps bottom shelves stationary when a settled undo notice appears and clears", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+
+    const previousExpandedShelf = window.localStorage.getItem("t3code:sidebar:expanded-shelf");
+    stack.defer(() =>
+      previousExpandedShelf === null
+        ? window.localStorage.removeItem("t3code:sidebar:expanded-shelf")
+        : window.localStorage.setItem("t3code:sidebar:expanded-shelf", previousExpandedShelf),
+    );
+    window.localStorage.removeItem("t3code:sidebar:expanded-shelf");
+
+    const previousNotice = useThreadUndoNotice.getState().notice;
+    stack.defer(() => {
+      useThreadUndoNotice.setState({ notice: previousNotice });
+    });
+    useThreadUndoNotice.setState({ notice: null });
+
+    const proj = project("t3code");
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make("active-1"),
+        projectId: proj.id,
+        title: "Active chat",
+      }),
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make("settled-1"),
+        projectId: proj.id,
+        title: "Settled chat",
+        settledOverride: "settled",
+        settledAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex h-[500px] w-72 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    const settledHeader = screen.container.querySelector<HTMLElement>(
+      '[data-testid="sidebar-settled-header"]',
+    )!;
+    expect(settledHeader).not.toBeNull();
+    const initialTop = settledHeader.getBoundingClientRect().top;
+    expect(initialTop).toBeGreaterThan(200);
+
+    await act(async () => {
+      useThreadUndoNotice.setState({
+        notice: {
+          action: "Settled",
+          count: 1,
+          undo: async () => {},
+        },
+      });
+    });
+
+    expect(screen.container.textContent).not.toContain("Settled,");
+    expect(settledHeader.getBoundingClientRect().top).toBe(initialTop);
+
+    await act(async () => {
+      useThreadUndoNotice.setState({ notice: null });
+    });
+
+    expect(settledHeader.getBoundingClientRect().top).toBe(initialTop);
   });
 });
