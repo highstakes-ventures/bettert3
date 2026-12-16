@@ -1,3 +1,4 @@
+import { ChatHostMachinesCorner } from "~/bettert3/chat/ChatHostMachinesCorner";
 import { ChatUsageLimitsCorner } from "~/bettert3/chat/ChatUsageLimitsCorner";
 import {
   ChatViewMarketingAutoOpen,
@@ -4718,6 +4719,12 @@ export default function ChatView(props: ChatViewProps) {
                     contextWindow: activeContextWindow,
                   }}
                   taskList={detailsTaskList}
+                />
+
+                <ChatHostMachinesCorner
+                  environmentId={draftThread?.loadBalancedEnvironmentId ?? detailsEnvironmentId}
+                  threadId={detailsThreadId}
+                  handoff={activeThreadShell?.handoff ?? null}
                 />
 
                 <ChatUsageLimitsCorner

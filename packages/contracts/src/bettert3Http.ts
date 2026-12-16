@@ -4,6 +4,7 @@ import {
   MarketingReleaseCollectionRequest,
 } from "./marketing.ts";
 import { TodoFrontendPage, TodoFrontendRequest, TodoFrontendResponse } from "./todo.ts";
+import { FactoryFleetResponse } from "./factory.ts";
 import {
   ExecutionCapabilities,
   ExecutionLookup,
@@ -159,10 +160,19 @@ class EnvironmentMarketingHttpApi extends HttpApiGroup.make("marketing")
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
+class EnvironmentFactoryHttpApi extends HttpApiGroup.make("factory").add(
+  HttpApiEndpoint.get("overview", "/api/factory/overview", {
+    headers: OptionalBearerHeaders,
+    success: FactoryFleetResponse,
+    error: EnvironmentOrchestrationThreadSnapshotErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 export class BetterT3HttpApi extends HttpApi.make("bettert3")
   .add(EnvironmentMationHttpApi)
   .add(EnvironmentMarketingHttpApi)
   .add(EnvironmentTodoHttpApi)
+  .add(EnvironmentFactoryHttpApi)
   .add(EnvironmentPaiHttpApi) {}
 
 export const BetterT3EnvironmentHttpApi = EnvironmentHttpApi.addHttpApi(BetterT3HttpApi);

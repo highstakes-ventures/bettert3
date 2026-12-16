@@ -809,6 +809,10 @@
       "types": "./src/state/todo.ts",
       "default": "./src/state/todo.ts"
     },
+    "./state/factory": {
+      "types": "./src/state/factory.ts",
+      "default": "./src/state/factory.ts"
+    },
     "./state/marketing": {
       "types": "./src/state/marketing.ts",
       "default": "./src/state/marketing.ts"

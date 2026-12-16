@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as Marketing from "../marketing/MarketingService.ts";
+import * as FactoryService from "../factory/FactoryService.ts";
 import * as AutomationExecutionService from "../mation/AutomationExecutionService.ts";
 import * as ChatExpiryReservations from "../mation/ChatExpiryReservations.ts";
 import * as MationScheduledTasks from "../mation/ScheduledTasks.ts";
@@ -167,6 +168,7 @@ export const makeBetterT3Services = <
     layerChatExpiryReservationsProvided,
     layerMarketingProvided,
     TodoService.layer,
+    FactoryService.layer,
     layerPaiProvided,
     layerWorkflowsProvided,
   );

@@ -10395,6 +10395,64 @@
   "4c96a261ef1b87f5": "Could not load personal todos.",
   "49413c094f376c9d": "Окружение не смогло сообщить данные использования.",
   "78a3c5c5e2ef4710": "Это подключение не может изменять треды или проекты.",
+  "867a879206d964ae": "CPU",
+  "ac86c174fcbd7837": "RAM",
+  "5070b512c08b91e4": "Disk",
+  "9a8bc9a5e939b38b": ["Host machine ", ["machine"], " is offline. Show all host machines"],
+  "5f16b3a4759de66a": ["Host machine ", ["machine"], " is draining. Show all host machines"],
+  "02e4c50dc8a733dc": [
+    "Host machine ",
+    ["machine"],
+    " at ",
+    ["percent"],
+    "% load. Show all host machines"
+  ],
+  "120358b219e8cb4b": ["Host machine ", ["machine"], ". Show all host machines"],
+  "d0547361eba9453d": "Host machines",
+  "575c4c9ef1cea581": "Offline",
+  "ec25f64869d8e079": "Draining",
+  "76753e3a8831385f": "Online",
+  "2736a5f3520b7d23": "Target",
+  "49791d2c46bd5857": "Running",
+  "0760ce04745d752d": "This chat",
+  "cf434eba6fb9ce7e": "No active chats",
+  "02b40ae4c4731643": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " active chat"
+  ],
+  "b99e9f6eabb92275": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " active chats"
+  ],
+  "cf48865c06c0f402": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " queued"
+  ],
+  "d3bbf4575dcad205": "Offline",
+  "40478d3455f1f2ea": "Draining",
+  "d697ebea1b6125fe": "Host machines",
+  "264a585589b96bae": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " online"
+  ],
+  "02e175c6cbff4954": "Open Factory",
   "07937f191225f79b": [
     [
       "count",
