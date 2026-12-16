@@ -167,3 +167,102 @@ it("focuses ticket capture, keeps Shift+Enter multiline, and submits Enter as a 
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("dialog", { name: "Add a ticket" })).not.toBeInTheDocument();
 });
+
+it("attaches images via file picker and paste, allows removal, and sends them with the /f thread", async () => {
+  state.startTurn.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+  const pngBytes = Uint8Array.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+    0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+    0x42, 0x60, 0x82,
+  ]);
+  const first = new File([pngBytes], "bug-shot.png", { type: "image/png" });
+  const second = new File([pngBytes], "extra.png", { type: "image/png" });
+
+  await using screen = await render(
+    <SidebarProvider defaultOpen>
+      <WorkflowActionShortcuts />
+      <Sidebar>
+        <SidebarWorkflowControls />
+      </Sidebar>
+    </SidebarProvider>,
+  );
+
+  await page.getByRole("button", { name: "Add ticket", exact: true }).click();
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(input).not.toBeNull();
+  const list = new DataTransfer();
+  list.items.add(first);
+  list.items.add(second);
+  await act(async () => {
+    Object.defineProperty(input, "files", { value: list.files, configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  await expect.element(page.getByRole("img", { name: "bug-shot.png" })).toBeVisible();
+  await expect.element(page.getByRole("img", { name: "extra.png" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Remove extra.png" }).click();
+  await expect.element(page.getByRole("img", { name: "extra.png" })).not.toBeInTheDocument();
+
+  const field = page.getByRole("textbox", { name: "Ticket request" });
+  await field.fill("Fix alignment in header");
+  await userEvent.keyboard("{Enter}");
+
+  await vi.waitFor(() => expect(state.startTurn).toHaveBeenCalledOnce());
+  expect(state.startTurn.mock.calls[0]![0]).toMatchObject({
+    environmentId: "test",
+    input: {
+      message: {
+        role: "user",
+        text: "$f\n\nFix alignment in header",
+        attachments: [
+          expect.objectContaining({
+            type: "image",
+            name: "bug-shot.png",
+            mimeType: "image/png",
+            dataUrl: expect.stringMatching(/^data:image\/png;base64,/),
+          }),
+        ],
+      },
+    },
+  });
+
+  // Also allow pasting an image and submitting without text.
+  await page.getByRole("button", { name: "Add ticket", exact: true }).click();
+  const textarea = document.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Ticket request"]',
+  )!;
+  const clipboard = new DataTransfer();
+  clipboard.items.add(new File([pngBytes], "pasted-ui.png", { type: "image/png" }));
+  await act(async () => {
+    textarea.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: clipboard,
+      }),
+    );
+  });
+  await expect.element(page.getByRole("img", { name: "pasted-ui.png" })).toBeVisible();
+  await page.getByRole("button", { name: "Add ticket", exact: true }).last().click();
+
+  await vi.waitFor(() => expect(state.startTurn).toHaveBeenCalledTimes(2));
+  expect(state.startTurn.mock.calls[1]![0]).toMatchObject({
+    input: {
+      titleSeed: "pasted-ui.png",
+      message: {
+        text: "$f",
+        attachments: [
+          expect.objectContaining({
+            type: "image",
+            name: "pasted-ui.png",
+            mimeType: "image/png",
+          }),
+        ],
+      },
+    },
+  });
+  expect(screen.router?.state.location.pathname).toBe("/");
+});

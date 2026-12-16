@@ -1,4 +1,4 @@
-import { T, useGT, plural, part } from "gt-react";
+import { T, msg, useGT, plural, part } from "gt-react";
 import { newThreadId, randomUUID } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -8,7 +8,10 @@ import {
   CommandId,
   DEFAULT_MODEL,
   MessageId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   ProviderInstanceId,
+  isProviderSendTurnSupportedImageMimeType,
 } from "@t3tools/contracts";
 import type {
   EnvironmentId,
@@ -17,18 +20,25 @@ import type {
   ResolvedKeybindingsConfig,
   RuntimeMode,
   ThreadId,
+  UploadChatAttachment,
   WorkflowConfiguration,
   WorkflowConnection,
   BetterT3WorkflowRun,
 } from "@t3tools/contracts";
 import { useParams } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
-import { ListFilterIcon, TicketPlusIcon } from "lucide-react";
+import { type ClipboardEvent, type DragEvent, useEffect, useId, useRef, useState } from "react";
+import { ImagePlusIcon, ListFilterIcon, TicketPlusIcon, XIcon } from "lucide-react";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { m } from "~/i18n/messages";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
+import {
+  isHeicImageFile,
+  prepareImageForAttachment,
+  readFileAsDataUrl,
+} from "~/lib/imageCompression";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
@@ -37,6 +47,7 @@ import { useProject } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { normalizeComposerImageFileMimeType } from "../chat/composerAttachmentFiles";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
@@ -70,10 +81,43 @@ import {
 
 function formatFactoryIntakePrompt(request: string): string {
   const trimmed = request.trim();
+  if (trimmed.length === 0) {
+    return "$f";
+  }
   if (/^(?:\/f|\$f)(?:\s|$)/i.test(trimmed)) {
     return trimmed.replace(/^\/f(?=\s|$)/i, "$f");
   }
   return `$f\n\n${trimmed}`;
+}
+
+interface TicketImageAttachment {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly dataUrl: string;
+}
+
+function isSupportedTicketImageFile(file: File): boolean {
+  return isProviderSendTurnSupportedImageMimeType(file.type) || isHeicImageFile(file);
+}
+
+function extractClipboardImageFiles(clipboard: DataTransfer | null): File[] {
+  if (!clipboard) return [];
+  const fromItems: File[] = [];
+  for (const item of Array.from(clipboard.items ?? [])) {
+    if (item.kind !== "file") continue;
+    const file = item.getAsFile();
+    if (!file) continue;
+    const normalized = normalizeComposerImageFileMimeType(file);
+    if (isSupportedTicketImageFile(normalized)) {
+      fromItems.push(normalized);
+    }
+  }
+  if (fromItems.length > 0) return fromItems;
+  return Array.from(clipboard.files ?? [])
+    .map(normalizeComposerImageFileMimeType)
+    .filter(isSupportedTicketImageFile);
 }
 
 type Props = {
@@ -184,7 +228,13 @@ function WorkflowControls(
   const [settings, setSettings] = useState(false);
   const intakePopupRef = useRef<HTMLDivElement>(null);
   const ticketRequestRef = useRef<HTMLTextAreaElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const intakeGenerationRef = useRef(0);
   const [text, setText] = useState("");
+  const [images, setImages] = useState<ReadonlyArray<TicketImageAttachment>>([]);
+  const [preparingImageIds, setPreparingImageIds] = useState<ReadonlyArray<string>>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [draggingImages, setDraggingImages] = useState(false);
   const [busy, setBusy] = useState(false);
   const [intakeAttempt, setIntakeAttempt] = useState<{
     readonly id: string;
@@ -260,17 +310,141 @@ function WorkflowControls(
       window.removeEventListener(WORKFLOW_ACTION_EVENT, handleAction);
     };
   });
+  async function attachImages(rawFiles: ReadonlyArray<File>) {
+    if (busy || !canIntake || rawFiles.length === 0) return;
+    const normalized = rawFiles.map(normalizeComposerImageFileMimeType);
+    const supported = normalized.filter(isSupportedTicketImageFile);
+    if (supported.length === 0) {
+      setImageError(gt`Unsupported image type`);
+      return;
+    }
+    const availableSlots = Math.max(
+      0,
+      PROVIDER_SEND_TURN_MAX_ATTACHMENTS - images.length - preparingImageIds.length,
+    );
+    if (availableSlots === 0) {
+      setImageError(
+        m(
+          msg`A message can have at most ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} attachments.`,
+        ),
+      );
+      return;
+    }
+    const accepted = supported.slice(0, availableSlots);
+    const pendingEntries = accepted.map((file) => ({ id: randomUUID(), file }));
+    const pendingIds = pendingEntries.map((entry) => entry.id);
+    const limitWarning =
+      supported.length > availableSlots
+        ? m(
+            msg`A message can have at most ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} attachments.`,
+          )
+        : null;
+    const generation = intakeGenerationRef.current;
+    setImageError(limitWarning);
+    setPreparingImageIds((current) => [...current, ...pendingIds]);
+    const prepared: TicketImageAttachment[] = [];
+    let firstError: string | null = limitWarning;
+    try {
+      for (const { id, file } of pendingEntries) {
+        const result = await prepareImageForAttachment(
+          file,
+          PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+        ).catch(() => ({ ok: false, reason: "unreadable" }) as const);
+        if (intakeGenerationRef.current !== generation) return;
+        if (!result.ok) {
+          firstError ??=
+            result.reason === "unreadable"
+              ? m(msg`'${{ name: file.name }}' could not be read as an image.`)
+              : m(msg`'${{ name: file.name }}' is too large to attach, even after compression.`);
+          continue;
+        }
+        try {
+          const dataUrl = await readFileAsDataUrl(result.file);
+          if (intakeGenerationRef.current !== generation) return;
+          prepared.push({
+            id,
+            name: result.file.name || file.name || "image.png",
+            mimeType: result.file.type || file.type || "image/png",
+            sizeBytes: result.file.size,
+            dataUrl,
+          });
+        } catch {
+          firstError ??= m(msg`'${{ name: file.name }}' could not be read as an image.`);
+        }
+      }
+      if (intakeGenerationRef.current !== generation) return;
+      if (prepared.length > 0) {
+        setImages((current) =>
+          [...current, ...prepared].slice(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS),
+        );
+        setIntakeAttempt(null);
+      }
+      setImageError(firstError);
+    } finally {
+      if (intakeGenerationRef.current === generation) {
+        const pendingIdSet = new Set(pendingIds);
+        setPreparingImageIds((current) => current.filter((id) => !pendingIdSet.has(id)));
+      }
+    }
+  }
+  function removeImage(imageId: string) {
+    setImages((current) => current.filter((image) => image.id !== imageId));
+    setImageError(null);
+    setIntakeAttempt(null);
+  }
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const pastedImages = extractClipboardImageFiles(event.clipboardData);
+    if (pastedImages.length === 0) return;
+    const plainText = event.clipboardData.getData("text/plain");
+    if (!plainText) {
+      event.preventDefault();
+    }
+    void attachImages(pastedImages);
+  }
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (settings || busy || !canIntake) return;
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDraggingImages(true);
+  }
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDraggingImages(false);
+  }
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    setDraggingImages(false);
+    if (settings || busy || !canIntake) return;
+    const dropped = Array.from(event.dataTransfer.files ?? []);
+    if (dropped.length === 0) return;
+    event.preventDefault();
+    void attachImages(dropped);
+  }
+  const canSubmitIntake =
+    !busy &&
+    canIntake &&
+    preparingImageIds.length === 0 &&
+    (text.trim().length > 0 || images.length > 0);
   async function submit() {
     const trimmed = text.trim();
-    if (busy || !canIntake || !trimmed) return;
+    if (!canSubmitIntake) return;
     setBusy(true);
     const attempt = intakeAttempt ?? { id: randomUUID(), threadId: newThreadId() };
     setIntakeAttempt(attempt);
-    const title = (trimmed.replace(/^(?:\/f|\$f)\s+/i, "").split(/\r?\n/, 1)[0] ?? trimmed).slice(
-      0,
-      100,
-    );
+    const fallbackTitle = images[0]?.name ?? "Factory intake";
+    const title = (
+      (trimmed ? trimmed.replace(/^(?:\/f|\$f)\s+/i, "").split(/\r?\n/, 1)[0] : fallbackTitle) ||
+      fallbackTitle
+    ).slice(0, 100);
     const createdAt = new Date().toISOString();
+    const attachments: ReadonlyArray<UploadChatAttachment> = images.map((image) => ({
+      type: "image",
+      id: image.id,
+      name: image.name,
+      mimeType: image.mimeType,
+      sizeBytes: image.sizeBytes,
+      dataUrl: image.dataUrl,
+    }));
     const result = await startFactoryIntake({
       environmentId: props.environmentId,
       input: {
@@ -280,7 +454,7 @@ function WorkflowControls(
           messageId: MessageId.make(`factory-intake:${attempt.id}`),
           role: "user",
           text: formatFactoryIntakePrompt(trimmed),
-          attachments: [],
+          attachments,
         },
         modelSelection: props.modelSelection,
         titleSeed: title,
@@ -303,7 +477,12 @@ function WorkflowControls(
     });
     setBusy(false);
     if (result._tag === "Success") {
+      intakeGenerationRef.current += 1;
       setText("");
+      setImages([]);
+      setPreparingImageIds([]);
+      setImageError(null);
+      setDraggingImages(false);
       setIntakeAttempt(null);
       setOpen(false);
     }
@@ -405,7 +584,11 @@ function WorkflowControls(
               </T>
             </DialogDescription>
           </DialogHeader>
-          <DialogPanel>
+          <DialogPanel
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+          >
             {settings ? (
               <WorkflowSetup
                 {...props}
@@ -416,30 +599,87 @@ function WorkflowControls(
                 }}
               />
             ) : (
-              <label className="block space-y-2 text-sm">
-                <T>What should we work on?</T>
-                <Textarea
-                  ref={ticketRequestRef}
-                  aria-label={gt`Ticket request`}
-                  value={text}
-                  maxLength={20_000}
-                  disabled={busy || !canIntake}
+              <div
+                className={
+                  draggingImages ? "space-y-2 rounded-md p-1 ring-2 ring-primary/40" : "space-y-2"
+                }
+              >
+                <label className="block space-y-2 text-sm">
+                  <T>What should we work on?</T>
+                  <Textarea
+                    ref={ticketRequestRef}
+                    aria-label={gt`Ticket request`}
+                    value={text}
+                    maxLength={20_000}
+                    disabled={busy || !canIntake}
+                    onChange={(event) => {
+                      setText(event.target.value);
+                      setIntakeAttempt(null);
+                    }}
+                    onPaste={handlePaste}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        void submit();
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  aria-label={gt`Attached images`}
                   onChange={(event) => {
-                    setText(event.target.value);
-                    setIntakeAttempt(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      void submit();
-                    }
+                    const selected = Array.from(event.target.files ?? []);
+                    event.target.value = "";
+                    void attachImages(selected);
                   }}
                 />
-              </label>
+                {(images.length > 0 || preparingImageIds.length > 0) && (
+                  <div className="flex flex-wrap gap-2" aria-label={gt`Attached images`}>
+                    {images.map((image) => (
+                      <div
+                        key={image.id}
+                        className="group relative size-14 overflow-hidden rounded-md border border-border bg-muted/30"
+                      >
+                        <img
+                          src={image.dataUrl}
+                          alt={image.name}
+                          className="size-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={gt`Remove ${{ name: image.name }}`}
+                          onClick={() => removeImage(image.id)}
+                          className="absolute top-0.5 right-0.5 flex size-4 items-center justify-center rounded-full bg-background/85 text-foreground shadow-xs transition-opacity hover:bg-background"
+                        >
+                          <XIcon className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                    {preparingImageIds.map((id) => (
+                      <div
+                        key={id}
+                        aria-hidden="true"
+                        className="size-14 animate-pulse rounded-md border border-border bg-muted/50"
+                      />
+                    ))}
+                  </div>
+                )}
+                {imageError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {imageError}
+                  </p>
+                )}
+              </div>
             )}
             {live.error && (
               <p role="alert" className="text-sm text-destructive">
@@ -453,11 +693,28 @@ function WorkflowControls(
             />
           </DialogPanel>
           <DialogFooter>
+            {!settings && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mr-auto"
+                disabled={
+                  busy ||
+                  !canIntake ||
+                  images.length + preparingImageIds.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS
+                }
+                onClick={() => imageInputRef.current?.click()}
+              >
+                <ImagePlusIcon className="size-4" />
+                <T>Attach files</T>
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
               <T>Cancel</T>
             </Button>
             {!settings && (
-              <Button disabled={busy || !canIntake || !text.trim()} onClick={() => void submit()}>
+              <Button disabled={!canSubmitIntake} onClick={() => void submit()}>
                 {busy ? gt`Adding…` : gt`Add ticket`}
               </Button>
             )}
