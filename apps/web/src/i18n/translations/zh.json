@@ -21533,8 +21533,6 @@
   "e4c172dd0f8ebf5c": "Add ticket",
   "1ce920b89708c841": "Workflow settings",
   "8c08f7cd859c0d4a": "Ticket request",
-  "52b8c2ffe3806a94": ["Ticket slots: ", ["used"], " of ", ["limit"], " in use"],
-  "da4ef6f6edbb3a7d": "Loading ticket slots",
   "a45335d5c5537665": "Could not connect to Linear.",
   "06f0e4e4082f3e6c": "Connect Linear",
   "91d1fbcf328718c2": "Linear team",
@@ -21545,16 +21543,6 @@
   "1cc0d838ab9b9bce": "细化",
   "5b45f1185c2ed022": "添加工单",
   "2be6b111d74814ae": "代理会检查现有工作，在Linear中准备工单，并将其放入你的细化队列。",
-  "f9bbcacbbd9ce2d7": "同时实施工单的名额",
-  "5ef132191314b3fb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " in use across all projects. Your own chats and other automations do not count."
-  ],
-  "57d9427cfe0b72f4": "最多活跃工单数",
-  "2e931adc2688657b": "设为0可暂停新任务启动。现有对话始终可以恢复。",
   "9af572a0190493da": "将Linear连接到此环境。密钥保留在此环境的机密存储中。",
   "c6c17b0cd1fe0cbf": "Linear API密钥",
   "20f589e8a905d655": "断开Linear连接",

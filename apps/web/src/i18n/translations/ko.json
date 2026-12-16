@@ -21906,8 +21906,6 @@
   "e4c172dd0f8ebf5c": "Add ticket",
   "1ce920b89708c841": "Workflow settings",
   "8c08f7cd859c0d4a": "Ticket request",
-  "52b8c2ffe3806a94": ["Ticket slots: ", ["used"], " of ", ["limit"], " in use"],
-  "da4ef6f6edbb3a7d": "Loading ticket slots",
   "a45335d5c5537665": "Could not connect to Linear.",
   "06f0e4e4082f3e6c": "Connect Linear",
   "91d1fbcf328718c2": "Linear team",
@@ -21918,16 +21916,6 @@
   "1cc0d838ab9b9bce": "구체화",
   "5b45f1185c2ed022": "티켓 추가",
   "2be6b111d74814ae": "에이전트가 기존 작업을 확인하고 Linear에서 티켓을 준비한 후 구체화 대기열에 추가합니다.",
-  "f9bbcacbbd9ce2d7": "티켓 구현 슬롯",
-  "5ef132191314b3fb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " in use across all projects. Your own chats and other automations do not count."
-  ],
-  "57d9427cfe0b72f4": "최대 활성 티켓 수",
-  "2e931adc2688657b": "0으로 설정하면 새 시작을 일시 중지합니다. 기존 대화는 언제든지 재개할 수 있습니다.",
   "9af572a0190493da": "이 환경에 Linear를 연결하세요. 키는 이 환경의 비밀 저장소에 보관됩니다.",
   "c6c17b0cd1fe0cbf": "Linear API 키",
   "20f589e8a905d655": "Linear 연결 해제",

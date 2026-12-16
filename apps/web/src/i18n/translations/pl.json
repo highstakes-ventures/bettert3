@@ -24702,8 +24702,6 @@
   "e4c172dd0f8ebf5c": "Add ticket",
   "1ce920b89708c841": "Workflow settings",
   "8c08f7cd859c0d4a": "Ticket request",
-  "52b8c2ffe3806a94": ["Ticket slots: ", ["used"], " of ", ["limit"], " in use"],
-  "da4ef6f6edbb3a7d": "Loading ticket slots",
   "a45335d5c5537665": "Could not connect to Linear.",
   "06f0e4e4082f3e6c": "Connect Linear",
   "91d1fbcf328718c2": "Linear team",
@@ -24714,16 +24712,6 @@
   "1cc0d838ab9b9bce": "Refine",
   "5b45f1185c2ed022": "Add a ticket",
   "2be6b111d74814ae": "An agent checks existing work, prepares the ticket in Linear, and puts it in your refinement queue.",
-  "f9bbcacbbd9ce2d7": "Ticket implementation slots",
-  "5ef132191314b3fb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " in use across all projects. Your own chats and other automations do not count."
-  ],
-  "57d9427cfe0b72f4": "Maximum active tickets",
-  "2e931adc2688657b": "Set 0 to pause new starts. Existing chats can always resume.",
   "9af572a0190493da": "Connect Linear to this environment. The key stays in its secret store.",
   "c6c17b0cd1fe0cbf": "Linear API key",
   "20f589e8a905d655": "Disconnect Linear",

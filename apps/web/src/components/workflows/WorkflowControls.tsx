@@ -1,4 +1,4 @@
-import { T, Var, useGT, plural, part } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 import { newThreadId, randomUUID } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -20,7 +20,6 @@ import type {
   WorkflowConfiguration,
   WorkflowConnection,
   BetterT3WorkflowRun,
-  WorkflowListResult,
 } from "@t3tools/contracts";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
@@ -34,8 +33,7 @@ import { useShortcutModifierState } from "~/shortcutModifierState";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
-import { useProject, useProjects } from "~/state/entities";
-import { usePrimaryEnvironment } from "~/state/environments";
+import { useProject } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -43,7 +41,6 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { Kbd } from "../ui/kbd";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   Dialog,
   DialogTrigger,
@@ -71,7 +68,7 @@ import {
   WORKFLOW_ACTION_EVENT,
 } from "./workflowActions";
 
-export function formatFactoryIntakePrompt(request: string): string {
+function formatFactoryIntakePrompt(request: string): string {
   const trimmed = request.trim();
   if (/^(?:\/f|\$f)(?:\s|$)/i.test(trimmed)) {
     return trimmed.replace(/^\/f(?=\s|$)/i, "$f");
@@ -136,8 +133,6 @@ export function WorkflowActionShortcuts() {
 
 export function SidebarWorkflowControls() {
   const { activeThread, activeDraftThread, routeDraftId, routeThreadRef } = useHandleNewThread();
-  const primary = usePrimaryEnvironment();
-  const projects = useProjects();
   const thread = activeThread ?? activeDraftThread;
   const threadId = activeThread?.id ?? activeDraftThread?.threadId;
   const composer = useComposerDraftStore((store) => {
@@ -148,12 +143,7 @@ export function SidebarWorkflowControls() {
   const project = useProject(
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
-  if (!thread || !threadId || !project) {
-    const fallback = projects.find((entry) => entry.environmentId === primary?.environmentId);
-    return fallback ? (
-      <SidebarWorkflowSlots environmentId={fallback.environmentId} projectId={fallback.id} />
-    ) : null;
-  }
+  if (!thread || !threadId || !project) return null;
   return (
     <WorkflowControls
       key={`${project.environmentId}:${project.id}`}
@@ -168,20 +158,6 @@ export function SidebarWorkflowControls() {
       runtimeMode={composer?.runtimeMode ?? thread.runtimeMode}
       keybindings={keybindings}
     />
-  );
-}
-
-function SidebarWorkflowSlots(props: { environmentId: EnvironmentId; projectId: ProjectId }) {
-  const live = useEnvironmentQuery(
-    serverEnvironment.workflowLive({
-      environmentId: props.environmentId,
-      input: { projectId: props.projectId },
-    }),
-  );
-  return (
-    <SidebarMenuItem className="shrink-0">
-      <WorkflowSlots environmentId={props.environmentId} slots={live.data?.implementationSlots} />
-    </SidebarMenuItem>
   );
 }
 
@@ -517,98 +493,7 @@ function WorkflowControls(
           </span>
         )}
       </div>
-      <WorkflowSlots environmentId={props.environmentId} slots={live.data?.implementationSlots} />
     </SidebarMenuItem>
-  );
-}
-
-function WorkflowSlots({
-  environmentId,
-  slots,
-}: {
-  environmentId: EnvironmentId;
-  slots: WorkflowListResult["implementationSlots"] | undefined;
-}) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const [limit, setLimit] = useState("");
-  const [busy, setBusy] = useState(false);
-  const canSave = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
-  const save = useAtomCommand(serverEnvironment.updateSettings);
-  const value = Number(limit);
-  const valid = limit.trim() !== "" && Number.isSafeInteger(value) && value >= 0;
-  const label = slots
-    ? gt`Ticket slots: ${{ used: slots.used }} of ${{ limit: slots.limit }} in use`
-    : gt`Loading ticket slots`;
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setLimit(String(slots?.limit ?? 8));
-        setOpen(next);
-      }}
-    >
-      <Tooltip open={open ? false : undefined}>
-        <TooltipTrigger
-          render={
-            <PopoverTrigger render={<Button size="xs" variant="ghost" aria-label={label} />} />
-          }
-        >
-          <span className="whitespace-nowrap text-(--sidebar-icon-color) tabular-nums">
-            {slots ? `${slots.used} / ${slots.limit}` : "…"}
-          </span>
-        </TooltipTrigger>
-        <TooltipPopup side="top">{label}</TooltipPopup>
-      </Tooltip>
-      <PopoverPopup side="top" align="end" width="auto">
-        <form
-          className="w-64 space-y-3 p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!valid || busy || !canSave) return;
-            setBusy(true);
-            void save({
-              environmentId,
-              input: { patch: { ticketImplementationSlots: value } },
-            }).then((result) => {
-              setBusy(false);
-              if (result._tag === "Success") setOpen(false);
-            });
-          }}
-        >
-          <h2 className="text-sm font-medium">
-            <T>Ticket implementation slots</T>
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            <T>
-              <Var>{slots?.used ?? "…"}</Var> in use across all projects. Your own chats and other
-              automations do not count.
-            </T>
-          </p>
-          <label className="block space-y-1 text-xs text-muted-foreground">
-            <span>
-              <T>Maximum active tickets</T>
-            </span>
-            <Input
-              type="number"
-              min={0}
-              step={1}
-              value={limit}
-              disabled={busy || !canSave}
-              onChange={(event) => setLimit(event.target.value)}
-            />
-          </label>
-          <p className="text-xs text-muted-foreground">
-            <T>Set 0 to pause new starts. Existing chats can always resume.</T>
-          </p>
-          <div className="flex justify-end">
-            <Button type="submit" size="sm" disabled={!valid || busy || !canSave}>
-              {busy ? gt`Saving…` : gt`Save`}
-            </Button>
-          </div>
-        </form>
-      </PopoverPopup>
-    </Popover>
   );
 }
 
