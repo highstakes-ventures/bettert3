@@ -60,7 +60,14 @@ import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
-import { SidebarProvider } from "./ui/sidebar";
+import { SidebarThreadUndoNotice } from "./sidebar/SidebarThreadUndoNotice";
+import {
+  SidebarFooter,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+} from "./ui/sidebar";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
@@ -1536,5 +1543,125 @@ describe("sidebar settled undo notice layout", () => {
     });
 
     expect(settledHeader.getBoundingClientRect().top).toBe(initialTop);
+  });
+
+  it("shows a visible floating undo popin above a crowded default-width footer without shifting shelves", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+
+    const previousExpandedShelf = window.localStorage.getItem("t3code:sidebar:expanded-shelf");
+    stack.defer(() =>
+      previousExpandedShelf === null
+        ? window.localStorage.removeItem("t3code:sidebar:expanded-shelf")
+        : window.localStorage.setItem("t3code:sidebar:expanded-shelf", previousExpandedShelf),
+    );
+    window.localStorage.removeItem("t3code:sidebar:expanded-shelf");
+
+    const previousNotice = useThreadUndoNotice.getState().notice;
+    stack.defer(() => {
+      useThreadUndoNotice.setState({ notice: previousNotice });
+    });
+    useThreadUndoNotice.setState({ notice: null });
+
+    const proj = project("t3code");
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make("active-1"),
+        projectId: proj.id,
+        title: "Active chat",
+      }),
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make("settled-1"),
+        projectId: proj.id,
+        title: "Settled chat",
+        settledOverride: "settled",
+        settledAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex h-[500px] w-64 min-w-0 flex-col overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col">
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </div>
+          <SidebarFooter className="relative">
+            <SidebarThreadUndoNotice />
+            <SidebarMenu className="flex-row items-center">
+              {Array.from({ length: 8 }, (_, index) => (
+                <SidebarMenuItem key={index} className="shrink-0">
+                  <SidebarMenuButton size="icon" aria-label={`Utility ${index + 1}`}>
+                    <span className="size-4" />
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarFooter>
+        </div>
+      </SidebarProvider>,
+    );
+
+    const settledHeader = screen.container.querySelector<HTMLElement>(
+      '[data-testid="sidebar-settled-header"]',
+    )!;
+    const footer = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-footer"]')!;
+    const initialTop = settledHeader.getBoundingClientRect().top;
+    const initialFooterHeight = footer.getBoundingClientRect().height;
+    const undo = vi.fn(async () => {});
+
+    await act(async () => {
+      useThreadUndoNotice.setState({
+        notice: {
+          action: "Settled",
+          count: 1,
+          undo,
+        },
+      });
+    });
+
+    const notice = screen.container.querySelector<HTMLElement>(
+      '[data-testid="sidebar-thread-undo-notice"]',
+    )!;
+    expect(notice).not.toBeNull();
+    const noticeRect = notice.getBoundingClientRect();
+    expect(noticeRect.width).toBeGreaterThan(150);
+    expect(noticeRect.height).toBeGreaterThan(20);
+    expect(noticeRect.bottom).toBeLessThanOrEqual(footer.getBoundingClientRect().top);
+    expect(notice.textContent).toContain("Settled,");
+    expect(settledHeader.getBoundingClientRect().top).toBe(initialTop);
+    expect(footer.getBoundingClientRect().height).toBe(initialFooterHeight);
+
+    const undoButton = notice.querySelector<HTMLButtonElement>("button")!;
+    expect(undoButton).not.toBeNull();
+    await userEvent.click(undoButton);
+    expect(undo).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      useThreadUndoNotice.setState({ notice: null });
+    });
+
+    expect(settledHeader.getBoundingClientRect().top).toBe(initialTop);
+    expect(footer.getBoundingClientRect().height).toBe(initialFooterHeight);
   });
 });

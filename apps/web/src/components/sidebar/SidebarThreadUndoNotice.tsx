@@ -11,7 +11,6 @@ import {
 import { cn } from "../../lib/utils";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { InlineButton } from "../ui/button";
-import { SidebarMenuItem } from "../ui/sidebar";
 
 const SHORT_SUMMARY = {
   Approved: ({ count }: { count: number }) => msg`Approved ${{ count }},`,
@@ -29,12 +28,11 @@ const SHORT_SUMMARY = {
     msg`${plural({ count }, { "=1": "Discarded,", other: part`Discarded ${{ count }},` })}`,
 };
 
-/** Fills the free space in the sidebar footer's utility row, so it never moves or covers the list. */
+/** Floats above the sidebar footer so extra utility icons cannot squeeze it out, while keeping list shelves stationary. */
 export function SidebarThreadUndoNotice() {
   const notice = useThreadUndoNotice((state) => state.notice);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const m = useMessages();
-  // Short enough to fit beside the utility icons; screen readers hear the full summary.
   const summary = notice ? m(SHORT_SUMMARY[notice.action]({ count: notice.count })) : null;
 
   // Keeps the last text on screen while it fades out, then unmounts on transitionend.
@@ -44,33 +42,30 @@ export function SidebarThreadUndoNotice() {
   if (!text) return null;
 
   return (
-    <SidebarMenuItem
-      className="@container flex min-w-0 flex-1"
+    <div
+      data-testid="sidebar-thread-undo-notice"
       aria-hidden={!summary}
       inert={!summary}
+      onTransitionEnd={(event) => {
+        if (!summary && event.target === event.currentTarget) setShownSummary(null);
+      }}
+      className={cn(
+        "pointer-events-none absolute inset-x-[var(--sidebar-content-inset)] bottom-full z-20 mb-1.5 transition-[opacity,transform] duration-200 ease-out starting:translate-y-1 starting:opacity-0",
+        !summary && "translate-y-1 opacity-0",
+      )}
     >
       <div
-        onTransitionEnd={(event) => {
-          if (!summary && event.target === event.currentTarget) setShownSummary(null);
-        }}
-        // Reversed wrap: a summary that does not fit beside the undo button drops to a
-        // second line that overflow hides, instead of truncating mid-word. Browse mode
-        // reads the button first; the live announcement carries the full sentence.
         className={cn(
-          "flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap gap-x-1 overflow-hidden text-2xs leading-6 whitespace-nowrap text-sidebar-muted-foreground transition-opacity duration-200 ease-out starting:opacity-0",
-          !summary && "opacity-0",
+          "flex items-center gap-1.5 rounded-lg border border-sidebar-border bg-popover px-2.5 py-1.5 text-xs leading-4 text-popover-foreground shadow-md",
+          summary ? "pointer-events-auto" : "pointer-events-none",
         )}
       >
-        <InlineButton className="min-w-0 shrink" onClick={undoLatestThreadAction}>
-          {/* The icon's negative margin cancels its width, so beside the label it sits in
-              clipped space; once the label is too wide it wraps away and the icon shows. */}
-          <span className="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden">
-            <Undo2Icon className="-ml-4 h-6 w-4 @max-[1rem]:invisible" />
-            <span>{threadUndoLabel(keybindings, m)}</span>
-          </span>
+        <Undo2Icon aria-hidden="true" className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+        <span className="min-w-0 truncate text-sidebar-muted-foreground">{text}</span>
+        <InlineButton className="shrink-0" onClick={undoLatestThreadAction}>
+          {threadUndoLabel(keybindings, m)}
         </InlineButton>
-        <span>{text}</span>
       </div>
-    </SidebarMenuItem>
+    </div>
   );
 }
