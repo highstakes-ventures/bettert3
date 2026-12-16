@@ -68,6 +68,44 @@ describe("buildThreadListV2Items", () => {
       settledOpen!.id,
     ]);
   });
+
+  it("moves working grouped threads into Working while keeping pinned groups in Pinned", () => {
+    const group = { id: "g", name: "Bugfix Lane" };
+    const groupedActive = { ...active!, group };
+    const groupedWorking = { ...working!, group };
+    const layout = buildThreadListV2Items({
+      threads: [groupedActive, groupedWorking],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      workingShelfEnabled: true,
+      isWorking: (thread) => thread.id === groupedWorking.id,
+      workingShelfExpanded: true,
+    });
+    expect(layout.workingCount).toBe(1);
+    expect(layout.items.map((item) => [item.thread.id, item.outline?.heading ?? null])).toEqual([
+      [groupedActive.id, "Bugfix Lane  ·  1"],
+      [groupedWorking.id, "Bugfix Lane  ·  1"],
+    ]);
+
+    const pinnedLayout = buildThreadListV2Items({
+      threads: [
+        { ...groupedActive, pinnedAt: "2026-06-01T00:00:00.000Z", pinOrderKey: "a" },
+        groupedWorking,
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      workingShelfEnabled: true,
+      isWorking: (thread) => thread.id === groupedWorking.id,
+      workingShelfExpanded: true,
+    });
+    expect(pinnedLayout.workingCount).toBe(0);
+    expect(pinnedLayout.items.map((item) => [item.thread.id, item.pinned])).toEqual([
+      [groupedActive.id, true],
+      [groupedWorking.id, false],
+    ]);
+  });
 });
 
 it("keeps a Todo-linked archived thread within its project scope", () => {

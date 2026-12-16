@@ -1365,6 +1365,86 @@ describe("sidebar thread group collapse", () => {
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
   });
+
+  it("moves working group members into Working and keeps Working collapse independent from Active", async () => {
+    using stack = new DisposableStack();
+    for (const key of ["t3code:sidebar:collapsed-groups", "t3code:sidebar:expanded-shelf"]) {
+      const previous = window.localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null
+          ? window.localStorage.removeItem(key)
+          : window.localStorage.setItem(key, previous),
+      );
+    }
+    window.localStorage.removeItem("t3code:sidebar:collapsed-groups");
+    window.localStorage.setItem("t3code:sidebar:expanded-shelf", JSON.stringify("working"));
+
+    const proj = project("t3code");
+    const group = { id: "working-group", name: "Bugfix Lane" };
+    const thread = (id: string, working: boolean) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make(id),
+        projectId: proj.id,
+        title: id,
+        group,
+        ...(working
+          ? {
+              runtime: {
+                status: "running" as const,
+                activeRunId: null,
+                providerInstanceId: makeThreadFixture().providerInstanceId,
+                providerName: "Codex",
+                lastError: null,
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+            }
+          : {}),
+      });
+
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      thread("active-1", false),
+      thread("working-1", true),
+      thread("working-2", true),
+    ]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    const heading = (section: string) =>
+      screen.container.querySelector<HTMLButtonElement>(
+        `button[data-sidebar-row="group:${section}:working-group"]`,
+      )!;
+    await expect.element(heading("active")).toHaveAttribute("aria-expanded", "true");
+    await expect.element(heading("working")).toHaveAttribute("aria-expanded", "true");
+    expect(heading("active").textContent).toContain("1");
+    expect(heading("working").textContent).toContain("2");
+
+    await userEvent.click(heading("working"));
+    await expect.element(heading("working")).toHaveAttribute("aria-expanded", "false");
+    expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+  });
 });
 
 describe("sidebar settled undo notice layout", () => {

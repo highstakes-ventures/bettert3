@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { adjacentGroupMembers, threadGroupRows } from "@t3tools/client-runtime/state/thread-groups";
 import {
   isThreadWorking,
   resolveInboxThreadSection,
@@ -102,10 +103,6 @@ export function partitionBetterT3TimerThreads(input: {
   const workingThreads: EnvironmentThreadShell[] = [];
   const checkWorking = input.isWorking ?? isThreadWorking;
   for (const thread of input.activeThreads) {
-    if (thread.group) {
-      activeThreads.push(thread);
-      continue;
-    }
     const section = resolveInboxThreadSection(thread, {
       hasTimer: threadListPlacement(thread, input).hasTimer,
       workingShelfEnabled: input.workingShelfEnabled,
@@ -116,11 +113,6 @@ export function partitionBetterT3TimerThreads(input: {
   }
   let promotedToActive = false;
   for (const thread of input.workingThreads) {
-    if (thread.group) {
-      activeThreads.push(thread);
-      promotedToActive = true;
-      continue;
-    }
     const section = resolveInboxThreadSection(thread, {
       hasTimer: threadListPlacement(thread, input).hasTimer,
       workingShelfEnabled: input.workingShelfEnabled,
@@ -133,11 +125,16 @@ export function partitionBetterT3TimerThreads(input: {
     } else workingThreads.push(thread);
   }
   const orderedActive = promotedToActive
-    ? input.workingShelfEnabled
-      ? sortInboxThreadsByReturn(activeThreads, input.inboxReturnAt)
-      : sortActiveThreadsByOrderKey(activeThreads)
+    ? [
+        ...adjacentGroupMembers(
+          input.workingShelfEnabled
+            ? sortInboxThreadsByReturn(activeThreads, input.inboxReturnAt)
+            : sortActiveThreadsByOrderKey(activeThreads),
+          true,
+        ),
+      ]
     : activeThreads;
-  const orderedTimer = sortWorkingThreadsBySend(timerThreads);
+  const orderedTimer = [...adjacentGroupMembers(sortWorkingThreadsBySend(timerThreads), true)];
   const visibleTimerThreads =
     input.timerShelfExpanded === true
       ? orderedTimer
@@ -156,8 +153,10 @@ export function buildBetterT3TimerItems(
   visibleTimerThreads: ReadonlyArray<EnvironmentThreadShell>,
   resolveWokeAt: (thread: EnvironmentThreadShell) => string | null,
 ) {
+  const outlines = threadGroupRows(visibleTimerThreads);
   return visibleTimerThreads.map((thread) => ({
     thread,
+    outline: outlines.get(thread),
     variant: "card" as const,
     snoozed: false,
     pinned: false,
