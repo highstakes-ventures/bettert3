@@ -83,6 +83,8 @@ export const WorkflowTicket = Schema.Struct({
   comments: Schema.Array(
     Schema.Struct({ id: Id, body: Schema.String, author: Schema.String, createdAt: Schema.String }),
   ),
+  archived: Schema.optionalKey(Schema.Boolean),
+  trashed: Schema.optionalKey(Schema.Boolean),
 });
 export type WorkflowTicket = typeof WorkflowTicket.Type;
 export const WORKFLOW_SEARCH_LIMIT = 30;
@@ -206,6 +208,7 @@ export type WorkflowAgentResult = typeof WorkflowAgentResult.Type;
 export class WorkflowError extends Schema.TaggedError<WorkflowError>()("WorkflowError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
+  notFound: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 export const WorkflowConnectInput = Schema.Struct({

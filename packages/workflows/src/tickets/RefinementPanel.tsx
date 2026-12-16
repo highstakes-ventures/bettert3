@@ -30,7 +30,9 @@ export function RefinementPanel({
   if (!ticket)
     return (
       <div className="p-6 text-sm text-muted-foreground">
-        The agent is preparing this ticket. Continue in the chat if it needs more information.
+        {detail.run.phase === "rejected"
+          ? "This ticket was removed or canceled in Linear."
+          : "The agent is preparing this ticket. Continue in the chat if it needs more information."}
       </div>
     );
   const priority =

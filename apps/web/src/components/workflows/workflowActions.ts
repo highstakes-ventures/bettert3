@@ -17,8 +17,8 @@ import { toastManager } from "../ui/toast";
 export const WORKFLOW_ACTION_EVENT = "t3:ticket-workflow";
 // Navigation memory lasts for this page session and is separate for each environment.
 export const lastOpenedRefinementRunByEnvironment = new Map<EnvironmentId, string>();
-let pendingAction: "ticket" | "refine" | null = null;
-export function requestWorkflowAction(action: "ticket" | "refine") {
+let pendingAction: "ticket" | "refine" | "refresh" | null = null;
+export function requestWorkflowAction(action: "ticket" | "refine" | "refresh") {
   pendingAction = action;
   window.dispatchEvent(new CustomEvent(WORKFLOW_ACTION_EVENT, { detail: action }));
 }

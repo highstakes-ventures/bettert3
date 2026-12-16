@@ -42,6 +42,7 @@ vi.mock("~/state/server", () => ({
     workflowLive: () => "live",
     workflowConnection: () => "connection",
     intakeWorkflow: { permissionAtom: () => null },
+    refreshWorkflows: { permissionAtom: () => null },
     updateSettings: { permissionAtom: () => null },
     connectWorkflow: { permissionAtom: () => null },
     disconnectWorkflow: {},
@@ -563,6 +564,18 @@ it("shows a failed connection and lets the user retry the key without implying s
   expect(input().value).toBe("");
   expect(state.onSaved).toHaveBeenCalledOnce();
   expect(state.refresh).toHaveBeenCalledOnce();
+});
+
+it("refreshes Linear tickets on demand from the workflow action", async () => {
+  using _state = setup();
+  state.connect.mockResolvedValue({ _tag: "Success", value: undefined });
+  await using _screen = await render(<SidebarWorkflowControls />, { router: false });
+
+  await act(async () => requestWorkflowAction("refresh"));
+  expect(state.connect).toHaveBeenCalledWith({
+    environmentId: "test",
+    input: {},
+  });
 });
 
 function setup() {

@@ -7,6 +7,7 @@ export const RPC_AGGREGATES = {
   [BETTERT3_WS_METHODS.workflowsSubscribe]: "workflows",
   [BETTERT3_WS_METHODS.workflowsConfigure]: "workflows",
   [BETTERT3_WS_METHODS.workflowsRead]: "workflows",
+  [BETTERT3_WS_METHODS.workflowsRefresh]: "workflows",
   [BETTERT3_WS_METHODS.workflowsIntake]: "workflows",
   [BETTERT3_WS_METHODS.workflowsDecide]: "workflows",
   [BETTERT3_WS_METHODS.scheduledTasksList]: "scheduledTasks",

@@ -74,6 +74,7 @@ describe("command permissions", () => {
     [BETTERT3_WS_METHODS.workflowsConfigure, AuthOrchestrationOperateScope],
     [BETTERT3_WS_METHODS.workflowsIntake, AuthOrchestrationOperateScope],
     [BETTERT3_WS_METHODS.workflowsDecide, AuthOrchestrationOperateScope],
+    [BETTERT3_WS_METHODS.workflowsRefresh, AuthOrchestrationReadScope],
   ] as const)("checks the destination grant again for %s", ([method, scope]) =>
     Effect.scoped(
       Effect.gen(function* () {

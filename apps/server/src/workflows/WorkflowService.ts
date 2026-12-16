@@ -46,7 +46,7 @@ import * as LinearClient from "./LinearClient.ts";
 const Record = Schema.Struct({
   ...BetterT3WorkflowRun.fields,
   request: Schema.String,
-  ticket: Schema.NullOr(WorkflowTicket),
+  approvedTargetProjectId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   dependencyEvidence: Schema.Array(WorkflowDependencyEvidence),
   approvalKey: Schema.NullOr(Schema.String),
   originalApprovalKey: Schema.NullOr(Schema.String),
@@ -57,6 +57,25 @@ const Record = Schema.Struct({
   implementationLaunched: Schema.Boolean,
 });
 type Record = typeof Record.Type;
+type LinearTicketState = Pick<
+  LinearClient.WorkflowTicketSummary,
+  "title" | "priority" | "teamId" | "stateId" | "stateType" | "archived" | "trashed" | "blockerIds"
+>;
+const SYNC_FAILURE_COOLDOWN_MS = 60_000;
+const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+  a.length === b.length && a.every((value, index) => value === b[index]);
+const ticketToLinearState = (ticket: WorkflowTicket): LinearTicketState => ({
+  title: ticket.title,
+  priority: ticket.priority,
+  teamId: ticket.teamId,
+  stateId: ticket.stateId,
+  stateType: ticket.stateType,
+  archived: ticket.archived === true,
+  trashed: ticket.trashed === true,
+  blockerIds: ticket.blockedBy.map((issue) => issue.id),
+});
+const hasLinearIssue = (record: Record) =>
+  record.issueId !== null && record.phase !== "queued" && record.phase !== "preparing";
 const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(Record));
 const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(Record));
 const decodeConfiguration = Schema.decodeUnknownEffect(
@@ -89,6 +108,7 @@ export class WorkflowService extends Context.Service<
       text: string;
     }) => Effect.Effect<BetterT3WorkflowRun, WorkflowError>;
     readonly read: (runId: string) => Effect.Effect<WorkflowDetail, WorkflowError>;
+    readonly refresh: () => Effect.Effect<void, WorkflowError>;
     readonly decide: (
       input: WorkflowDecisionInput,
     ) => Effect.Effect<BetterT3WorkflowRun, WorkflowError>;
@@ -136,8 +156,11 @@ const make = Effect.gen(function* () {
   const locks = yield* KeyedLock.make<ProjectId>();
   const issueLocks = yield* KeyedLock.make<string>();
   const admission = yield* Semaphore.make(1);
+  const syncLock = yield* Semaphore.make(1);
   const changes = yield* PubSub.sliding<void>(1);
   const lastTick = yield* Ref.make(0);
+  const syncedOnStartup = yield* Ref.make(false);
+  const lastSyncFailureAt = yield* Ref.make(0);
   const changed = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const storageError = (cause: unknown) =>
@@ -266,10 +289,126 @@ const make = Effect.gen(function* () {
       return { used, limit: current.ticketImplementationSlots };
     }),
   );
+  const cacheTicket = (
+    record: Record,
+    ticket: Pick<LinearTicketState, "title" | "priority" | "blockerIds">,
+  ): Record => ({
+    ...record,
+    title: ticket.title,
+    priority: ticket.priority,
+    blockerIds: ticket.blockerIds,
+  });
+  const reconcileReviewRecord = (
+    record: Record,
+    linearState: LinearTicketState | null,
+    config: WorkflowConfiguration | null,
+    connection: WorkflowConnection | null,
+  ): Record | null => {
+    if (record.phase !== "review" || record.issueId === null) return null;
+    if (
+      linearState === null ||
+      linearState.archived ||
+      linearState.trashed ||
+      linearState.stateType === "canceled" ||
+      (config !== null && linearState.teamId !== config.linearTeamId)
+    ) {
+      return { ...record, phase: "rejected", error: null };
+    }
+    const refinedStateId =
+      config === null
+        ? null
+        : (connection?.teams.find((team) => team.id === config.linearTeamId)?.refinedStateId ??
+          null);
+    if (
+      linearState.stateType === "completed" ||
+      (record.error === null &&
+        (linearState.stateType === "started" ||
+          (refinedStateId !== null && linearState.stateId === refinedStateId)))
+    ) {
+      return { ...cacheTicket(record, linearState), phase: "done", error: null };
+    }
+    if (
+      record.title === linearState.title &&
+      record.priority === linearState.priority &&
+      sameIds(record.blockerIds, linearState.blockerIds)
+    ) {
+      return null;
+    }
+    return cacheTicket(record, linearState);
+  };
+  const syncReviewWithLinear = Effect.fn("syncReviewWithLinear")((options?: {
+    readonly force?: boolean;
+  }) => {
+    const force = options?.force === true;
+    return syncLock.withPermit(
+      Effect.gen(function* () {
+        if (!force) {
+          if (yield* Ref.get(syncedOnStartup)) return;
+          const lastFailure = yield* Ref.get(lastSyncFailureAt);
+          if (
+            lastFailure > 0 &&
+            DateTime.toEpochMillis(yield* DateTime.now) - lastFailure < SYNC_FAILURE_COOLDOWN_MS
+          )
+            return;
+        }
+        if (!(yield* linear.connected)) return;
+        const reviewRecords = (yield* all()).filter(
+          (record) =>
+            record.kind === "tickets" && record.phase === "review" && record.issueId !== null,
+        );
+        if (reviewRecords.length === 0) {
+          yield* Ref.set(syncedOnStartup, true);
+          yield* Ref.set(lastSyncFailureAt, 0);
+          return;
+        }
+        const fetched = yield* Effect.all({
+          summaries: linear.readSummaries(reviewRecords.map((record) => record.issueId!)),
+          connection: linear.connection({ cached: !force }),
+        }).pipe(
+          Effect.matchEffect({
+            onSuccess: (value) => Effect.succeed(value),
+            onFailure: (error) =>
+              force
+                ? Effect.fail(error)
+                : DateTime.now.pipe(
+                    Effect.flatMap((ts) => Ref.set(lastSyncFailureAt, DateTime.toEpochMillis(ts))),
+                    Effect.as(null),
+                  ),
+          }),
+        );
+        if (fetched === null) return;
+        const configsByProject = new Map<ProjectId, WorkflowConfiguration | null>();
+        for (const candidate of reviewRecords) {
+          yield* locks.withLock(
+            candidate.projectId,
+            Effect.gen(function* () {
+              const current = yield* load(candidate.id);
+              if (current.phase !== "review" || current.issueId === null) return;
+              let config = configsByProject.get(current.projectId);
+              if (config === undefined) {
+                config = yield* configuration(current.projectId);
+                configsByProject.set(current.projectId, config);
+              }
+              const next = reconcileReviewRecord(
+                current,
+                fetched.summaries.get(current.issueId) ?? null,
+                config,
+                fetched.connection,
+              );
+              if (next !== null) yield* save(next);
+            }),
+          );
+        }
+        yield* Ref.set(syncedOnStartup, true);
+        yield* Ref.set(lastSyncFailureAt, 0);
+      }),
+    );
+  });
   const list = Effect.fn("list")(
     (projectId: ProjectId, includeDelayed = false, includeAllProjects = false) =>
       Effect.gen(function* () {
         yield* requireProject(projectId);
+        yield* syncReviewWithLinear();
         const records = yield* all(includeAllProjects ? undefined : projectId);
         const runs = records.map(summary);
         const waiting = Tickets.orderRefinementQueue(
@@ -286,13 +425,8 @@ const make = Effect.gen(function* () {
         } satisfies WorkflowListResult;
       }),
   );
-  const ticketRecord = (record: Record, ticket: WorkflowTicket): Record => ({
-    ...record,
-    ticket,
-    title: ticket.title,
-    priority: ticket.priority,
-    blockerIds: ticket.blockedBy.map((issue) => issue.id),
-  });
+  const ticketRecord = (record: Record, ticket: WorkflowTicket): Record =>
+    cacheTicket(record, ticketToLinearState(ticket));
   const questions = Effect.fn("questions")((record: Record, ticket: WorkflowTicket) =>
     Effect.gen(function* () {
       const seen = new Set([ticket.id]);
@@ -324,23 +458,64 @@ const make = Effect.gen(function* () {
       );
     }),
   );
-  const read = Effect.fn("read")((id: string) =>
-    Effect.gen(function* () {
-      const record = yield* load(id);
-      const ticket =
-        record.issueId !== null && record.ticket !== null
-          ? yield* linear.read(record.issueId)
+  const readDetail = Effect.fn("readDetail")(
+    (record: Record, options?: { readonly reconcile?: boolean; readonly locked?: boolean }) =>
+      Effect.gen(function* () {
+        let missingInLinear = false;
+        const ticket = hasLinearIssue(record)
+          ? yield* linear.read(record.issueId!).pipe(
+              Effect.catchTags({
+                WorkflowError: (error) => {
+                  if (
+                    error.notFound === true &&
+                    (record.phase === "review" ||
+                      record.phase === "rejected" ||
+                      record.phase === "done")
+                  ) {
+                    missingInLinear = true;
+                    return Effect.succeed(null);
+                  }
+                  return Effect.fail(error);
+                },
+              }),
+            )
           : record.pendingResult?.type === "prepared"
             ? yield* linear
                 .read(record.pendingResult.existingIssueId ?? record.issueId!)
                 .pipe(Effect.catchTags({ WorkflowError: () => Effect.succeed(null) }))
             : null;
-      return {
-        run: summary(record),
-        ticket,
-        dependencyEvidence: record.dependencyEvidence,
-        questions: ticket ? yield* questions(record, ticket) : [],
-      } satisfies WorkflowDetail;
+        let current = record;
+        if (options?.reconcile === true && record.phase === "review" && record.issueId !== null) {
+          const apply = Effect.gen(function* () {
+            const latest = yield* load(record.id);
+            if (latest.phase !== "review" || latest.issueId === null) return latest;
+            const config = yield* configuration(latest.projectId);
+            const connection = yield* linear
+              .connection({ cached: true })
+              .pipe(Effect.catchTags({ WorkflowError: () => Effect.succeed(null) }));
+            const next = reconcileReviewRecord(
+              latest,
+              missingInLinear || ticket === null ? null : ticketToLinearState(ticket),
+              config,
+              connection,
+            );
+            return next === null ? latest : yield* save(next);
+          });
+          current =
+            options.locked === true ? yield* apply : yield* locks.withLock(record.projectId, apply);
+        }
+        return {
+          run: summary(current),
+          ticket,
+          dependencyEvidence: current.dependencyEvidence,
+          questions: ticket ? yield* questions(current, ticket) : [],
+        } satisfies WorkflowDetail;
+      }),
+  );
+  const read = Effect.fn("read")((id: string) =>
+    Effect.gen(function* () {
+      const record = yield* load(id);
+      return yield* readDetail(record, { reconcile: true });
     }),
   );
   const create = Effect.fn("create")(
@@ -387,7 +562,6 @@ const make = Effect.gen(function* () {
           error: null,
           createdAt: timestamp,
           updatedAt: timestamp,
-          ticket: null,
           dependencyEvidence: [],
           approvalKey: null,
           originalApprovalKey: null,
@@ -653,7 +827,7 @@ const make = Effect.gen(function* () {
             : yield* validateTicket(
                 config,
                 {
-                  targetProjectId: record.ticket?.project?.id ?? null,
+                  targetProjectId: record.approvedTargetProjectId ?? ticket.project?.id ?? null,
                   labelIds: ticket.labels.map((label) => label.id),
                 },
                 connection,
@@ -668,6 +842,7 @@ const make = Effect.gen(function* () {
               ...ticketRecord(record, ticket),
               phase: "review",
               approvalKey: null,
+              approvedTargetProjectId: null,
               error: routingError,
             });
         }
@@ -681,13 +856,14 @@ const make = Effect.gen(function* () {
             ...ticketRecord(record, ticket),
             phase: "review",
             approvalKey: null,
+            approvedTargetProjectId: null,
             error: "The ticket changed after approval. Review it again.",
           });
         }
         const updated = yield* linear.decide(
           ticket.id,
           stateId,
-          rejecting ? undefined : (record.ticket?.project?.id ?? null),
+          rejecting ? undefined : (record.approvedTargetProjectId ?? ticket.project?.id ?? null),
         );
         if (
           !rejecting &&
@@ -698,12 +874,14 @@ const make = Effect.gen(function* () {
             ...ticketRecord(record, updated),
             phase: "review",
             approvalKey: null,
+            approvedTargetProjectId: null,
             error: "The ticket changed during approval. Review it again.",
           });
         return yield* save({
           ...ticketRecord(record, updated),
           phase: rejecting ? "rejected" : "approved",
           approvalKey: rejecting ? null : record.approvalKey,
+          approvedTargetProjectId: null,
           error: null,
         });
       }),
@@ -769,13 +947,26 @@ const make = Effect.gen(function* () {
               return;
             }
           }
-          const ticket = yield* linear.read(record.issueId!);
+          const ticket = yield* linear.read(record.issueId!).pipe(
+            Effect.catchTags({
+              WorkflowError: (error) =>
+                error.notFound === true ? Effect.succeed(null) : Effect.fail(error),
+            }),
+          );
+          if (ticket === null || ticket.archived === true || ticket.trashed === true) {
+            yield* save({ ...record, phase: "rejected", error: null });
+            return;
+          }
           if (ticket.teamId !== config.linearTeamId)
             return yield* new WorkflowError({
               message: "The ticket moved to another Linear team. Implementation remains waiting.",
             });
           if (ticket.stateType === "canceled") {
             yield* save({ ...ticketRecord(record, ticket), phase: "rejected", error: null });
+            return;
+          }
+          if (ticket.stateType === "completed") {
+            yield* save({ ...ticketRecord(record, ticket), phase: "done", error: null });
             return;
           }
           if (Tickets.ticketApprovalKey(ticket) !== record.approvalKey) {
@@ -953,11 +1144,22 @@ const make = Effect.gen(function* () {
   return WorkflowService.of({
     list,
     resume,
+    refresh: Effect.fn("WorkflowService.refresh")(() =>
+      syncReviewWithLinear({ force: true }).pipe(Effect.tap(() => changed)),
+    ),
     connection: Effect.fn("WorkflowService.connection")(() => linear.connection({ cached: true })),
     connect: Effect.fn("WorkflowService.connect")((key) =>
-      linear.connect(key).pipe(Effect.tap(() => changed)),
+      linear.connect(key).pipe(
+        Effect.tap(() => Ref.set(syncedOnStartup, false)),
+        Effect.tap(() => Ref.set(lastSyncFailureAt, 0)),
+        Effect.tap(() => changed),
+      ),
     ),
-    disconnect: linear.disconnect.pipe(Effect.andThen(changed)),
+    disconnect: linear.disconnect.pipe(
+      Effect.andThen(Ref.set(syncedOnStartup, false)),
+      Effect.andThen(Ref.set(lastSyncFailureAt, 0)),
+      Effect.andThen(changed),
+    ),
     subscribe: (projectId, includeDelayed, includeAllProjects) =>
       Stream.unwrap(
         Effect.gen(function* () {
@@ -1090,6 +1292,7 @@ const make = Effect.gen(function* () {
               phase: input.decision === "approve" ? "approving" : "rejecting",
               approvalKey: Tickets.ticketApprovalKey(nextTicket),
               originalApprovalKey: Tickets.ticketApprovalKey(ticket),
+              approvedTargetProjectId: input.decision === "approve" ? input.targetProjectId : null,
               error: null,
             });
             return summary(yield* applyDecision(next, config));
@@ -1118,14 +1321,30 @@ const make = Effect.gen(function* () {
               return yield* new WorkflowError({
                 message: "Finish the pending ticket decision before refreshing.",
               });
-            const detail = yield* read(record.id);
-            if (detail.ticket === null) return detail;
+            const detail = yield* readDetail(record, { reconcile: false, locked: true });
+            if (detail.ticket === null) {
+              if (record.phase === "review" && hasLinearIssue(record)) {
+                const updated = yield* save({ ...record, phase: "rejected", error: null });
+                return { ...detail, run: summary(updated) };
+              }
+              return detail;
+            }
             const config = yield* requireConfiguration(record.projectId);
             if (detail.ticket.teamId !== config.linearTeamId)
               return yield* new WorkflowError({
                 message: "The ticket moved to another Linear team.",
               });
-            const updated = yield* save(ticketRecord(record, detail.ticket));
+            const connection = yield* linear
+              .connection({ cached: true })
+              .pipe(Effect.catchTags({ WorkflowError: () => Effect.succeed(null) }));
+            const reconciled =
+              reconcileReviewRecord(
+                record,
+                ticketToLinearState(detail.ticket),
+                config,
+                connection,
+              ) ?? ticketRecord(record, detail.ticket);
+            const updated = yield* save(reconciled);
             return { ...detail, run: summary(updated) };
           }),
         );
@@ -1184,7 +1403,7 @@ const make = Effect.gen(function* () {
               dependencyEvidence: draft.dependencyEvidence,
               error: null,
             });
-            return yield* read(updated.id);
+            return yield* readDetail(updated, { reconcile: false, locked: true });
           }),
         );
       }),

@@ -2599,6 +2599,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:workflows:decide",
       tag: BETTERT3_WS_METHODS.workflowsDecide,
     }),
+    refreshWorkflows: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:workflows:refresh",
+      tag: BETTERT3_WS_METHODS.workflowsRefresh,
+    }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",
       tag: WS_METHODS.scheduledTasksUpsert,

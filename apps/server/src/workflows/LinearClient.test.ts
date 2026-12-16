@@ -775,3 +775,74 @@ it.effect("keeps the original key's cooldown after a different key is rate limit
     expect(f.stored).toHaveLength(0);
   }).pipe(Effect.provide(f.layer));
 });
+
+it.effect("batches ticket summaries in chunks and omits missing issues", () => {
+  const f = fixture((_query, variables) => {
+    const ids = (variables.ids as string[]) ?? [];
+    const nodes = ids
+      .filter((id) => id !== "deleted-id")
+      .map((id) => ({
+        id,
+        title: `Title ${id}`,
+        priority: id === "id-0" ? 1 : 3,
+        archivedAt: id === "archived-id" ? "2026-10-22T00:00:00Z" : null,
+        trashed: id === "trashed-id",
+        team: { id: "team-1" },
+        state: { id: "state-1", type: id === "canceled-id" ? "canceled" : "backlog" },
+        inverseRelations: {
+          nodes:
+            id === "id-0"
+              ? [
+                  { type: "blocks", issue: { id: "blocker-1" } },
+                  { type: "related", issue: { id: "ignored-1" } },
+                ]
+              : [],
+        },
+      }));
+    return { data: { issues: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } };
+  });
+  return Effect.gen(function* () {
+    const client = yield* Linear.LinearClient;
+    const empty = yield* client.readSummaries([]);
+    expect(empty.size).toBe(0);
+    expect(f.calls).toHaveLength(0);
+
+    const ids = [
+      ...Array.from({ length: 52 }, (_, index) => `id-${index}`),
+      "deleted-id",
+      "archived-id",
+      "trashed-id",
+      "canceled-id",
+      "id-0",
+    ];
+    const summaries = yield* client.readSummaries(ids);
+    expect(f.calls).toHaveLength(2);
+    expect(summaries.has("deleted-id")).toBe(false);
+    expect(summaries.get("id-0")).toEqual({
+      id: "id-0",
+      title: "Title id-0",
+      priority: 1,
+      teamId: "team-1",
+      stateId: "state-1",
+      stateType: "backlog",
+      archived: false,
+      trashed: false,
+      blockerIds: ["blocker-1"],
+    });
+    expect(summaries.get("archived-id")?.archived).toBe(true);
+    expect(summaries.get("trashed-id")?.trashed).toBe(true);
+    expect(summaries.get("canceled-id")?.stateType).toBe("canceled");
+  }).pipe(Effect.provide(f.layer));
+});
+
+it.effect("marks missing Linear issues as notFound on read", () => {
+  const f = fixture(() => ({
+    errors: [{ message: "Entity not found: Issue", extensions: { type: "EntityNotFound" } }],
+  }));
+  return Effect.gen(function* () {
+    const client = yield* Linear.LinearClient;
+    const error = yield* client.read("missing-id").pipe(Effect.flip);
+    expect(error.notFound).toBe(true);
+    expect(error.message).toContain("no longer exists");
+  }).pipe(Effect.provide(f.layer));
+});

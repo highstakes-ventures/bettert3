@@ -214,6 +214,7 @@ function WorkflowControls(
     readonly id: string;
     readonly threadId: ThreadId;
   } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const live = useEnvironmentQuery(
     serverEnvironment.workflowLive({
       environmentId: props.environmentId,
@@ -221,7 +222,11 @@ function WorkflowControls(
     }),
   );
   const canIntake = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const canRefresh = useAtomValue(
+    serverEnvironment.refreshWorkflows.permissionAtom(props.environmentId),
+  );
   const startFactoryIntake = useOrchestrationCommand(threadEnvironment.startTurn);
+  const refreshWorkflows = useAtomCommand(serverEnvironment.refreshWorkflows);
   const openWorkflowRun = useOpenWorkflowRun(props.environmentId);
   const { isMobile, setOpenMobile } = useSidebar();
   const modifiers = useShortcutModifierState();
@@ -246,15 +251,32 @@ function WorkflowControls(
     if (run) void openRun(run);
     else toastManager.add({ type: "info", title: gt`No tickets ready to refine` });
   };
+  const refreshFromLinear = async () => {
+    if (refreshing || !canRefresh || !live.data?.connected) return;
+    setRefreshing(true);
+    const result = await refreshWorkflows({
+      environmentId: props.environmentId,
+      input: {},
+    });
+    setRefreshing(false);
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: error instanceof Error ? error.message : gt`Could not refresh Linear tickets.`,
+      });
+    }
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers workflow keyboard and window-event listeners while controls are mounted
   useEffect(() => {
     const handleAction = () => {
       const pending = peekWorkflowAction();
       if (pending === null) return;
-      if (pending === "refine" && !live.data) return;
+      if ((pending === "refine" || pending === "refresh") && !live.data) return;
       const action = takeWorkflowAction();
       if (action === "ticket") openIntake();
       else if (action === "refine") refine();
+      else if (action === "refresh") void refreshFromLinear();
     };
     window.addEventListener(WORKFLOW_ACTION_EVENT, handleAction);
     handleAction();
@@ -379,14 +401,26 @@ function WorkflowControls(
               <DialogTitle>
                 <T>Add a ticket</T>
               </DialogTitle>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => setSettings(!settings)}
-                disabled={busy}
-              >
-                {settings ? gt`Back` : gt`Workflow settings`}
-              </Button>
+              <div className="flex items-center gap-1">
+                {live.data?.connected && !settings && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => void refreshFromLinear()}
+                    disabled={busy || refreshing || !canRefresh}
+                  >
+                    {refreshing ? gt`Refreshing…` : gt`Refresh`}
+                  </Button>
+                )}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setSettings(!settings)}
+                  disabled={busy}
+                >
+                  {settings ? gt`Back` : gt`Workflow settings`}
+                </Button>
+              </div>
             </div>
             <DialogDescription>
               <T>

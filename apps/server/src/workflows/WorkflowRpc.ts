@@ -15,6 +15,7 @@ export const layer = WorkflowRpcGroup.middleware(RpcInstrumentation).toLayer(
         workflows.subscribe(input.projectId, input.includeDelayed, input.includeAllProjects),
       [BETTERT3_WS_METHODS.workflowsConfigure]: (input) => workflows.configure(input),
       [BETTERT3_WS_METHODS.workflowsRead]: (input) => workflows.read(input.runId),
+      [BETTERT3_WS_METHODS.workflowsRefresh]: () => workflows.refresh(),
       [BETTERT3_WS_METHODS.workflowsIntake]: (input) => workflows.intake(input),
       [BETTERT3_WS_METHODS.workflowsDecide]: (input) => workflows.decide(input),
     };

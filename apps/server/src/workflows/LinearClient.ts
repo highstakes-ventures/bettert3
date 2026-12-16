@@ -29,6 +29,16 @@ const decodeEnvelope = Schema.decodeUnknownEffect(
 const isRateLimited = Schema.is(
   Schema.Struct({ extensions: Schema.Struct({ code: Schema.Literal("RATELIMITED") }) }),
 );
+const isNotFound = (error: unknown): boolean => {
+  if (typeof error !== "object" || error === null) return false;
+  const record = error as {
+    readonly message?: unknown;
+    readonly extensions?: { readonly type?: unknown; readonly code?: unknown };
+  };
+  if (record.extensions?.type === "EntityNotFound" || record.extensions?.code === "NOT_FOUND")
+    return true;
+  return typeof record.message === "string" && /entity not found/i.test(record.message);
+};
 const Node = Schema.Struct({ id: Schema.String, name: Schema.String });
 const pageInfo = Schema.Struct({
   hasNextPage: Schema.Boolean,
@@ -61,6 +71,8 @@ const Issue = Schema.Struct({
   ...Reference.fields,
   updatedAt: Schema.String,
   description: Schema.NullOr(Schema.String),
+  archivedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  trashed: Schema.optional(Schema.NullOr(Schema.Boolean)),
   team: Node,
   project: Schema.NullOr(Project),
   priority: Schema.Number,
@@ -72,6 +84,32 @@ const Issue = Schema.Struct({
   comments: page(Comment),
   attachments: page(Resource),
 });
+const SummaryRelation = Schema.Struct({
+  type: Schema.String,
+  issue: Schema.Struct({ id: Schema.String }),
+});
+const IssueSummary = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  priority: Schema.Number,
+  archivedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  trashed: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  team: Schema.Struct({ id: Schema.String }),
+  state: Schema.Struct({ id: Schema.String, type: Schema.String }),
+  inverseRelations: Schema.Struct({ nodes: Schema.Array(SummaryRelation) }),
+});
+export interface WorkflowTicketSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly priority: number;
+  readonly teamId: string;
+  readonly stateId: string;
+  readonly stateType: string;
+  readonly archived: boolean;
+  readonly trashed: boolean;
+  readonly blockerIds: ReadonlyArray<string>;
+}
+const SUMMARY_BATCH_SIZE = 50;
 const Candidate = Schema.Struct({
   ...Reference.fields,
   description: Schema.NullOr(Schema.String),
@@ -88,7 +126,7 @@ const collectionFields = {
   comments: "id body createdAt user { id name }",
   attachments: "title url",
 };
-const issueFields = `${referenceFields} updatedAt description priority estimate dueDate team { id name } project { ${projectFields} }
+const issueFields = `${referenceFields} updatedAt description archivedAt trashed priority estimate dueDate team { id name } project { ${projectFields} }
   ${Object.entries(collectionFields)
     .map(([key, fields]) => `${key}(first:100) { nodes { ${fields} } ${pageFields} }`)
     .join("\n")}`;
@@ -116,6 +154,9 @@ export class LinearClient extends Context.Service<
       readonly cached?: boolean;
     }) => Effect.Effect<WorkflowConnection, WorkflowError>;
     readonly read: (id: string) => Effect.Effect<WorkflowTicket, WorkflowError>;
+    readonly readSummaries: (
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyMap<string, WorkflowTicketSummary>, WorkflowError>;
     readonly search: (
       teamId: string,
       query: string,
@@ -249,6 +290,11 @@ const make = Effect.gen(function* () {
       }
       if (response.status === 400)
         return yield* new WorkflowError({ message: "Linear could not complete this request." });
+      if (envelope?.errors?.some(isNotFound))
+        return yield* new WorkflowError({
+          message: "This ticket no longer exists in Linear.",
+          notFound: true,
+        });
       if (envelope?.errors?.length)
         return yield* new WorkflowError({
           message:
@@ -330,7 +376,55 @@ const make = Effect.gen(function* () {
         author: comment.user?.name ?? "Deleted user",
         createdAt: comment.createdAt,
       })),
+      ...(raw.archivedAt !== null && raw.archivedAt !== undefined ? { archived: true } : {}),
+      ...(raw.trashed === true ? { trashed: true } : {}),
     } satisfies WorkflowTicket;
+  });
+  const readSummaries = Effect.fn("LinearClient.readSummaries")(function* (
+    ids: ReadonlyArray<string>,
+  ) {
+    const uniqueIds = [...new Set(ids)];
+    const summaries = new Map<string, WorkflowTicketSummary>();
+    for (let offset = 0; offset < uniqueIds.length; offset += SUMMARY_BATCH_SIZE) {
+      const batch = uniqueIds.slice(offset, offset + SUMMARY_BATCH_SIZE);
+      let after: string | null = null;
+      do {
+        const data: {
+          readonly issues: {
+            readonly nodes: ReadonlyArray<typeof IssueSummary.Type>;
+            readonly pageInfo: typeof pageInfo.Type;
+          };
+        } = yield* request(
+          `query($ids:[ID!]!,$after:String){issues(first:${SUMMARY_BATCH_SIZE},after:$after,filter:{id:{in:$ids}}){nodes{id title priority archivedAt trashed team{id} state{id type} inverseRelations(first:50){nodes{type issue{id}}}} ${pageFields}}}`,
+          { ids: batch, after },
+          Schema.Struct({ issues: page(IssueSummary) }),
+        );
+        for (const node of data.issues.nodes) {
+          summaries.set(node.id, {
+            id: node.id,
+            title: node.title,
+            priority: node.priority,
+            teamId: node.team.id,
+            stateId: node.state.id,
+            stateType: node.state.type,
+            archived: node.archivedAt !== null && node.archivedAt !== undefined,
+            trashed: node.trashed === true,
+            blockerIds: node.inverseRelations.nodes
+              .filter((relation) => relation.type === "blocks")
+              .map((relation) => relation.issue.id),
+          });
+        }
+        if (
+          data.issues.pageInfo.hasNextPage &&
+          (!data.issues.pageInfo.endCursor || data.issues.pageInfo.endCursor === after)
+        )
+          return yield* new WorkflowError({
+            message: "Could not paginate Linear ticket summaries.",
+          });
+        after = data.issues.pageInfo.hasNextPage ? data.issues.pageInfo.endCursor : null;
+      } while (after !== null);
+    }
+    return summaries as ReadonlyMap<string, WorkflowTicketSummary>;
   });
   const connection = Effect.fn("LinearClient.connection")(function* (suppliedKey?: string) {
     if (suppliedKey === undefined && Option.isNone(yield* key))
@@ -575,6 +669,7 @@ const make = Effect.gen(function* () {
       Effect.andThen(invalidateConnection),
     ),
     read,
+    readSummaries,
     save,
     search: Effect.fn("LinearClient.search")((teamId, query) =>
       request(

@@ -50,6 +50,7 @@ export const BETTERT3_WS_METHODS = {
   workflowsSubscribe: "bettert3.workflows.subscribe",
   workflowsConfigure: "bettert3.workflows.configure",
   workflowsRead: "bettert3.workflows.read",
+  workflowsRefresh: "bettert3.workflows.refresh",
   workflowsIntake: "bettert3.workflows.intake",
   workflowsDecide: "bettert3.workflows.decide",
   scheduledTasksList: "scheduledTasks.list",
@@ -86,6 +87,11 @@ const WsWorkflowsReadRpc = Rpc.make(BETTERT3_WS_METHODS.workflowsRead, {
   success: WorkflowDetail,
   error: Schema.Union([WorkflowError, EnvironmentAuthorizationError]),
 });
+const WsWorkflowsRefreshRpc = Rpc.make(BETTERT3_WS_METHODS.workflowsRefresh, {
+  payload: Schema.Struct({}),
+  success: Schema.Void,
+  error: Schema.Union([WorkflowError, EnvironmentAuthorizationError]),
+});
 const WsWorkflowsIntakeRpc = Rpc.make(BETTERT3_WS_METHODS.workflowsIntake, {
   payload: WorkflowIntakeInput,
   success: BetterT3WorkflowRun,
@@ -110,6 +116,7 @@ export const WorkflowRpcGroup = RpcGroup.make(
   WsWorkflowsSubscribeRpc,
   WsWorkflowsConfigureRpc,
   WsWorkflowsReadRpc,
+  WsWorkflowsRefreshRpc,
   WsWorkflowsIntakeRpc,
   WsWorkflowsDecideRpc,
 ).middleware(RpcScopeAuthorization);
@@ -153,6 +160,7 @@ export const BETTERT3_CLIENT_GUARDED_RPC_SCOPES = {
   [BETTERT3_WS_METHODS.workflowsConfigure]: AuthOrchestrationOperateScope,
   [BETTERT3_WS_METHODS.workflowsIntake]: AuthOrchestrationOperateScope,
   [BETTERT3_WS_METHODS.workflowsDecide]: AuthOrchestrationOperateScope,
+  [BETTERT3_WS_METHODS.workflowsRefresh]: AuthOrchestrationReadScope,
 } as const;
 
 export const BETTERT3_RPC_REQUIRED_SCOPES = {

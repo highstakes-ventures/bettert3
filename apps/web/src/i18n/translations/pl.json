@@ -10578,6 +10578,7 @@
   "e02138f738ab034a": "Add a personal todo",
   "f1b92328f834fd24": "Add a ticket",
   "20e456047b3a683f": "Refine tickets",
+  "d70edf5414705d30": "Odśwież zgłoszenia Linear",
   "cbd639634c48ccc2": "Open Mation",
   "a687c31e4fdd9d5e": "Automatic chats",
   "26b386e395b739b6": "Delete inactive automatic chats",
@@ -24686,6 +24687,7 @@
   "6dce3837bc2ff1b4": "Loading workflow activity…",
   "fdc73f86d41c1a34": "No workflow activity yet.",
   "be0d6c62e2feeb80": "No tickets ready to refine",
+  "737396dc5e361399": "Nie udało się odświeżyć zgłoszeń Linear.",
   "573a5b7f4902f8f1": [
     "Refine ",
     [

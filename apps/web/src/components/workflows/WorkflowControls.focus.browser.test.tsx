@@ -17,6 +17,7 @@ vi.mock("~/state/server", () => ({
   serverEnvironment: {
     workflowLive: () => "live",
     intakeWorkflow: { permissionAtom: () => null },
+    refreshWorkflows: { permissionAtom: () => null },
     updateSettings: { permissionAtom: () => null },
   },
 }));

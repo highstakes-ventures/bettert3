@@ -151,8 +151,10 @@ const harness = Effect.gen(function* () {
   const shellReads: ThreadId[] = [];
   const searches: Array<{ teamId: string; query: string }> = [];
   const ticketReads: string[] = [];
+  const summaryReads: ReadonlyArray<string>[] = [];
   const switches = {
     failDecision: false,
+    failSummaries: false,
     loseDecisionResponse: false,
     editDuringDecision: false,
     renameTypeDuringDecision: false,
@@ -261,7 +263,35 @@ const harness = Effect.gen(function* () {
           ticketReads.push(id);
           return tickets.has(id)
             ? Effect.succeed(tickets.get(id)!)
-            : Effect.fail(new WorkflowError({ message: "Unknown ticket" }));
+            : Effect.fail(
+                new WorkflowError({
+                  message: "This ticket no longer exists in Linear.",
+                  notFound: true,
+                }),
+              );
+        }),
+      readSummaries: (ids) =>
+        Effect.suspend(() => {
+          summaryReads.push(ids);
+          if (switches.failSummaries)
+            return Effect.fail(new WorkflowError({ message: "Linear unavailable" }));
+          const summaries = new Map<string, Linear.WorkflowTicketSummary>();
+          for (const id of ids) {
+            const ticket = tickets.get(id);
+            if (!ticket) continue;
+            summaries.set(id, {
+              id: ticket.id,
+              title: ticket.title,
+              priority: ticket.priority,
+              teamId: ticket.teamId,
+              stateId: ticket.stateId,
+              stateType: ticket.stateType,
+              archived: ticket.archived === true,
+              trashed: ticket.trashed === true,
+              blockerIds: ticket.blockedBy.map((issue) => issue.id),
+            });
+          }
+          return Effect.succeed(summaries);
         }),
       save: ({ id, draft: value }) =>
         Effect.gen(function* () {
@@ -357,6 +387,7 @@ const harness = Effect.gen(function* () {
     shellReads,
     searches,
     ticketReads,
+    summaryReads,
     tickets,
     launches,
     decisions,
@@ -1488,5 +1519,147 @@ it.effect("recovers persisted scanner findings without creating duplicate intake
     expect(
       (yield* restored.list(projectId)).runs.filter((entry) => entry.kind === "tickets"),
     ).toHaveLength(1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "reconciles review tickets against Linear once on startup and on explicit refresh without live polling",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      const deletedRun = yield* h.prepare("deleted");
+      const canceledRun = yield* h.prepare("canceled");
+      const archivedRun = yield* h.prepare("archived");
+      const completedRun = yield* h.prepare("completed");
+      const refinedRun = yield* h.prepare("refined");
+      const startedRun = yield* h.prepare("started");
+      const openRun = yield* h.prepare("still-open");
+
+      h.tickets.delete(deletedRun.issueId!);
+      h.tickets.set(canceledRun.issueId!, {
+        ...h.tickets.get(canceledRun.issueId!)!,
+        stateType: "canceled",
+      });
+      h.tickets.set(archivedRun.issueId!, {
+        ...h.tickets.get(archivedRun.issueId!)!,
+        archived: true,
+      });
+      h.tickets.set(completedRun.issueId!, {
+        ...h.tickets.get(completedRun.issueId!)!,
+        stateType: "completed",
+      });
+      h.tickets.set(refinedRun.issueId!, {
+        ...h.tickets.get(refinedRun.issueId!)!,
+        stateId: "refined",
+      });
+      h.tickets.set(startedRun.issueId!, {
+        ...h.tickets.get(startedRun.issueId!)!,
+        stateType: "started",
+      });
+      h.tickets.set(openRun.issueId!, {
+        ...h.tickets.get(openRun.issueId!)!,
+        title: "Updated in Linear",
+        priority: 1,
+      });
+
+      const restored = yield* h.restart();
+      h.ticketReads.length = 0;
+      h.summaryReads.length = 0;
+
+      // First list after restart reconciles in one batched summary read and zero per-ticket reads.
+      const listed = yield* restored.list(projectId);
+      expect(h.ticketReads).toEqual([]);
+      expect(h.summaryReads).toHaveLength(1);
+      const reviewRuns = listed.runs.filter((entry) => entry.phase === "review");
+      expect(reviewRuns.map((entry) => entry.id)).toEqual(["still-open"]);
+      expect(reviewRuns[0]?.title).toBe("Updated in Linear");
+      expect(reviewRuns[0]?.priority).toBe(1);
+
+      const byId = new Map(listed.runs.map((entry) => [entry.id, entry.phase]));
+      expect(byId.get("deleted")).toBe("rejected");
+      expect(byId.get("canceled")).toBe("rejected");
+      expect(byId.get("archived")).toBe("rejected");
+      expect(byId.get("completed")).toBe("done");
+      expect(byId.get("refined")).toBe("done");
+      expect(byId.get("started")).toBe("done");
+
+      // Subsequent lists and resume ticks do not live-poll Linear.
+      h.tickets.set(openRun.issueId!, {
+        ...h.tickets.get(openRun.issueId!)!,
+        stateType: "canceled",
+      });
+      yield* restored.resume();
+      const cachedList = yield* restored.list(projectId);
+      expect(h.summaryReads).toHaveLength(1);
+      expect(cachedList.runs.filter((entry) => entry.phase === "review").map((r) => r.id)).toEqual([
+        "still-open",
+      ]);
+
+      // Explicit refresh reconciles on demand.
+      yield* restored.refresh();
+      expect(h.summaryReads).toHaveLength(2);
+      const refreshedList = yield* restored.list(projectId);
+      expect(refreshedList.runs.filter((entry) => entry.phase === "review")).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("reconciles a single review ticket immediately when opened after Linear cleanup", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    const deletedRun = yield* h.prepare("opened-deleted");
+    const canceledRun = yield* h.prepare("opened-canceled");
+
+    h.tickets.delete(deletedRun.issueId!);
+    h.tickets.set(canceledRun.issueId!, {
+      ...h.tickets.get(canceledRun.issueId!)!,
+      stateType: "canceled",
+    });
+
+    const deletedDetail = yield* h.service.read(deletedRun.id);
+    expect(deletedDetail.ticket).toBeNull();
+    expect(deletedDetail.run.phase).toBe("rejected");
+
+    const canceledDetail = yield* h.service.read(canceledRun.id);
+    expect(canceledDetail.ticket?.stateType).toBe("canceled");
+    expect(canceledDetail.run.phase).toBe("rejected");
+
+    expect(
+      (yield* h.service.list(projectId)).runs.filter((entry) => entry.phase === "review"),
+    ).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("does not store Linear ticket snapshots in SQLite and still reads legacy rows", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    const run = yield* h.prepare("no-shadow-copy");
+    const sql = Option.getOrThrow(
+      yield* Effect.serviceOption(SqlClient.SqlClient).pipe(Effect.provideContext(h.context)),
+    );
+    const rows = yield* sql<{
+      run_json: string;
+    }>`SELECT run_json FROM bettert3_workflow_runs WHERE id = ${run.id}`;
+    const stored = JSON.parse(rows[0]!.run_json) as Record<string, unknown>;
+    expect("ticket" in stored).toBe(false);
+
+    // Inject a legacy persisted ticket blob and verify decoding still succeeds cleanly.
+    stored.ticket = h.tickets.get(run.issueId!);
+    yield* sql`UPDATE bettert3_workflow_runs SET run_json = ${JSON.stringify(stored)} WHERE id = ${run.id}`;
+    const restored = yield* h.restart();
+    const listed = yield* restored.list(projectId);
+    expect(listed.runs.find((entry) => entry.id === run.id)?.phase).toBe("review");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("falls back to cached runs if startup Linear summary sync fails", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    yield* h.prepare("offline-safe");
+    h.switches.failSummaries = true;
+    const restored = yield* h.restart();
+    const listed = yield* restored.list(projectId);
+    expect(listed.runs.filter((entry) => entry.phase === "review").map((r) => r.id)).toEqual([
+      "offline-safe",
+    ]);
   }).pipe(Effect.scoped),
 );

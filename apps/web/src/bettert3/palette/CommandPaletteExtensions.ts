@@ -33,14 +33,21 @@ export function buildBetterT3LeadingActionItems(
     },
   ];
   if (hasActiveThread) {
-    for (const action of ["ticket", "refine"] as const) {
+    for (const action of ["ticket", "refine", "refresh"] as const) {
       items.push({
         kind: "action",
         value: `action:workflow-${action}`,
-        title: action === "ticket" ? msg("Add a ticket") : msg("Refine tickets"),
-        searchTerms: ["linear", "workflow", "ticket", "refinement"],
+        title:
+          action === "ticket"
+            ? msg("Add a ticket")
+            : action === "refine"
+              ? msg("Refine tickets")
+              : msg("Refresh Linear tickets"),
+        searchTerms: ["linear", "workflow", "ticket", "refinement", "refresh", "sync"],
         icon: createElement(SquarePenIcon, { className: ITEM_ICON_CLASS }),
-        shortcutCommand: action === "ticket" ? "workflow.ticket" : "workflow.refine",
+        ...(action === "refresh"
+          ? {}
+          : { shortcutCommand: action === "ticket" ? "workflow.ticket" : "workflow.refine" }),
         run: async () => requestWorkflowAction(action),
       });
     }
