@@ -1,3 +1,4 @@
+import { escapeSequenceDiagramSemicolons } from "@t3tools/shared/mermaidSource";
 import DOMPurify from "dompurify";
 import type { DiagramType, MathResolver } from "pele/lazy";
 import { T, useGT, Var } from "gt-react";
@@ -39,6 +40,23 @@ function detectDiagramType(pele: Pele, source: string): DiagramType | null {
     return pele.detectType(source);
   } catch {
     return null;
+  }
+}
+
+function resolveSequenceSource(pele: Pele, type: DiagramType | null, source: string): string {
+  if (type !== "sequence" || !source.includes(";")) return source;
+  try {
+    pele.parse(source);
+    return source;
+  } catch {
+    const escaped = escapeSequenceDiagramSemicolons(source);
+    if (escaped === source) return source;
+    try {
+      pele.parse(escaped);
+      return escaped;
+    } catch {
+      return source;
+    }
   }
 }
 
@@ -239,19 +257,23 @@ export function MermaidDiagram({
   // Re-created, and so remounted, whenever the renderer, math support or source changes.
   const mountDiagram = (container: HTMLSpanElement) => {
     if (load.status !== "loaded") return;
-    const mounted = load.pele.mount(container, trimmedSource, {
-      links: false,
-      images: false,
-      zoom: false,
-      // Keep the author's direction; a wide diagram scales down to fit instead of turning vertical.
-      autoDirection: false,
-      ...(math ? { math, sanitize: sanitizeMathDiagramSvg } : { sanitize: sanitizeDiagramSvg }),
-      onRender: () => setRenderError(null),
-      onError: (error) =>
-        setRenderError(
-          error instanceof Error ? error.message : gt`The diagram could not be rendered.`,
-        ),
-    });
+    const mounted = load.pele.mount(
+      container,
+      resolveSequenceSource(load.pele, type, trimmedSource),
+      {
+        links: false,
+        images: false,
+        zoom: false,
+        // Keep the author's direction; a wide diagram scales down to fit instead of turning vertical.
+        autoDirection: false,
+        ...(math ? { math, sanitize: sanitizeMathDiagramSvg } : { sanitize: sanitizeDiagramSvg }),
+        onRender: () => setRenderError(null),
+        onError: (error) =>
+          setRenderError(
+            error instanceof Error ? error.message : gt`The diagram could not be rendered.`,
+          ),
+      },
+    );
     return () => mounted.destroy();
   };
 

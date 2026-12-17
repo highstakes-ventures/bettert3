@@ -668,6 +668,42 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
   expect(screen.container.querySelector('[role="alert"]')).toBeNull();
 });
 
+it("renders a Mermaid sequence diagram with inline semicolons while keeping original source", async () => {
+  const text = [
+    "sequenceDiagram",
+    "    participant Page as Chromium Page (DOM + Portals)",
+    "    participant Obs as capture_page (observation.py)",
+    "    participant Orch as run_simulation (orchestrator.py)",
+    "    participant Grader as SimulationAgent.evaluate (agent.py)",
+    "",
+    "    Page->>Obs: Extract overlays/dialogs/alerts first, then main + landmarks",
+    "    Obs-->>Orch: PageCapture (text includes dialog confirmation + JPEG)",
+    "    Orch->>Orch: Upload JPEG to S3; keep last K JPEGs in RAM for grading only",
+    "    Orch->>Grader: evaluate(question, visits, answer, outcome, screenshots)",
+    '    Grader-->>Orch: SimulationVerdict(assessment="met", evidence=[...])',
+  ].join("\n");
+  const file = new Blob([text], { type: "text/vnd.mermaid" });
+  await using screen = await render(
+    <AttachmentFilePreview
+      name="sequence.mmd"
+      mimeType={file.type}
+      sizeBytes={file.size}
+      file={file}
+    />,
+  );
+  await vi.waitFor(() => {
+    const svg = screen.container.querySelector("[data-markdown-mermaid] svg");
+    const renderedText = Array.from(svg?.querySelectorAll("text, tspan") ?? [])
+      .map((node) => node.textContent)
+      .join(" ");
+    expect(renderedText).toContain("Upload JPEG to S3; keep last K JPEGs in RAM for grading only");
+  });
+  expect(screen.container.textContent).not.toContain("Unable to render diagram");
+  expect(
+    screen.container.querySelector("[data-markdown-mermaid]")?.getAttribute("data-markdown-copy"),
+  ).toContain("Upload JPEG to S3; keep last K JPEGs in RAM for grading only");
+});
+
 it("finds text in a rendered Markdown attachment while focus is on the panel header", async () => {
   const file = new Blob(
     ["# Notes\n\nThe **quarter**master signs.\n\nA second quartermaster waits.\n"],

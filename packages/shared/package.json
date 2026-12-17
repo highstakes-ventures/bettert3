@@ -684,6 +684,10 @@
       "types": "./src/markdownMath.ts",
       "import": "./src/markdownMath.ts"
     },
+    "./mermaidSource": {
+      "types": "./src/mermaidSource.ts",
+      "import": "./src/mermaidSource.ts"
+    },
     "./url": {
       "types": "./src/url.ts",
       "import": "./src/url.ts"

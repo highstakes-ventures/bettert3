@@ -1,3 +1,4 @@
+import { escapeSequenceDiagramSemicolons } from "@t3tools/shared/mermaidSource";
 import * as Hash from "effect/Hash";
 import { File, Paths } from "expo-file-system";
 import * as Haptics from "expo-haptics";
@@ -79,15 +80,27 @@ async function renderDiagram(source: string): Promise<Diagram> {
       return { status: "error", reason: "load" };
     }
   }
+  const renderOptions = {
+    links: false,
+    images: false,
+    // Keep the author's direction; a wide diagram scales down to fit instead of turning vertical.
+    autoDirection: false,
+  } as const;
   try {
-    const { svg, width, height } = pele.render(source, {
-      links: false,
-      images: false,
-      // Keep the author's direction; a wide diagram scales down to fit instead of turning vertical.
-      autoDirection: false,
-    });
+    const { svg, width, height } = pele.render(source, renderOptions);
     return { status: "ready", svg, width, height };
   } catch (error) {
+    if (type === "sequence" && source.includes(";")) {
+      const escaped = escapeSequenceDiagramSemicolons(source);
+      if (escaped !== source) {
+        try {
+          const { svg, width, height } = pele.render(escaped, renderOptions);
+          return { status: "ready", svg, width, height };
+        } catch {
+          // Fall through and report the original error.
+        }
+      }
+    }
     return {
       status: "error",
       reason: "render",
