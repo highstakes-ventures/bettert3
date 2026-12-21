@@ -159,7 +159,7 @@ export function createBetterT3SidebarPartitioner(
               preferredIds: optimisticDrop.order,
               getId: threadShellKey,
             }),
-      timerThreads: adjacentGroupMembers(sortWorkingThreadsBySend(timerThreads), true),
+      timerThreads: adjacentGroupMembers(sortWorkingThreadsBySend(timerThreads)),
       draggableThreadKeys,
       snoozeNow: now,
       inboxReturnAt: observation.returnedAt,

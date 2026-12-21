@@ -1426,7 +1426,7 @@ describe("Working section beta", () => {
       workingShelfExpanded: true,
     });
     expect(whileWorking.workingCount).toBe(1);
-    expect(ids(whileWorking)).toEqual(["origin", "remote", "newer", "older", "child"]);
+    expect(ids(whileWorking)).toEqual(["newer", "origin", "remote", "older", "child"]);
     expect(whileWorking.items.at(-1)?.outline?.heading).toBe("Group  ·  1");
 
     const waitingChild = {
@@ -1440,7 +1440,7 @@ describe("Working section beta", () => {
     });
     expect(whileWaiting.timerCount).toBe(1);
     expect(whileWaiting.workingCount).toBe(0);
-    expect(ids(whileWaiting)).toEqual(["origin", "remote", "newer", "older", "child"]);
+    expect(ids(whileWaiting)).toEqual(["newer", "origin", "remote", "older", "child"]);
     expect(whileWaiting.items.at(-1)?.outline?.heading).toBe("Group  ·  1");
 
     const returnPhases = [
@@ -1450,18 +1450,18 @@ describe("Working section beta", () => {
     for (const phase of returnPhases) {
       const layout = build({ threads: [older, { ...child, ...phase }, newer, remote, origin] });
       expect(layout.workingCount).toBe(0);
-      expect(ids(layout)).toEqual(["origin", "child", "remote", "newer", "older"]);
+      expect(ids(layout)).toEqual(["newer", "origin", "child", "remote", "older"]);
     }
     const listed = build({
       threads: [older, child, newer, remote, origin, member("latest", NOW)],
     });
-    expect(ids(listed)).toEqual(["origin", "child", "remote", "latest", "newer", "older"]);
-    expect(listed.items[0]?.outline?.differences).toMatchObject({ environment: true });
+    expect(ids(listed)).toEqual(["newer", "origin", "child", "remote", "latest", "older"]);
+    expect(listed.items[1]?.outline?.differences).toMatchObject({ environment: true });
     // A settled origin still holds the group's place.
     const settled = build({
       threads: [older, child, newer, remote, { ...origin, settledOverride: "settled" }],
     });
-    expect(ids(settled).slice(0, 4)).toEqual(["child", "remote", "newer", "older"]);
+    expect(ids(settled).slice(0, 4)).toEqual(["newer", "child", "remote", "older"]);
     // A pin keeps the whole group in Pinned, including working members.
     const pinnedGroup = build({
       threads: [older, workingChild, newer, { ...origin, pinnedAt: NOW }],

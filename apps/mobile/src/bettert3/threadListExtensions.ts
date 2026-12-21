@@ -125,11 +125,10 @@ export function partitionBetterT3TimerThreads(input: {
           input.workingShelfEnabled
             ? sortInboxThreadsByReturn(activeThreads, input.inboxReturnAt)
             : sortActiveThreadsByOrderKey(activeThreads),
-          true,
         ),
       ]
     : activeThreads;
-  const orderedTimer = [...adjacentGroupMembers(sortWorkingThreadsBySend(timerThreads), true)];
+  const orderedTimer = [...adjacentGroupMembers(sortWorkingThreadsBySend(timerThreads))];
   const visibleTimerThreads =
     input.timerShelfExpanded === true
       ? orderedTimer
