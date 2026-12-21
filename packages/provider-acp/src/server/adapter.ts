@@ -180,6 +180,8 @@ const ACP_OPEN_REPLY_QUIET_LIMIT: Duration.Input = "2 minutes";
 // An agent shutting down can answer its prompt `cancelled` just before its process exits.
 const ACP_UNREQUESTED_CANCEL_EXIT_GRACE: Duration.Input = "3 seconds";
 const ACP_BUSY_PROMPT_RETRY_INTERVAL: Duration.Input = "1 second";
+const ACP_WAITING_REQUEST_STEER_RETRY_INTERVAL: Duration.Input = "100 millis";
+const ACP_WAITING_REQUEST_STEER_MAX_RETRIES = 20;
 // Agents such as omp advertise a loaded session's commands shortly after answering session/load.
 const ACP_LOADED_COMMANDS_WAIT: Duration.Input = "2 seconds";
 const ACP_PROMPT_INACTIVITY_SLICE_MILLIS = 60_000;
@@ -190,6 +192,15 @@ const ACP_HOST_SLEEP_TOLERANCE_MILLIS = 10_000;
 function isAgentBusyPromptError(error: EffectAcpErrors.AcpError): boolean {
   return (
     error._tag === "AcpRequestError" && error.errorMessage.startsWith("Agent is already processing")
+  );
+}
+
+// Antigravity rejects a concurrent steer prompt while the running prompt is waiting for a
+// permission or question answer (or briefly while it processes the cancel response we just sent).
+function isWaitingForRequestPromptError(error: EffectAcpErrors.AcpError): boolean {
+  return (
+    error._tag === "AcpRequestError" &&
+    error.errorMessage.toLowerCase().includes("waiting for a permission or question answer")
   );
 }
 
@@ -2991,7 +3002,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
         const activeTurn = yield* Ref.make<ActiveAcpTurn | null>(null);
         // Foreground completion releases the turn while its prompt RPC can remain open.
-        const pendingWirePrompts = new Set<object>();
+        const pendingWirePrompts = new Map<object, ActiveAcpTurn>();
         // Keyed by the agent's steer id; an injection can arrive before its send returns.
         const steerInjections = new Map<string, Deferred.Deferred<void>>();
         const steerInjection = (steerId: string) => {
@@ -8791,20 +8802,30 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         );
 
         const cancelPendingRuntimeRequests = Effect.fnUntraced(function* (
-          options: { readonly stopMcpCalls: boolean } = { stopMcpCalls: true },
+          options: {
+            readonly stopMcpCalls?: boolean;
+            readonly detachWaitingTurn?: boolean;
+          } = {},
         ) {
-          const waiting = turnAttached;
-          turnAttached = yield* Deferred.make<boolean>();
-          yield* Deferred.succeed(waiting, false);
+          const stopMcpCalls = options.stopMcpCalls ?? true;
+          const detachWaitingTurn = options.detachWaitingTurn ?? true;
+          if (detachWaitingTurn) {
+            const waiting = turnAttached;
+            turnAttached = yield* Deferred.make<boolean>();
+            yield* Deferred.succeed(waiting, false);
+          }
           // session/cancel does not end the agent's MCP calls; T3 runs them, so it stops them.
-          if (options.stopMcpCalls && runtimeMcpBridge !== undefined) {
+          if (stopMcpCalls && runtimeMcpBridge !== undefined) {
             yield* runtimeMcpBridge.stopCalls;
           }
           const requests = yield* Ref.modify(pendingRuntimeRequests, (current) => [
             [...current.values()],
             new Map<string, PendingRuntimeRequest>(),
           ]);
-          if (requests.length === 0) return;
+          const cancelledAcknowledgements: Array<
+            readonly [string, Deferred.Deferred<void, EffectAcpErrors.AcpError>]
+          > = [];
+          if (requests.length === 0) return cancelledAcknowledgements;
 
           const now = yield* DateTime.now;
           yield* Effect.forEach(
@@ -8815,6 +8836,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ? Deferred.succeed(request.decision, "cancel")
                   : Deferred.succeed(request.answers, null);
                 if (!cancelled) return;
+                cancelledAcknowledgements.push([
+                  request.transportRequestId,
+                  request.nativeResponseAcknowledgement,
+                ]);
 
                 yield* emitProviderEvent({
                   type: "runtime_request.updated",
@@ -8848,6 +8873,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }),
             { concurrency: 1, discard: true },
           );
+          return cancelledAcknowledgements;
         });
 
         const mutateCarryoverSubagentStatus = Effect.fnUntraced(function* (
@@ -11818,7 +11844,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           return Effect.acquireUseRelease(
             Effect.sync(() => {
               const pending = {};
-              pendingWirePrompts.add(pending);
+              pendingWirePrompts.set(pending, context);
               return pending;
             }),
             () => prompt(superseded),
@@ -12065,13 +12091,26 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       error.success._tag === "AcpRequestError" &&
                       error.success.code === -32800);
                   const failure = Cause.squash(cause);
+                  // Restart when this turn still has an open wire prompt or the agent holds a
+                  // blocked prompt; keep wire prompts owned by earlier completed turns pinned.
+                  const strandedThisTurnPrompts: Array<object> = [];
+                  for (const [pending, owner] of pendingWirePrompts) {
+                    if (owner === context) strandedThisTurnPrompts.push(pending);
+                  }
+                  const hasStrandedWirePrompt =
+                    strandedThisTurnPrompts.length > 0 ||
+                    (Result.isSuccess(error) && isWaitingForRequestPromptError(error.success));
                   // A resumed prompt stands in for an outcome failure, which always restarts.
                   if (
                     !interrupted &&
                     (context.outcomeResumed ||
+                      hasStrandedWirePrompt ||
                       flavor.restartRuntimeAfterPromptError?.(failure) === true)
                   ) {
                     yield* requireRuntimeRestart;
+                    for (const pending of strandedThisTurnPrompts) {
+                      pendingWirePrompts.delete(pending);
+                    }
                   }
                   // An agent that answered with an error may still finish tools it started,
                   // never pending ones; any other failure means its process or pipe is gone.
@@ -12084,6 +12123,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     if (!agentAnswered) {
                       yield* terminalizeOpenSubagents(context, "failed");
                       yield* clearTerminatedBackgroundWork();
+                    } else {
+                      yield* cancelPendingRuntimeRequests({ stopMcpCalls: false });
                     }
                   }
                   yield* finalizeTurn(
@@ -12763,6 +12804,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       ).pipe(Effect.forkIn(sessionScope));
                     }
                   }
+                  // Steering while an approval or question is open must cancel it first:
+                  // Antigravity rejects a concurrent session/prompt until that request settles.
+                  const cancelledRequestAcknowledgements = yield* cancelPendingRuntimeRequests({
+                    stopMcpCalls: false,
+                    detachWaitingTurn: false,
+                  });
                   const releasedForSteer = context.foregroundIdle;
                   // Once the open prompt has settled, the steer goes out as a plain prompt.
                   const steerMeta = previousPromptSettled ? undefined : flavor.steerPromptMeta;
@@ -12795,56 +12842,106 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         ),
                       );
                   });
+                  const sendSteerAttempt = (
+                    payload: Omit<EffectAcpSchema.PromptRequest, "sessionId">,
+                    superseded: () => boolean,
+                    retriesRemaining = ACP_WAITING_REQUEST_STEER_MAX_RETRIES,
+                  ): Effect.Effect<EffectAcpSchema.PromptResponse, EffectAcpErrors.AcpError> =>
+                    runPromptAttempt(payload).pipe(
+                      Effect.catchIf(
+                        (error) =>
+                          isWaitingForRequestPromptError(error) &&
+                          retriesRemaining > 0 &&
+                          !context.interrupted &&
+                          !context.finalized &&
+                          !superseded(),
+                        () =>
+                          Effect.gen(function* () {
+                            const lateCancelled = yield* runRuntimeCallbackAtGeneration(
+                              generation,
+                              cancelPendingRuntimeRequests({
+                                stopMcpCalls: false,
+                                detachWaitingTurn: false,
+                              }),
+                            );
+                            const acknowledgements = Option.getOrElse(lateCancelled, () => []);
+                            if (acknowledgements.length > 0) {
+                              yield* awaitNativeResponseAcknowledgements(acknowledgements);
+                            } else {
+                              yield* Effect.sleep(ACP_WAITING_REQUEST_STEER_RETRY_INTERVAL);
+                            }
+                            return yield* sendSteerAttempt(
+                              payload,
+                              superseded,
+                              retriesRemaining - 1,
+                            );
+                          }),
+                      ),
+                    );
                   yield* followPrompt(
                     context,
                     (superseded) =>
-                      sendPromptWhenIdle(
-                        context,
-                        () =>
-                          runPromptAttempt({
-                            prompt: steerPrompt,
-                            ...(steerMeta === undefined ? {} : { _meta: steerMeta }),
-                          }).pipe(
-                            // The turn ended before it took the steer, so it starts the next
-                            // prompt, unless Stop or a later steer came first.
-                            Effect.catchIf(
-                              (error) =>
-                                steerMeta !== undefined &&
-                                error._tag === "AcpRequestError" &&
-                                error.code === -32600 &&
-                                !context.interrupted &&
-                                !context.finalized &&
-                                !superseded(),
-                              () => runPromptAttempt({ prompt: steerPrompt }),
+                      Effect.gen(function* () {
+                        if (cancelledRequestAcknowledgements.length > 0) {
+                          yield* awaitNativeResponseAcknowledgements(
+                            cancelledRequestAcknowledgements,
+                          );
+                          if (context.interrupted || context.finalized || superseded()) {
+                            return { stopReason: "cancelled" as const };
+                          }
+                        }
+                        return yield* sendPromptWhenIdle(
+                          context,
+                          () =>
+                            sendSteerAttempt(
+                              {
+                                prompt: steerPrompt,
+                                ...(steerMeta === undefined ? {} : { _meta: steerMeta }),
+                              },
+                              superseded,
+                            ).pipe(
+                              // The turn ended before it took the steer, so it starts the next
+                              // prompt, unless Stop or a later steer came first.
+                              Effect.catchIf(
+                                (error) =>
+                                  steerMeta !== undefined &&
+                                  error._tag === "AcpRequestError" &&
+                                  error.code === -32600 &&
+                                  !isWaitingForRequestPromptError(error) &&
+                                  !context.interrupted &&
+                                  !context.finalized &&
+                                  !superseded(),
+                                () => sendSteerAttempt({ prompt: steerPrompt }, superseded),
+                              ),
+                              Effect.tapError(() =>
+                                trackedSteer !== undefined
+                                  ? runRuntimeCallbackAtGeneration(
+                                      generation,
+                                      Effect.gen(function* () {
+                                        trackedSteer.attemptDispatched = null;
+                                        // Output from an earlier reply may have released this steer
+                                        // while its rejected RPC was in flight: revert it to pending
+                                        // so a retry or failed settlement still accounts for it.
+                                        if (
+                                          context.finalized ||
+                                          superseded() ||
+                                          !trackedSteer.released
+                                        )
+                                          return;
+                                        trackedSteer.released = false;
+                                        trackedSteer.pendingEmitted = false;
+                                        if (!context.pendingPromptSteers.includes(trackedSteer)) {
+                                          context.pendingPromptSteers.push(trackedSteer);
+                                        }
+                                        yield* emitPendingSteer(context, trackedSteer);
+                                      }),
+                                    )
+                                  : Effect.void,
+                              ),
                             ),
-                            Effect.tapError(() =>
-                              trackedSteer !== undefined
-                                ? runRuntimeCallbackAtGeneration(
-                                    generation,
-                                    Effect.gen(function* () {
-                                      trackedSteer.attemptDispatched = null;
-                                      // Output from an earlier reply may have released this steer
-                                      // while its rejected RPC was in flight: revert it to pending
-                                      // so a retry or failed settlement still accounts for it.
-                                      if (
-                                        context.finalized ||
-                                        superseded() ||
-                                        !trackedSteer.released
-                                      )
-                                        return;
-                                      trackedSteer.released = false;
-                                      trackedSteer.pendingEmitted = false;
-                                      if (!context.pendingPromptSteers.includes(trackedSteer)) {
-                                        context.pendingPromptSteers.push(trackedSteer);
-                                      }
-                                      yield* emitPendingSteer(context, trackedSteer);
-                                    }),
-                                  )
-                                : Effect.void,
-                            ),
-                          ),
-                        superseded,
-                      ).pipe(
+                          superseded,
+                        );
+                      }).pipe(
                         Effect.tapError(() =>
                           trackSteer && context.steerBoundary !== undefined && superseded()
                             ? runRuntimeCallbackAtGeneration(

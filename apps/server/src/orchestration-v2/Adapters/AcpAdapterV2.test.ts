@@ -10934,4 +10934,443 @@ describe("AcpAdapterV2", () => {
         assert.notInclude(prompts.at(-1) ?? "", "external_mcp_app_item-1");
       }).pipe(Effect.provide(layerTest)),
   );
+
+  it.live(
+    "cancels a pending question elicitation and flushes its cancel response before sending a steer prompt",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-steer-cancels-pending-question");
+        const threadId = ThreadId.make("thread-acp-steer-cancels-pending-question");
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+        let handleElicitation: Parameters<RuntimeService["handleElicitation"]>[0] | undefined;
+        let runtimeInput: AcpAdapterV2RuntimeInput | undefined;
+        let waitingForQuestion = false;
+        const timeline: Array<string> = [];
+        const firstStarted = yield* Deferred.make<void>();
+        const firstGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+        const makeRuntime = makeMockRuntime({
+          childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+          mockAgentPath: yield* bundledMockAgentPath,
+          wrapRuntime: (runtime) => ({
+            ...runtime,
+            handleElicitation: (handler) =>
+              Effect.sync(() => {
+                handleElicitation = handler;
+              }).pipe(Effect.andThen(runtime.handleElicitation(handler))),
+            prompt: (payload, promptOptions) =>
+              Effect.gen(function* () {
+                const text = payload.prompt
+                  .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                  .join("\n");
+                if (promptOptions?.dispatched) {
+                  yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                }
+                if (timeline.length === 0) {
+                  timeline.push(
+                    text.includes("Interview me") ? "prompt:Interview me" : `prompt:${text}`,
+                  );
+                  yield* Deferred.succeed(firstStarted, undefined);
+                  return yield* Deferred.await(firstGate);
+                }
+                timeline.push(`steer:${text}:waiting=${String(waitingForQuestion)}`);
+                if (waitingForQuestion) {
+                  return yield* new EffectAcpErrors.AcpRequestError({
+                    code: -32600,
+                    errorMessage:
+                      "Can't add this prompt to session test-session: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again",
+                    method: "session/prompt",
+                  });
+                }
+                yield* Deferred.succeed(firstGate, { stopReason: "end_turn" });
+                return { stopReason: "end_turn" as const };
+              }),
+          }),
+        });
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            steersWithPrompt: () => true,
+            makeRuntime: (input) => {
+              runtimeInput = input;
+              return makeRuntime(input);
+            },
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-steer-cancels-question"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const sessionId = providerThread.nativeThreadRef?.nativeId;
+        if (sessionId == null) return assert.fail("expected native session id");
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        yield* runtime.events.pipe(
+          Stream.runForEach((event) => Queue.offer(events, event)),
+          Effect.forkScoped,
+        );
+        const until = (predicate: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean) =>
+          Effect.gen(function* () {
+            const seen: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+            while (true) {
+              const event = yield* Queue.take(events);
+              seen.push(event);
+              if (predicate(event)) return seen;
+            }
+          });
+
+        yield* runtime.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+            ordinal: 1,
+            messageText: "Interview me",
+          }),
+        );
+        yield* Deferred.await(firstStarted);
+        if (handleElicitation === undefined || runtimeInput?.onOutgoingResponse === undefined) {
+          return assert.fail("expected elicitation handler and outgoing response hook");
+        }
+        const elicitationRequestId = "elicitation-req-1";
+        waitingForQuestion = true;
+        const onOutgoingResponse = runtimeInput.onOutgoingResponse;
+        const elicitationFiber = yield* handleElicitation(
+          {
+            sessionId,
+            mode: "form",
+            message: "Pick a planning workflow",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                q1: {
+                  type: "string",
+                  title: "Question 1",
+                  description: "Which planning setup do you want?",
+                  enum: ["Option A", "Option B"],
+                },
+              },
+              required: ["q1"],
+            },
+          },
+          { requestId: elicitationRequestId, method: "elicitation/create" },
+        ).pipe(
+          Effect.tap((response) =>
+            Effect.gen(function* () {
+              timeline.push(`elicitation-response:${response.action}`);
+              waitingForQuestion = false;
+              yield* onOutgoingResponse(elicitationRequestId);
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        yield* until(
+          (event) =>
+            event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending",
+        );
+
+        const providerTurnId = idAllocator.derive.providerTurn({
+          driver: ACP_TEST_DRIVER,
+          nativeTurnId: acpScopedNativeId(instanceId, `${sessionId}:turn:1`),
+        });
+        yield* runtime.steerTurn({
+          threadId,
+          runId: RunId.make(`run:${threadId}:1`),
+          providerThread,
+          providerTurnId,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make("steer-over-question-1"),
+            text: "Show me 3 message options first",
+            attachments: [],
+          },
+        });
+        const elicitationResponse = yield* Fiber.join(elicitationFiber);
+        assert.deepEqual(elicitationResponse, { action: "cancel" });
+
+        const settledEvents = yield* until((event) => event.type === "turn.terminal");
+        const terminal = settledEvents.at(-1);
+        assert.equal(terminal?.type === "turn.terminal" ? terminal.status : null, "completed");
+        assert.isTrue(
+          settledEvents.some(
+            (event) =>
+              event.type === "runtime_request.updated" &&
+              event.runtimeRequest.status === "cancelled",
+          ),
+          "the pending question request should be emitted as cancelled",
+        );
+        assert.deepEqual(timeline, [
+          "prompt:Interview me",
+          "elicitation-response:cancel",
+          "steer:Show me 3 message options first:waiting=false",
+        ]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live(
+    "retries a steer prompt briefly while the agent unwinds a cancelled permission or question",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-steer-retries-unwinding-request");
+        const threadId = ThreadId.make("thread-acp-steer-retries-unwinding-request");
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const firstStarted = yield* Deferred.make<void>();
+        const firstGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+        let steerAttempts = 0;
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            steersWithPrompt: () => true,
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+              mockAgentPath: yield* bundledMockAgentPath,
+              wrapRuntime: (runtime) => ({
+                ...runtime,
+                prompt: (payload, promptOptions) =>
+                  Effect.gen(function* () {
+                    if (promptOptions?.dispatched) {
+                      yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                    }
+                    const text = payload.prompt
+                      .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                      .join("\n");
+                    if (text.includes("Initial turn")) {
+                      yield* Deferred.succeed(firstStarted, undefined);
+                      return yield* Deferred.await(firstGate);
+                    }
+                    steerAttempts += 1;
+                    if (steerAttempts === 1) {
+                      return yield* new EffectAcpErrors.AcpRequestError({
+                        code: -32600,
+                        errorMessage:
+                          "Can't add this prompt to session test-session: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again",
+                        method: "session/prompt",
+                      });
+                    }
+                    yield* Deferred.succeed(firstGate, { stopReason: "end_turn" });
+                    return { stopReason: "end_turn" as const };
+                  }),
+              }),
+            }),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-steer-retries-unwinding"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const sessionId = providerThread.nativeThreadRef?.nativeId;
+        if (sessionId == null) return assert.fail("expected native session id");
+        yield* runtime.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+            ordinal: 1,
+            messageText: "Initial turn",
+          }),
+        );
+        yield* Deferred.await(firstStarted);
+        const providerTurnId = idAllocator.derive.providerTurn({
+          driver: ACP_TEST_DRIVER,
+          nativeTurnId: acpScopedNativeId(instanceId, `${sessionId}:turn:1`),
+        });
+        yield* runtime.steerTurn({
+          threadId,
+          runId: RunId.make(`run:${threadId}:1`),
+          providerThread,
+          providerTurnId,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make("steer-unwind-retry-1"),
+            text: "Steer while unwinding",
+            attachments: [],
+          },
+        });
+        const terminal = Array.from(
+          yield* runtime.events.pipe(
+            Stream.takeUntil((event) => event.type === "turn.terminal"),
+            Stream.runCollect,
+          ),
+        ).at(-1);
+        assert.equal(terminal?.type === "turn.terminal" ? terminal.status : null, "completed");
+        assert.equal(steerAttempts, 2);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live(
+    "restarts the runtime and clears stranded wire prompts when a steer prompt fails while the initial prompt stays open",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-steer-failure-recovers-session");
+        const threadId = ThreadId.make("thread-acp-steer-failure-recovers-session");
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const firstStarted = yield* Deferred.make<void>();
+        const firstGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+        let runtimeGeneration = 0;
+        const makeRuntime = makeMockRuntime({
+          childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+          mockAgentPath: yield* bundledMockAgentPath,
+          wrapRuntime: (runtime) => {
+            const generation = runtimeGeneration;
+            return {
+              ...runtime,
+              prompt: (payload, promptOptions) =>
+                Effect.gen(function* () {
+                  if (promptOptions?.dispatched) {
+                    yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                  }
+                  const text = payload.prompt
+                    .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                    .join("\n");
+                  if (generation === 1 && text.includes("Hung initial turn")) {
+                    yield* Deferred.succeed(firstStarted, undefined);
+                    return yield* Deferred.await(firstGate);
+                  }
+                  if (generation === 1) {
+                    return yield* new EffectAcpErrors.AcpRequestError({
+                      code: -32603,
+                      errorMessage: "Agent rejected steer on wedged turn",
+                      method: "session/prompt",
+                    });
+                  }
+                  return { stopReason: "end_turn" as const };
+                }),
+            };
+          },
+        });
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            steersWithPrompt: () => true,
+            makeRuntime: (input) => {
+              runtimeGeneration += 1;
+              return makeRuntime(input);
+            },
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-steer-failure-recovers"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const sessionId = providerThread.nativeThreadRef?.nativeId;
+        if (sessionId == null) return assert.fail("expected native session id");
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        yield* runtime.events.pipe(
+          Stream.runForEach((event) => Queue.offer(events, event)),
+          Effect.forkScoped,
+        );
+        const untilTerminal = Effect.gen(function* () {
+          while (true) {
+            const event = yield* Queue.take(events);
+            if (event.type === "turn.terminal") return event;
+          }
+        });
+
+        yield* runtime.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+            ordinal: 1,
+            messageText: "Hung initial turn",
+          }),
+        );
+        yield* Deferred.await(firstStarted);
+        const providerTurnId = idAllocator.derive.providerTurn({
+          driver: ACP_TEST_DRIVER,
+          nativeTurnId: acpScopedNativeId(instanceId, `${sessionId}:turn:1`),
+        });
+        yield* runtime.steerTurn({
+          threadId,
+          runId: RunId.make(`run:${threadId}:1`),
+          providerThread,
+          providerTurnId,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make("steer-fail-1"),
+            text: "Steer that fails",
+            attachments: [],
+          },
+        });
+
+        const failedTerminal = yield* untilTerminal;
+        assert.equal(failedTerminal.status, "failed");
+        assert.isFalse(
+          yield* runtime.hasPendingBackgroundWork ?? Effect.succeed(false),
+          "stranded wire prompt must not pin the failed session against idle release",
+        );
+
+        // Next turn restarts the ACP runtime cleanly instead of bouncing off the wedged session.
+        yield* runtime.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+            ordinal: 2,
+            messageText: "continue",
+          }),
+        );
+        const recoveredTerminal = yield* untilTerminal;
+        assert.equal(recoveredTerminal.status, "completed");
+        assert.equal(runtimeGeneration, 2);
+      }).pipe(Effect.provide(layerTest)),
+  );
 });
