@@ -1,7 +1,6 @@
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
-@source "../../../packages/workflows/src";
 @source "../../../packages/marketing/src";
 
 /* Resizing changes this value every frame. Only width consumers opt into inheriting it. */

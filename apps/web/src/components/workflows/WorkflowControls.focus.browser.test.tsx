@@ -14,12 +14,6 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }));
 vi.mock("~/state/server", () => ({
   primaryServerKeybindingsAtom: "keybindings",
-  serverEnvironment: {
-    workflowLive: () => "live",
-    intakeWorkflow: { permissionAtom: () => null },
-    refreshWorkflows: { permissionAtom: () => null },
-    updateSettings: { permissionAtom: () => null },
-  },
 }));
 vi.mock("~/state/query", () => ({
   useEnvironmentQuery: () => ({
@@ -66,8 +60,6 @@ vi.mock("../ui/tooltip", () => ({
   TooltipTrigger: ({ render }: { render: React.ReactNode }) => render,
   TooltipPopup: () => null,
 }));
-vi.mock("./WorkflowActivity", () => ({ WorkflowActivity: () => null }));
-vi.mock("./useOpenWorkflowRun", () => ({ useOpenWorkflowRun: () => vi.fn() }));
 
 import { SidebarWorkflowControls, WorkflowActionShortcuts } from "./WorkflowControls";
 

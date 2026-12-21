@@ -19,12 +19,6 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
 }));
 vi.mock(import("../../state/server"), () => ({
   primaryServerKeybindingsAtom: "keybindings" as never,
-  serverEnvironment: {
-    workflowLive: () => "live",
-    intakeWorkflow: { permissionAtom: () => null },
-    refreshWorkflows: { permissionAtom: () => null },
-    updateSettings: { permissionAtom: () => null },
-  } as never,
 }));
 vi.mock(import("../../state/session"), () => ({
   useEnvironmentScope: (() => true) as never,
@@ -76,12 +70,6 @@ vi.mock(import("../../state/environments"), () => ({
 }));
 vi.mock(import("../../shortcutModifierState"), () => ({
   useShortcutModifierState: (() => ({})) as never,
-}));
-vi.mock(import("./WorkflowActivity"), () => ({ WorkflowActivity: () => <></> }));
-vi.mock(import("./useOpenWorkflowRun"), () => ({ useOpenWorkflowRun: () => vi.fn() }));
-vi.mock(import("../ui/toast"), () => ({
-  toastManager: { add: vi.fn() } as never,
-  stackedThreadToast: ((value: unknown) => value) as never,
 }));
 import { Sidebar, SidebarProvider, useSidebar } from "../ui/sidebar";
 import { SidebarWorkflowControls, WorkflowActionShortcuts } from "./WorkflowControls";

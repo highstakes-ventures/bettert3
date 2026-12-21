@@ -321,9 +321,8 @@ describe("v2 thread shell lists", () => {
       id: ThreadId.make("fork"),
       lineage: { ...child.lineage, relationshipToParent: "fork" as const },
     };
-    const workflow = { ...root, id: ThreadId.make("scan"), backgroundWorkflowId: "daily-scan" };
-    const emailReview = { ...workflow, id: ThreadId.make("email-review"), hasEmailReview: true };
     const automatic = { ...root, id: ThreadId.make("automatic"), automationOrigin: "t3" as const };
+    const emailReview = { ...automatic, id: ThreadId.make("email-review"), hasEmailReview: true };
     const external = {
       ...root,
       id: ThreadId.make("external"),
@@ -331,7 +330,7 @@ describe("v2 thread shell lists", () => {
     };
     const snapshot = {
       ...v2ShellSnapshot,
-      threads: [root, child, fork, workflow, automatic, external, emailReview],
+      threads: [root, child, fork, automatic, external, emailReview],
     };
     registry.set(snapshotAtom(environmentId), snapshot);
     const dispose = registry.mount(threads.navigationThreadShellsAtom);
@@ -343,8 +342,7 @@ describe("v2 thread shell lists", () => {
         root,
         { ...child, title: "Child streaming" },
         fork,
-        { ...workflow, title: "Scan streaming" },
-        automatic,
+        { ...automatic, title: "Scan streaming" },
         external,
         emailReview,
       ],
@@ -352,7 +350,7 @@ describe("v2 thread shell lists", () => {
     expect(registry.get(threads.navigationThreadShellsAtom)).toBe(before);
     expect(registry.get(threads.threadShellsAtom)).toHaveLength(snapshot.threads.length);
     expect(
-      registry.get(threads.threadShellAtom({ environmentId, threadId: workflow.id }))?.title,
+      registry.get(threads.threadShellAtom({ environmentId, threadId: automatic.id }))?.title,
     ).toBe("Scan streaming");
     dispose();
     registry.dispose();

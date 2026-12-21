@@ -70,8 +70,6 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   cwd: Schema.NullOr(Schema.String),
   approvalPolicy: Schema.optional(Schema.Unknown),
   sandboxPolicy: Schema.optional(Schema.Unknown),
-  /** Derived from the workflow binding, never from a requested runtime mode. */
-  ticketRefinement: Schema.optional(Schema.Literal(true)),
   reasoningEffort: Schema.optional(Schema.String),
   /**
    * The administrator's ceiling, when a managed policy sets one. `runtimeMode` is already under

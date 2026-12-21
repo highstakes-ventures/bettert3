@@ -686,8 +686,6 @@ function surfaceTitle(
       return resolve(msg("Diff"));
     case "marketing":
       return resolve(msg("Release Studio"));
-    case "ticket":
-      return resolve(msg("Refinement"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -784,8 +782,6 @@ function SurfaceIcon({
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "marketing":
       return <PanelsTopLeft className="size-3 shrink-0" />;
-    case "ticket":
-      return <Files className="size-3 shrink-0" />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
     case "files":

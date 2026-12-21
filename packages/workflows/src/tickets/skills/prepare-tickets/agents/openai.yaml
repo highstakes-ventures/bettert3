@@ -1,4 +1,0 @@
-interface:
-  display_name: "Prepare tickets"
-  short_description: "Research context and dependencies before refinement"
-  default_prompt: "Use $prepare-tickets to prepare this intake for human refinement."

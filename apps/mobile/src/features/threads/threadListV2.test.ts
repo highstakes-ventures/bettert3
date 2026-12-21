@@ -1109,11 +1109,6 @@ it("excludes subagents from navigation, search and ordering while retaining user
     title: "Fork",
     lineage: { parentThreadId: root.id, rootThreadId: root.id, relationshipToParent: "fork" },
   });
-  const workflow = {
-    ...root,
-    id: ThreadId.make("scan"),
-    source: { ...root.source, backgroundWorkflowId: "daily-scan" },
-  };
   const automatic = {
     ...root,
     id: ThreadId.make("automatic"),
@@ -1124,7 +1119,7 @@ it("excludes subagents from navigation, search and ordering while retaining user
     id: ThreadId.make("external"),
     source: { ...root.source, automationOrigin: "external" as const },
   };
-  const threads = [root, child, fork, workflow, automatic, external];
+  const threads = [root, child, fork, automatic, external];
   expect(
     buildThreadListV2Items({ threads, environmentId: null, searchQuery: "", now: NOW }).items.map(
       (item) => item.thread.id,

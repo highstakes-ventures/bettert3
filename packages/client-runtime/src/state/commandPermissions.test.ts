@@ -68,31 +68,26 @@ const setup = Effect.gen(function* () {
 });
 
 describe("command permissions", () => {
-  it.effect.each([
-    [BETTERT3_WS_METHODS.workflowsConnect, AuthSettingsWriteScope],
-    [BETTERT3_WS_METHODS.workflowsDisconnect, AuthSettingsWriteScope],
-    [BETTERT3_WS_METHODS.workflowsConfigure, AuthOrchestrationOperateScope],
-    [BETTERT3_WS_METHODS.workflowsIntake, AuthOrchestrationOperateScope],
-    [BETTERT3_WS_METHODS.workflowsDecide, AuthOrchestrationOperateScope],
-    [BETTERT3_WS_METHODS.workflowsRefresh, AuthOrchestrationReadScope],
-  ] as const)("checks the destination grant again for %s", ([method, scope]) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const registry = yield* setup;
-        const command = createCommandPermissions(runtime, method);
-        registry.set(
-          sessions(env),
-          AsyncResult.success({ ...grant(false), scopes: [scope], permissions: [scope] }),
-        );
-        expect(registry.get(command.permissionAtom(env))).toBe(true);
-        yield* command.authorize(registry, env);
-        registry.set(sessions(env), AsyncResult.success(grant(false)));
-        expect(registry.get(command.permissionAtom(env))).toBe(false);
-        expect((yield* command.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
-          "EnvironmentAuthorizationError",
-        );
-      }),
-    ),
+  it.effect.each([[BETTERT3_WS_METHODS.cloudChatsOpen, AuthOrchestrationOperateScope]] as const)(
+    "checks the destination grant again for %s",
+    ([method, scope]) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const registry = yield* setup;
+          const command = createCommandPermissions(runtime, method);
+          registry.set(
+            sessions(env),
+            AsyncResult.success({ ...grant(false), scopes: [scope], permissions: [scope] }),
+          );
+          expect(registry.get(command.permissionAtom(env))).toBe(true);
+          yield* command.authorize(registry, env);
+          registry.set(sessions(env), AsyncResult.success(grant(false)));
+          expect(registry.get(command.permissionAtom(env))).toBe(false);
+          expect((yield* command.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+            "EnvironmentAuthorizationError",
+          );
+        }),
+      ),
   );
 
   it.effect("requires the destination read grant to refresh providers", () =>

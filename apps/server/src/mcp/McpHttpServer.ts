@@ -4,8 +4,6 @@ import { PaiToolkit } from "./toolkits/pai/tools.ts";
 import * as PaiHandlers from "./toolkits/pai/handlers.ts";
 import { MationToolkit } from "./toolkits/mation/tools.ts";
 import * as MationHandlers from "./toolkits/mation/handlers.ts";
-import { WorkflowToolkit as BetterT3WorkflowToolkit } from "./toolkits/workflows/tools.ts";
-import * as BetterT3WorkflowHandlers from "./toolkits/workflows/handlers.ts";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1683,7 +1681,6 @@ export const layerTools = Layer.mergeAll(
   toolkitRegistration(MationToolkit, MationHandlers.layer),
   toolkitRegistration(MarketingToolkit, MarketingHandlers.layer),
   toolkitRegistration(PaiToolkit, PaiHandlers.layer),
-  toolkitRegistration(BetterT3WorkflowToolkit, BetterT3WorkflowHandlers.layer),
   layerWorkflowToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,

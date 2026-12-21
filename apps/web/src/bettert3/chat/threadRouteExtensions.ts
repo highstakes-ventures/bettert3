@@ -1,9 +1,7 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
 import type { DraftSessionState } from "~/composerDraftStore";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { cloudChats } from "~/state/cloudChats";
 import { useEnvironmentThreadRefs, useQuietThreadShell } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -25,21 +23,6 @@ export function useThreadRouteExtensions(
   const contextThreadRef: ScopedThreadRef | null =
     target.kind === "server" ? target.threadRef : inferredThreadRef;
   const serverThread = useQuietThreadShell(contextThreadRef);
-  const ticketWorkflowId = serverThread?.source.ticketWorkflowId;
-  const ticketProjectId = serverThread?.projectId;
-  const ticketEnvironmentId = contextThreadRef?.environmentId;
-  const ticketThreadId = contextThreadRef?.threadId;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the persistent thread panel and Cloud refresh subscription aligned with external route changes
-  useEffect(() => {
-    if (!ticketWorkflowId || !ticketProjectId || !ticketEnvironmentId || !ticketThreadId) return;
-    useRightPanelStore
-      .getState()
-      .openTicket(
-        scopeThreadRef(ticketEnvironmentId, ticketThreadId),
-        ticketWorkflowId,
-        ticketProjectId,
-      );
-  }, [ticketEnvironmentId, ticketThreadId, ticketWorkflowId, ticketProjectId]);
 
   const openCloud = useAtomCommand(cloudChats.open, { reportFailure: false });
   const cloudDestination = serverThread?.source.runDestination;

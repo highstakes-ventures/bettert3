@@ -474,7 +474,7 @@ describe("resolveShortcutCommand", () => {
     "keeps workflow shortcuts reachable without overriding new chat on %s",
     (platform) => {
       const primaryModifier = platform === "MacIntel" ? { metaKey: true } : { ctrlKey: true };
-      for (const command of ["workflow.ticket", "workflow.refine"] as const) {
+      for (const command of ["workflow.ticket"] as const) {
         const binding = DEFAULT_RESOLVED_KEYBINDINGS.find((entry) => entry.command === command)!;
         const input = event({
           ...binding.shortcut,

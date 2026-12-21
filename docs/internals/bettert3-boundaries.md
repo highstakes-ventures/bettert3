@@ -33,16 +33,11 @@ those additions still participate in T3's command and replay validation.
 
 `ProjectionStore` has one import exception for `ThreadShellIntegrations`. Its SQL
 fragments execute inside the store's existing statements and transaction, preserving
-snapshot consistency and indexes. The adapter owns workflow joins and PAI review
-interpretation; it must not make network requests or perform per-thread reads.
+snapshot consistency and indexes. The adapter owns PAI review interpretation and
+execution timing/destination lookups; it must not make network requests or perform
+per-thread reads.
 `draftRunDestination` owns pure destination decisions, while `composerDraftStore`
 continues to own drafts, preferences and persistence.
-
-`ThreadManagementService` has one statement-level exception for
-`WorkflowThreadPolicy`. This is an admission guard, not workflow execution. It
-rejects writable or worktree delegation from refinement chats and descendants
-before committing child work. Preserve the related MCP guard. The negative cases
-belong to `ThreadManagementService.test.ts` and `WorkflowThreadPolicy.test.ts`.
 
 When a change introduces another dependency across this boundary, update the
 restriction, its reason here and the proof of its invariant in that same change.
@@ -65,7 +60,7 @@ that requires it and the existing or new proof that protects its behavior.
 Retain actual conflicting paths and per-hotspot fork deltas in the upgrade's
 evidence, not in a permanent file inventory. These are advisory measurements,
 not release limits. Verify semantics through focused existing checks: client
-placement and project scope, refinement admission, Mation ownership through an
+placement and project scope, Mation ownership through an
 outage, execution replay and migration-history preservation when affected.
 
 Rehearse a newer stable release in an isolated checkout with copied development

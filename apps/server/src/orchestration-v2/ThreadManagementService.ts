@@ -80,8 +80,6 @@ import {
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
-// oxlint-disable-next-line eslint/no-restricted-imports -- Admission must reject writable refinement descendants before committing work.
-import * as WorkflowThreadPolicy from "../workflows/WorkflowThreadPolicy.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -860,43 +858,6 @@ const make = Effect.gen(function* () {
 
   const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
     ensureCommandTranscripts(command).pipe(
-      Effect.andThen(
-        Effect.gen(function* () {
-          if (command.type !== "delegated_task.request") return;
-          const shell = yield* orchestrator.getThreadShell(command.parentThreadId);
-          if (shell === null)
-            return yield* new Orchestrator.OrchestratorCommandRejectedError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: "The parent thread was not found.",
-            });
-          const refinement = yield* WorkflowThreadPolicy.resolve(
-            shell,
-            orchestrator.getThreadShell,
-          ).pipe(
-            Effect.mapError(
-              (cause) =>
-                new Orchestrator.OrchestratorCommandRejectedError({
-                  commandId: command.commandId,
-                  commandType: command.type,
-                  cause,
-                }),
-            ),
-          );
-          if (
-            refinement &&
-            (command.runtimeMode !== "approval-required" ||
-              command.interactionMode !== "plan" ||
-              command.workspaceStrategy !== undefined)
-          ) {
-            return yield* new Orchestrator.OrchestratorCommandRejectedError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: WorkflowThreadPolicy.refinementOnlyMessage,
-            });
-          }
-        }),
-      ),
       Effect.andThen(assertDispatchTargetEnabled(command)),
       Effect.andThen(orchestrator.dispatch(command)),
     );

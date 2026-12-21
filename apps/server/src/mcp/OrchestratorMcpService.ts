@@ -89,7 +89,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as WorkflowThreadPolicy from "../workflows/WorkflowThreadPolicy.ts";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -3198,32 +3197,12 @@ const make = Effect.gen(function* () {
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       yield* requireCapability(callerScope);
       const scope = yield* requireThreadScope(callerScope, "delegate_task");
-      const shell = yield* threadManagement
-        .getThreadShell(scope.thread.threadId)
-        .pipe(
-          Effect.mapError(() =>
-            failure("orchestration_error", "Could not read the calling thread."),
-          ),
-        );
-      if (shell === null)
-        return yield* failure("thread_not_found", "The calling thread was not found.");
-      const refinement = yield* WorkflowThreadPolicy.resolve(
-        shell,
-        threadManagement.getThreadShell,
-      ).pipe(
-        Effect.mapError(() =>
-          failure("orchestration_error", "Could not resolve the calling thread's workflow."),
-        ),
-      );
       const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined
           ? undefined
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
-        if (refinement) {
-          return yield* failure("capability_denied", WorkflowThreadPolicy.refinementOnlyMessage);
-        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3233,9 +3212,6 @@ const make = Effect.gen(function* () {
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
-      }
-      if (refinement && input.isolation === "worktree") {
-        return yield* failure("capability_denied", WorkflowThreadPolicy.refinementOnlyMessage);
       }
       const parent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
 
@@ -3278,12 +3254,12 @@ const make = Effect.gen(function* () {
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
       const runtimeMode = yield* resolveRuntimeMode(
-        refinement ? "approval-required" : parent.thread.runtimeMode,
+        parent.thread.runtimeMode,
         input.runtimeMode,
         target,
       );
       const interactionMode = yield* resolveInteractionMode(
-        refinement ? "plan" : parent.thread.interactionMode,
+        parent.thread.interactionMode,
         input.interactionMode,
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;

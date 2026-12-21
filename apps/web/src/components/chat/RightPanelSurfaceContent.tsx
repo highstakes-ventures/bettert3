@@ -1,6 +1,4 @@
 import { ReleaseStudioPanel } from "../marketing/ReleaseStudioPanel";
-import { WorkflowTicketPanel } from "../workflows/WorkflowTicketPanel";
-import { ProjectId as WorkflowProjectId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import type {
   EditorId,
@@ -120,16 +118,6 @@ export function RightPanelSurfaceContent(props: {
           key={scopedThreadKey(threadRef)}
           environmentId={props.environmentId}
           threadId={threadRef.threadId}
-        />
-      );
-    case "ticket":
-      return (
-        <WorkflowTicketPanel
-          environmentId={props.environmentId}
-          projectId={WorkflowProjectId.make(surface.projectId)}
-          runId={surface.runId}
-          cwd={props.files.workspaceRoot}
-          visible={visible}
         />
       );
     case "preview":

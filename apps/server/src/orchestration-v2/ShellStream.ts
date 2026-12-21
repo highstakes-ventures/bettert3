@@ -211,7 +211,6 @@ type ShellTrimRow = Pick<
  */
 interface ShellTrimFacts {
   readonly subagentThreadIds: Set<string>;
-  readonly refinementThreadIds: ReadonlySet<string>;
   /** Only the store's index knows these; shells alone leave it empty. */
   readonly remoteTaskParentIds: ReadonlySet<string>;
   /**
@@ -231,9 +230,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   const subagentThreadIds = new Set<string>();
   const remoteTaskParentIds = new Set<string>();
   const settledTimes: Array<number> = [];
-  const refinementThreadIds = new Set<string>();
   for (const row of rows) {
-    if (row.awaitingRefinement === true) refinementThreadIds.add(row.id);
     if (row.hasRemoteTasks === true) remoteTaskParentIds.add(row.id);
     if (row.lineage.relationshipToParent === "subagent") {
       subagentThreadIds.add(row.id);
@@ -265,7 +262,6 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   }
   return {
     subagentThreadIds,
-    refinementThreadIds,
     remoteTaskParentIds,
     nestedSubagentAncestorIds,
     olderSettledBeforeMs,
@@ -330,7 +326,6 @@ function omitOlderSettledShellsWith(
     ShellTrimFacts,
     | "olderSettledBeforeMs"
     | "olderSettledCounts"
-    | "refinementThreadIds"
     | "remoteTaskParentIds"
     | "nestedSubagentAncestorIds"
   >,
@@ -344,7 +339,6 @@ function omitOlderSettledShellsWith(
   const threads = input.threads.filter(
     (thread) =>
       !isOlderSettledThreadShell(thread, beforeMs) ||
-      facts.refinementThreadIds.has(thread.id) ||
       thread.pinnedAt != null ||
       (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs) ||
       isLiveSubagentShell(thread) ||
@@ -436,7 +430,6 @@ function shellSubscriberThreadIds(
       : !options.omitOlderSettled ||
           beforeMs === undefined ||
           !isOlderSettledThreadShell(entry, beforeMs) ||
-          facts.refinementThreadIds.has(entry.id) ||
           entry.pinnedAt != null ||
           entry.snoozedUntil != null ||
           entry.mayBeLive ||

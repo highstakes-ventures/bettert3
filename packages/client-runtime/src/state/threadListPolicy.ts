@@ -15,9 +15,8 @@ export function threadListVisibility(
 ): "keep" | "hide" | "default" {
   if (context.todoThreadKeys?.has(`${thread.environmentId}:${thread.id}`)) return "keep";
   if (
-    thread.source?.backgroundWorkflowId !== undefined ||
-    (thread.environmentId === context.automaticEnvironmentId &&
-      isAutomaticThread(thread.source ?? {}))
+    thread.environmentId === context.automaticEnvironmentId &&
+    isAutomaticThread(thread.source ?? {})
   )
     return "hide";
   return "default";

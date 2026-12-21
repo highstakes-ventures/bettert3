@@ -37,7 +37,6 @@ import {
   assertBroadestAccess,
   assertFullAccess,
   assertLiveCaller,
-  assertWorkflowWritable,
   assertTargetWithinLimits,
   type Caller,
   loadCaller,
@@ -141,12 +140,11 @@ const liveCaller = refuseReadOnlyClient.pipe(
   Effect.tap(assertLiveCaller),
 );
 
-const writingCaller = liveCaller.pipe(Effect.tap(assertWorkflowWritable));
+const writingCaller = liveCaller;
 
 const orchestratingCaller = refuseReadOnlyClient.pipe(
   Effect.andThen(readCaller()),
   Effect.tap(assertLiveCaller),
-  Effect.tap(assertWorkflowWritable),
 );
 
 const requireThreadCaller = McpInvocationContext.McpInvocationContext.pipe(
@@ -157,17 +155,6 @@ export const reads = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>)
   declare(
     (params: P) => handle(params),
     () => Effect.void,
-  );
-
-/** Owned ticket updates and research tasks whose services enforce their narrower scope. */
-export const actsAsRefinementCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
-  declare(
-    (params: P) =>
-      requireThreadCaller.pipe(
-        Effect.andThen(liveCaller),
-        Effect.flatMap(() => handle(params)),
-      ),
-    undefined,
   );
 
 // Each of these reads holds one of the server's four SQLite readers for seconds on a large

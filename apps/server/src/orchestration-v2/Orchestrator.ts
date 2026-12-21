@@ -5595,12 +5595,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           };
         }
         case "thread.unsettle": {
-          const alreadyPinnedActive =
-            thread.settledOverride === "active" &&
-            (command.reason !== "refinement" || thread.refinementOpened === true);
+          const alreadyPinnedActive = thread.settledOverride === "active";
           return {
             ...thread,
-            ...(command.reason === "refinement" ? { refinementOpened: true } : {}),
             settledOverride: "active",
             settledAt: null,
             unsettledAt: alreadyPinnedActive

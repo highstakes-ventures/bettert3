@@ -14,8 +14,6 @@ import type * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ExecutionRequestService from "../orchestration-v2/ExecutionRequestService.ts";
 import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import type * as RuntimePolicy from "../orchestration-v2/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import type * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadLifecycleService from "../orchestration-v2/ThreadLifecycleService.ts";
@@ -27,18 +25,8 @@ import * as CodexCloudChats from "../provider/CodexCloudChats.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import type * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as TodoService from "../todo/TodoService.ts";
-import * as LinearClient from "../workflows/LinearClient.ts";
-import * as WorkflowRuntimePolicy from "../workflows/WorkflowRuntimePolicy.ts";
-import * as WorkflowService from "../workflows/WorkflowService.ts";
 
 export const layerCodexCloudChats = CodexCloudChats.layer;
-
-export const wrapRuntimePolicy = <E, R>(base: Layer.Layer<RuntimePolicy.RuntimePolicyV2, E, R>) =>
-  WorkflowRuntimePolicy.layer.pipe(
-    Layer.provide(base),
-    Layer.provide(ProjectStore.layer),
-    Layer.provide(ProjectionStore.layer),
-  );
 
 // A connection can precede migration. Only explicit cutover stops legacy timers.
 export const layerScheduledTaskOwner = Layer.unwrap(
@@ -140,16 +128,6 @@ export const makeBetterT3Services = <
       ),
     ),
   );
-  const layerWorkflowsProvided = WorkflowService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        deps.layerThreadLaunch,
-        ProjectStore.layer,
-        ProjectionStore.layer,
-        LinearClient.layer,
-      ),
-    ),
-  );
   const layerMarketingProvided = Marketing.layer.pipe(
     Layer.provide(
       Layer.mergeAll(deps.layerThreadManagement, deps.layerThreadLaunch).pipe(
@@ -170,7 +148,6 @@ export const makeBetterT3Services = <
     TodoService.layer,
     FactoryService.layer,
     layerPaiProvided,
-    layerWorkflowsProvided,
   );
   const layerCloudThreads = CloudThreadService.layer.pipe(
     Layer.provide(

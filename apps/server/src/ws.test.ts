@@ -1,7 +1,6 @@
 import { WsRpcGroup } from "@t3tools/contracts";
 import * as CodexCloudChats from "./provider/CodexCloudChats.ts";
 import * as CloudThreadService from "./orchestration-v2/CloudThreadService.ts";
-import * as WorkflowService from "./workflows/WorkflowService.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
@@ -1613,7 +1612,6 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CodexCloudChats.CodexCloudChats)({}),
   Layer.mock(CloudThreadService.CloudThreadService)({}),
-  Layer.mock(WorkflowService.WorkflowService)({}),
   Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),

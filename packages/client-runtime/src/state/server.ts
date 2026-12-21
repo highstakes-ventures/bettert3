@@ -1,4 +1,3 @@
-import { BETTERT3_WS_METHODS } from "@t3tools/contracts";
 import {
   errorI18nMessage,
   type MarkedText,
@@ -2181,20 +2180,6 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       },
     }),
-    workflowConnection: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:workflows:connection",
-      tag: BETTERT3_WS_METHODS.workflowsConnection,
-    }),
-    workflowDetail: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:workflows:detail",
-      tag: BETTERT3_WS_METHODS.workflowsRead,
-      // The ticket panel owns refreshes so hidden and idle views stay quiet.
-      idleTtlMs: 0,
-    }),
-    workflowLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:workflows:live",
-      tag: BETTERT3_WS_METHODS.workflowsSubscribe,
-    }),
     scheduledTaskWebhookDeliveries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:scheduled-task:webhook-deliveries",
       tag: WS_METHODS.scheduledTasksListWebhookDeliveries,
@@ -2578,30 +2563,6 @@ export function createServerEnvironmentAtoms<R, E>(
     signalProcess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
-    }),
-    connectWorkflow: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:workflows:connect",
-      tag: BETTERT3_WS_METHODS.workflowsConnect,
-    }),
-    disconnectWorkflow: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:workflows:disconnect",
-      tag: BETTERT3_WS_METHODS.workflowsDisconnect,
-    }),
-    configureWorkflow: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:workflows:configure",
-      tag: BETTERT3_WS_METHODS.workflowsConfigure,
-    }),
-    intakeWorkflow: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:workflows:intake",
-      tag: BETTERT3_WS_METHODS.workflowsIntake,
-    }),
-    decideWorkflow: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:workflows:decide",
-      tag: BETTERT3_WS_METHODS.workflowsDecide,
-    }),
-    refreshWorkflows: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:workflows:refresh",
-      tag: BETTERT3_WS_METHODS.workflowsRefresh,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",

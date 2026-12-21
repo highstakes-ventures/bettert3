@@ -52,7 +52,6 @@ import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { loadSubscriberShellSnapshot } from "./ShellStream.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import {
   buildBoundedThreadProjection,
@@ -3527,7 +3526,7 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("SQL lists older settled threads and retains tickets awaiting refinement", () =>
+it.effect("SQL lists older settled threads", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const now = yield* DateTime.now;
@@ -3618,66 +3617,6 @@ it.effect("SQL lists older settled threads and retains tickets awaiting refineme
       threadIds: [],
       counts: [{ projectId: ProjectId.make("project:b"), count: 1 }],
     });
-
-    for (let index = 0; index < 25; index++)
-      yield* createThread({ name: `newer-${index}`, settledDay: 20 });
-    const sql = yield* SqlClient.SqlClient;
-    for (const [name, phase] of [
-      ["a", "review"],
-      ["b", "done"],
-      ["archived", "review"],
-    ] as const) {
-      const workflowId = `workflow:${name}`;
-      const record = JSON.stringify({ kind: "tickets", phase, threadId: id(name) });
-      yield* sql`INSERT INTO bettert3_workflow_runs(id, project_id, run_json)
-        VALUES(${workflowId}, ${ProjectId.make("project:a")}, ${record})`;
-    }
-    const subscriberSnapshot = () =>
-      loadSubscriberShellSnapshot({
-        sql,
-        listShellIndex: store.listActiveShellIndex(),
-        readThreads: (threadIds) =>
-          store.readShellSnapshot({
-            location: "active",
-            ...(threadIds === undefined ? {} : { threadIds }),
-          }),
-        listProjects: Effect.succeed([]),
-        latestSequence: Effect.succeed(0),
-        options: { omitIdleSubagents: true, omitOlderSettled: true },
-      });
-    const { statements, tracer } = traceSqlStatements();
-    const ready = yield* subscriberSnapshot().pipe(Effect.withTracer(tracer));
-    yield* store.getSettlementCandidates().pipe(Effect.withTracer(tracer));
-    for (const marker of [
-      "AS awaiting_refinement",
-      "AS ticket_workflow_id",
-      "AS ticket_preparation_complete",
-    ]) {
-      const query = statements.find((statement) => statement.includes(marker));
-      assert.isDefined(query, `expected traced SQL query containing ${marker}`);
-      const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`);
-      assert.isTrue(
-        plan.some((row) => row.detail.includes("USING INDEX workflow_runs_thread")),
-        `expected ${marker} query to use workflow_runs_thread: ${JSON.stringify(plan)}`,
-      );
-      assert.isFalse(
-        plan.some((row) => row.detail.startsWith("SCAN workflow")),
-        `expected ${marker} query not to scan workflow: ${JSON.stringify(plan)}`,
-      );
-    }
-    const visible = ready.snapshot.threads.map((thread) => thread.id);
-    assert.include(visible, id("a"));
-    assert.notInclude(visible, id("b"));
-    assert.notInclude(visible, id("archived"));
-    assert.lengthOf(visible, 29);
-
-    yield* sql`UPDATE bettert3_workflow_runs
-      SET run_json = json_set(run_json, '$.phase', 'done') WHERE id = 'workflow:a'`;
-    const completed = yield* subscriberSnapshot();
-    assert.notInclude(
-      completed.snapshot.threads.map((thread) => thread.id),
-      id("a"),
-    );
   }).pipe(Effect.provide(layerTest)),
 );
 

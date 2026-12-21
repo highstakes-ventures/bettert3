@@ -1,12 +1,10 @@
-import { BetterT3RpcGroup, WorkflowRpcGroup } from "@t3tools/contracts";
+import { BetterT3RpcGroup } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { RpcClient } from "effect/rpc";
 
 import { WsRpcClientGroup } from "./clientGroup.ts";
 
-export const makeWsRpcProtocolClient = RpcClient.make(
-  WsRpcClientGroup.merge(WorkflowRpcGroup, BetterT3RpcGroup),
-);
+export const makeWsRpcProtocolClient = RpcClient.make(WsRpcClientGroup.merge(BetterT3RpcGroup));
 type RpcClientFactory = typeof makeWsRpcProtocolClient;
 export type WsRpcProtocolClient =
   RpcClientFactory extends Effect.Effect<infer Client, any, any> ? Client : never;

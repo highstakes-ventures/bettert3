@@ -34,8 +34,6 @@ const state = vi.hoisted(() => ({
       createdBy?: "user" | "agent" | "system";
       runDestination?: { accountId: string; existingThreadId: string; origin?: "automatic" };
       automationOrigin?: "t3" | "external" | null;
-      backgroundWorkflowId?: string;
-      ticketWorkflowId?: string;
       executionDestination?: null;
       status?: string;
       activityRunStatus?: string | null;
@@ -458,11 +456,6 @@ it("counts unopened local tasks and completions since the authoritative visit", 
       archivedAt: "2026-10-26T13:00:00Z",
       source: { automationOrigin: "t3" },
     },
-    {
-      ...localThread("ticket"),
-      lastVisitedAt: null,
-      source: { automationOrigin: "t3", ticketWorkflowId: "ticket" },
-    },
     { ...localThread("manual"), lastVisitedAt: null },
   ];
   // A newer browser watermark must not hide a server-owned unread completion.
@@ -770,24 +763,15 @@ it("keeps fresh webhook workers in Automatic after the task is disabled or remov
   expect(screen.container.textContent).not.toContain("Local manual");
 });
 
-it("includes recorded scans and automatic origins without exposing ticket preparation or ordinary system chats", async () => {
+it("includes automatic origins without exposing ordinary system chats", async () => {
   using _state = setup();
 
   state.chats = [];
   state.threads = [
     {
       ...localThread("scan"),
-      source: { automationOrigin: "t3", backgroundWorkflowId: "performance" },
+      source: { automationOrigin: "t3" },
     },
-    {
-      ...localThread("ticket"),
-      source: {
-        automationOrigin: "t3",
-        backgroundWorkflowId: "ticket",
-        ticketWorkflowId: "ticket",
-      },
-    },
-    { ...localThread("refining"), source: { automationOrigin: "t3", ticketWorkflowId: "ticket" } },
     { ...localThread("crm"), source: { automationOrigin: "external", executionDestination: null } },
     { ...localThread("legacy"), source: { automationOrigin: null, scheduledTaskId: "old-hook" } },
     localThread("manual"),

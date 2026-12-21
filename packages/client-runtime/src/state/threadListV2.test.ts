@@ -114,7 +114,7 @@ it("keeps a Todo-linked archived thread within its project scope", () => {
   const automatic = {
     ...working!,
     projectId,
-    source: { ...working!.source, backgroundWorkflowId: "automatic-worker" },
+    source: { ...working!.source, automationOrigin: "external" as const },
   };
   const todoThreadKeys = new Set([archived.environmentId + ":" + archived.id]);
   const list = (scope: ReadonlySet<string>, keys: ReadonlySet<string>) =>

@@ -121,7 +121,7 @@ export type UnarchiveThreadInput = ThreadCommandInput;
 export type SettleThreadInput = ThreadCommandInput;
 
 export interface UnsettleThreadInput extends ThreadCommandInput {
-  readonly reason: "user" | "refinement";
+  readonly reason: "user";
   readonly restoreUnsettledAt?: string | null;
 }
 

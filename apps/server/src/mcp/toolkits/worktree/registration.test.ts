@@ -27,7 +27,6 @@ import { PaiService } from "../../../pai/PaiService.ts";
 import * as Context from "effect/Context";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as MationExecution from "../../../mation/AutomationExecutionService.ts";
-import * as WorkflowService from "../../../workflows/WorkflowService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as DeviceService from "../../../device/DeviceService.ts";
@@ -88,7 +87,6 @@ const layerStubServices = Layer.mergeAll(
 
   Layer.mock(PaiService)({}),
   Layer.mock(MationExecution.AutomationExecutionService)({}),
-  Layer.mock(WorkflowService.WorkflowService)({}),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThreadShell: () => Effect.succeed(null) }),
   Layer.mock(DeviceService.DeviceService)({}),
@@ -204,12 +202,6 @@ it.effect("production mcp layer lists worktree tools over http", () =>
       expect(toolNames).toContain("delegate_task");
       expect(toolNames).toContain("marketing_studio");
       expect(toolNames).toContain("marketing_update");
-      expect(toolNames).toContain("t3_workflow_read");
-      expect(toolNames).toContain("refresh_linear");
-      expect(toolNames).toContain("t3_workflow_search");
-      expect(toolNames).toContain("t3_workflow_ticket_read");
-      expect(toolNames).toContain("t3_workflow_update");
-      expect(toolNames).toContain("t3_workflow_result");
 
       // The handoff tool mutates thread state, reaches the network (origin
       // fetch), and runs project setup scripts, so its MCP hints must not

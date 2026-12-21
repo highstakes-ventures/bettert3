@@ -16,7 +16,6 @@ import { resolveSidebarRowStatus } from "./sidebarLogicExtensions";
 import type { SnoozePreset } from "~/components/Sidebar.snooze";
 import { SnoozeMenu } from "~/components/SnoozeMenu";
 import { ThreadExecutionIcon, executionLocationLabel } from "~/components/ThreadExecutionIcon";
-import { ThreadRefinementIndicator } from "~/components/ThreadStatusIndicators";
 import { ConvertChatToTodoButton } from "~/components/chat/ConvertChatToTodoButton";
 import { ThreadAutomationsIndicator } from "~/components/chat/ThreadAutomationsPanel";
 import { MenuTrigger } from "~/components/ui/menu";
@@ -163,7 +162,6 @@ export function SidebarDecoratedThreadTitle(props: {
     ) : null;
   return (
     <>
-      <ThreadRefinementIndicator runId={props.thread.source.ticketWorkflowId} />
       {remoteMachineIcon}
       {props.title}
       <ThreadAutomationsIndicator

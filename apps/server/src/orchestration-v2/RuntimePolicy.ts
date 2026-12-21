@@ -33,15 +33,6 @@ export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyR
   }
 }
 
-export class RefinementProviderUnsupportedError extends Schema.TaggedError<RefinementProviderUnsupportedError>()(
-  "RefinementProviderUnsupportedError",
-  { providerInstanceId: ProviderInstanceId },
-) {
-  override get message(): string {
-    return "This provider cannot enforce read-only ticket refinement. Use a local Codex or Claude provider for this chat.";
-  }
-}
-
 /**
  * A turn would start in a mode above the policy's ceiling. The orchestrator refuses those when
  * they are dispatched; this catches the ones it never saw, such as a run resumed after a restart
@@ -66,7 +57,6 @@ export const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeil
 export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,
   RuntimePolicyAboveCeilingError,
-  RefinementProviderUnsupportedError,
 ]);
 export type RuntimePolicyV2Error = typeof RuntimePolicyV2Error.Type;
 

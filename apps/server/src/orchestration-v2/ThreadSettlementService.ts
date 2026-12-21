@@ -203,17 +203,6 @@ export function isAutoSettlementCandidate(
 
 export const isSnoozed = ProjectionStore.isSnoozed;
 
-function ticketPreparationSettlementAt(
-  thread: ProjectionStore.ProjectionSettlementCandidate,
-): DateTime.Utc | null {
-  // Any human message makes this a normal refinement chat.
-  return thread.ticketPreparationComplete === true &&
-    thread.status === "completed" &&
-    thread.latestUserAuthoredMessageAt === null
-    ? (thread.latestRunCompletedAt ?? null)
-    : null;
-}
-
 export function resolveAutoSettlementAt(input: {
   readonly thread: ProjectionStore.ProjectionSettlementCandidate;
   readonly pullRequest: SettlementPullRequest | null;
@@ -245,11 +234,6 @@ export function resolveAutoSettlementAt(input: {
           };
   }
   if (!isAutoSettlementCandidate(thread, input.nowMs)) return null;
-  // Result submission alone can happen while the provider is still running.
-  if (!isSnoozed(thread, input.nowMs)) {
-    const preparedAt = ticketPreparationSettlementAt(thread);
-    if (preparedAt !== null) return preparedAt;
-  }
 
   const activityAtMs = threadActivityAtMs(thread);
   if (pullRequest !== null && pullRequestSettles(thread, pullRequest, input.autoSettleOnMerge)) {
@@ -373,9 +357,7 @@ export const make = Effect.gen(function* () {
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
-        (generalSettlementConfigured ||
-          ticketPreparationSettlementAt(thread) !== null ||
-          isDelegatedAppThread(thread)) &&
+        (generalSettlementConfigured || isDelegatedAppThread(thread)) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
 

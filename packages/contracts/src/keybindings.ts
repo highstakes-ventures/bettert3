@@ -59,7 +59,6 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
 
 export const STATIC_KEYBINDING_COMMANDS = [
   "workflow.ticket",
-  "workflow.refine",
   "workspace.focusNext",
   "workspace.focusPrevious",
   "sidebar.toggle",

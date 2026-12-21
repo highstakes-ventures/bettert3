@@ -81,11 +81,9 @@ const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
   Layer.provide(Layer.mergeAll(ProjectStore.layer, TaskFolderStore.layer, GitVcsDriver.layer)),
 );
 
-const layerRuntimePolicyProvided = BetterT3Runtime.wrapRuntimePolicy(
-  RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(layerWorkspaceFoldersProvided),
-    Layer.provide(ProjectStore.layer),
-  ),
+const layerRuntimePolicyProvided = RuntimePolicy.layerFromProjectStore.pipe(
+  Layer.provide(layerWorkspaceFoldersProvided),
+  Layer.provide(ProjectStore.layer),
 );
 
 const layerEventStoreProvided = EventStore.layerFromOrchestrationEventStore.pipe(

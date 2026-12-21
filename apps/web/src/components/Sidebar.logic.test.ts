@@ -110,14 +110,12 @@ describe("automatic sidebar membership", () => {
         automationOrigin: "external",
         hasEmailReview: true,
       }),
-      thread("scan", { ...base.source, backgroundWorkflowId: "scan" }),
       thread("cloud", {
         ...base.source,
         runDestination: { origin: "automatic" },
       } as typeof base.source),
       thread("paused-bound"),
       thread("webhook-bound", { ...base.source, automationOrigin: "external" }),
-      thread("ticket", { ...base.source, automationOrigin: "t3", ticketWorkflowId: "ticket" }),
       thread(
         "remote",
         { ...base.source, scheduledTaskId: ScheduledTaskId.make("webhook") },
@@ -131,7 +129,6 @@ describe("automatic sidebar membership", () => {
       "manual-timer",
       "email-review",
       "paused-bound",
-      "ticket",
       "remote",
     ]);
     expect(
@@ -139,7 +136,7 @@ describe("automatic sidebar membership", () => {
         threads,
         new Set([`${localEnvironmentId}:${base.projectId}`]),
       ).visibleThreads.map((thread) => thread.id),
-    ).toEqual(["manual", "webhook", "manual-timer", "email-review", "paused-bound", "ticket"]);
+    ).toEqual(["manual", "webhook", "manual-timer", "email-review", "paused-bound"]);
   });
 });
 
@@ -1446,11 +1443,6 @@ it("linked todos reveal hidden saved chats only while those todos remain open", 
   const threads = [
     { ...base, source: { ...base.source, automationOrigin: "external" as const } },
     { ...base, id: ThreadId.make("archived"), archivedAt: "2026-11-01T10:00:00Z" },
-    {
-      ...base,
-      id: ThreadId.make("background"),
-      source: { ...base.source, backgroundWorkflowId: "background" },
-    },
   ];
   const todos = new Set(threads.map((thread) => `${thread.environmentId}:${thread.id}`));
   expect(sidebarPartition(threads, null, todos).visibleThreads).toEqual(threads);

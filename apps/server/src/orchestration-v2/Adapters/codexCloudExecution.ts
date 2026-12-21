@@ -19,34 +19,6 @@ import type * as Scope from "effect/Scope";
 
 import type * as CodexCloudChats from "../../provider/CodexCloudChats.ts";
 
-export function codexTicketRefinementAdditionalContext(
-  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-) {
-  return runtimePolicy.ticketRefinement
-    ? {
-        t3_ticket_refinement: {
-          kind: "application" as const,
-          value:
-            "This is a ticket refinement chat. Repository changes and implementation launches are disabled, including through research children. The only permitted mutation is saving this chat's ticket through t3_workflow_update or t3_workflow_result, which is allowed in Plan mode. Keep research delegation read-only in the shared checkout. When refinement is ready, ask the user to use Approve to start its separate implementation chat.",
-        },
-      }
-    : {};
-}
-
-export function codexTicketRefinementMcpServerConfig(
-  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined,
-) {
-  return runtimePolicy?.ticketRefinement
-    ? {
-        default_tools_approval_mode: "writes",
-        tools: {
-          t3_workflow_update: { approval_mode: "approve" },
-          t3_workflow_result: { approval_mode: "approve" },
-        },
-      }
-    : {};
-}
-
 export function codexBridgeShellEnv(
   t3Server: {
     readonly url: string;

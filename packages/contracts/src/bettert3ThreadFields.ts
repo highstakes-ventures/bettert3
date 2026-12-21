@@ -1,13 +1,11 @@
 import * as Schema from "effect/Schema";
-import { NonNegativeInt, ScheduledTaskId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, ScheduledTaskId } from "./baseSchemas.ts";
 import { CodexCloudDestination } from "./cloudChats.ts";
 
 export const threadFields = {
   /** Original automatic kickoff. Null means automatic with unknown historical origin. */
   automationOrigin: Schema.optional(Schema.NullOr(Schema.Literals(["t3", "external"]))),
   runDestination: Schema.optional(CodexCloudDestination),
-  /** The user opened this ticket's chat for human refinement. Survives settlement. */
-  refinementOpened: Schema.optional(Schema.Boolean),
 };
 
 export const runAttemptFields = {
@@ -25,10 +23,6 @@ export const threadShellFields = {
   automationOrigin: threadFields.automationOrigin,
   /** Derived from persisted scheduled user messages, including fresh webhook threads. */
   scheduledTaskId: Schema.optional(ScheduledTaskId),
-  /** Ticket preparation/refinement conversation, derived from its workflow record. */
-  ticketWorkflowId: Schema.optional(TrimmedNonEmptyString),
-  /** Hidden scan or unopened ticket conversation, derived from its workflow. */
-  backgroundWorkflowId: Schema.optional(TrimmedNonEmptyString),
   /** Actual attached runtime, not the thread's requested runDestination. */
   executionDestination: providerSessionFields.executionDestination,
   runDestination: threadFields.runDestination,

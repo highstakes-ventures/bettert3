@@ -3173,7 +3173,6 @@ export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
-  readonly ticketRefinement?: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
@@ -3186,21 +3185,7 @@ export function claudeMcpQueryOverrides(input: {
   }
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpAllowedTools = input.readOnlySandbox
-    ? [
-        ...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
-        ...(input.ticketRefinement
-          ? [
-              "mcp__t3-code__t3_workflow_read",
-              "mcp__t3-code__t3_workflow_search",
-              "mcp__t3-code__t3_workflow_ticket_read",
-              "mcp__t3-code__t3_workflow_update",
-              "mcp__t3-code__t3_workflow_result",
-              "mcp__t3-code__delegate_task",
-              "mcp__t3-code__task_status",
-              "mcp__t3-code__task_cancel",
-            ]
-          : []),
-      ]
+    ? [...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS]
     : [CLAUDE_T3_MCP_TOOL_WILDCARD];
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
@@ -4275,14 +4260,10 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
     : requestedMode;
   const readOnlyTools =
     sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy) === "readOnly"
-      ? [
-          ...CLAUDE_READ_ONLY_ALLOWED_TOOLS,
-          ...(runtimePolicy.ticketRefinement ? ["WebSearch", "WebFetch"] : []),
-        ]
+      ? [...CLAUDE_READ_ONLY_ALLOWED_TOOLS]
       : undefined;
   const allowedTools =
-    readOnlyTools !== undefined &&
-    (runtimePolicy.ticketRefinement || readOnlyPolicyAllowsGlobalReads(runtimePolicy))
+    readOnlyTools !== undefined && readOnlyPolicyAllowsGlobalReads(runtimePolicy)
       ? readOnlyTools
       : undefined;
   // acceptEdits approves edits before the callback; the callback must ask for everything else.
@@ -15189,7 +15170,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             mcpSession,
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
-            ticketRefinement: turnInput.runtimePolicy.ticketRefinement === true,
             ...(queryPolicy.allowedTools === undefined
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),

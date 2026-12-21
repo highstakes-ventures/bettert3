@@ -138,6 +138,7 @@ describe("runMigrations", () => {
             { migration_id: 5, name: "EmailReviewInlineOutput" },
             { migration_id: 6, name: "AutomaticChatExpiryLookup" },
             { migration_id: 7, name: "RefinementNamespace" },
+            { migration_id: 8, name: "DropBetterT3Workflows" },
           ],
         );
         assert.deepStrictEqual(
@@ -148,12 +149,10 @@ describe("runMigrations", () => {
           yield* sql`SELECT DISTINCT created_at FROM effect_sql_migrations WHERE migration_id >= 63 AND migration_id <= 67`,
           [{ created_at: "2026-10-15 12:00:00" }],
         );
-        assert.deepStrictEqual(yield* sql`SELECT configuration_json FROM workflow_configurations`, [
-          { configuration_json: configuration },
-        ]);
-        assert.deepStrictEqual(yield* sql`SELECT run_json FROM bettert3_workflow_runs`, [
-          { run_json: run },
-        ]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT name FROM sqlite_schema WHERE name IN ('workflow_configurations', 'bettert3_workflow_runs')`,
+          [],
+        );
         assert.deepStrictEqual(
           yield* sql`SELECT name FROM pragma_table_info('projection_projects') WHERE name = 'sections_json'`,
           [{ name: "sections_json" }],
@@ -180,6 +179,7 @@ describe("runMigrations", () => {
             { migration_id: 5, name: "EmailReviewInlineOutput" },
             { migration_id: 6, name: "AutomaticChatExpiryLookup" },
             { migration_id: 7, name: "RefinementNamespace" },
+            { migration_id: 8, name: "DropBetterT3Workflows" },
           ],
         );
         assert.deepStrictEqual(yield* runMigrations(), []);

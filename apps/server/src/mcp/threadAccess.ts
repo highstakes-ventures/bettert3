@@ -31,7 +31,6 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
-import * as WorkflowThreadPolicy from "../workflows/WorkflowThreadPolicy.ts";
 
 const delegatedTaskPrefix = "thread:delegated-task:";
 
@@ -165,7 +164,6 @@ export interface Caller {
   readonly threads: ThreadManagement.ThreadManagementService["Service"];
   readonly caller: OrchestrationV2ThreadShell | undefined;
   readonly limits: CallerLimits;
-  readonly refinement: boolean;
 }
 
 export const readCaller = Effect.fn("mcp.readCaller")(function* () {
@@ -187,7 +185,6 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
       scope,
       threads,
       caller: undefined,
-      refinement: false,
       limits: McpInvocationContext.clientModeCeiling(scope.client),
     } satisfies Caller;
   }
@@ -204,22 +201,9 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
     scope,
     threads,
     caller,
-    refinement: yield* WorkflowThreadPolicy.resolve(caller, threads.getThreadShell).pipe(
-      Effect.mapError(unavailable),
-    ),
     limits: { runtimeMode: caller.runtimeMode, interactionMode: caller.interactionMode },
   } satisfies Caller;
 });
-
-export const assertWorkflowWritable = (caller: Caller) =>
-  caller.refinement
-    ? Effect.fail(
-        new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: WorkflowThreadPolicy.refinementOnlyMessage,
-        }),
-      )
-    : Effect.void;
 
 // A peer link's approved access, not the caller's own modes, refused a target running above it.
 const refusedByLinkAccess = (

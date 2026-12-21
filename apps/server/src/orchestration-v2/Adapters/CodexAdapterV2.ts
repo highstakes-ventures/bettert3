@@ -1083,14 +1083,12 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
-      Object.keys(appContext).length === 0 &&
-      !input.runtimePolicy.ticketRefinement
+      Object.keys(appContext).length === 0
         ? undefined
         : {
             ...t3Context,
             ...workspaceContext,
             ...appContext,
-            ...CodexCloudExecution.codexTicketRefinementAdditionalContext(input.runtimePolicy),
           };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
@@ -1910,7 +1908,6 @@ function codexThreadRuntimeParams(input: {
           url: mcpSession.endpoint,
           tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
           http_headers: { Authorization: mcpSession.authorizationHeader },
-          ...CodexCloudExecution.codexTicketRefinementMcpServerConfig(input.runtimePolicy),
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpServerConfig: Record<string, Schema.Json> =
@@ -9664,18 +9661,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const runtimePolicy = yield* resolveRuntimePolicy(
                 threadInput.runtimePolicy ?? input.runtimePolicy,
               );
-              // Codex ignores resume config while the native thread is still loaded.
-              if (
-                runtimePolicy.ticketRefinement &&
-                !(yield* hasPendingBackgroundWorkForThread(threadInput.providerThread))
-              ) {
-                yield* ensureInitialized.pipe(
-                  Effect.andThen(
-                    client.request("thread/unsubscribe", { threadId: nativeThreadId }),
-                  ),
-                );
-                sessionApprovals.delete(nativeThreadId);
-              }
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);

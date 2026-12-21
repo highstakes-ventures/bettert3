@@ -1,4 +1,4 @@
-import { isAutomaticThread, threadNeedsUserAttention } from "@t3tools/shared/threadAttention";
+import { isAutomaticThread } from "@t3tools/shared/threadAttention";
 import { mFallback, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type {
@@ -1067,7 +1067,6 @@ export function createEnvironmentThreadShellAtoms(input: {
         if (
           thread.archivedAt !== null ||
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
-          (thread.backgroundWorkflowId !== undefined && !threadNeedsUserAttention(thread)) ||
           isAutomaticThread(thread) ||
           (hidden.size > 0 && hidden.has(threadKey({ environmentId, threadId: thread.id }))) ||
           (liveDestinationCopies.size > 0 &&

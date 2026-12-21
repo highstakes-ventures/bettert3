@@ -55,8 +55,6 @@ export const THREAD_SHELL_WIRE_POLICY = {
   hasEmailReview: "keep",
   automationOrigin: "keep",
   scheduledTaskId: "keep",
-  ticketWorkflowId: "keep",
-  backgroundWorkflowId: "keep",
   executionDestination: "keep",
   runDestination: "keep",
   completedRunDurationMs: "keep",

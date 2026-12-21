@@ -1,5 +1,3 @@
-const refinementThreadId = ThreadId.make("thread:refinement");
-const researchThreadId = ThreadId.make("thread:research");
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -42,19 +40,6 @@ const backgroundShell = (threadId: ThreadId, providerInstanceId: ProviderInstanc
 });
 
 const shells = new Map([
-  [refinementThreadId, { ...liveThreadShell(refinementThreadId), ticketWorkflowId: "ticket" }],
-  [
-    researchThreadId,
-    {
-      ...liveThreadShell(researchThreadId),
-      lineage: {
-        rootThreadId: refinementThreadId,
-        parentThreadId: refinementThreadId,
-        relationshipToParent: "subagent" as const,
-      },
-    },
-  ],
-
   [supervisedThreadId, liveThreadShell(supervisedThreadId, { runtimeMode: "approval-required" })],
   [
     planThreadId,
@@ -136,10 +121,6 @@ const ProbeToolkit = Toolkit.make(
     McpSchema.EnabledWhen,
     McpInvocationContext.hiddenFromOutsideClients,
   ),
-  Tool.make("acts_as_refinement_caller", probe).annotate(
-    McpSchema.EnabledWhen,
-    McpInvocationContext.hiddenFromOutsideClients,
-  ),
   Tool.make("writes", probe),
   Tool.make("writes_with_capability", probe),
   Tool.make("writes_threads", {
@@ -161,7 +142,6 @@ const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
   reads: McpToolAccess.reads(() => ran),
   reads_as_caller: McpToolAccess.readsAsCaller(() => ran),
   acts_as_caller: McpToolAccess.actsAsCaller(() => ran),
-  acts_as_refinement_caller: McpToolAccess.actsAsRefinementCaller(() => ran),
   writes: McpToolAccess.writes(() => ran),
   writes_with_capability: McpToolAccess.writesWithCapability(() => ran),
   writes_threads: McpToolAccess.writesThreads(
@@ -209,7 +189,6 @@ export const refusedAtCompileTime = () => {
       reads: unchecked,
       reads_as_caller: unchecked,
       acts_as_caller: unchecked,
-      acts_as_refinement_caller: unchecked,
       writes: unchecked,
       writes_with_capability: unchecked,
       writes_threads: unchecked,
@@ -259,8 +238,6 @@ const mismatchedProvider = {
   ...background,
   thread: { ...background.thread!, providerInstanceId: ProviderInstanceId.make("claude") },
 };
-const refinement = threadCaller(refinementThreadId);
-const research = threadCaller(researchThreadId);
 const supervisedClient = clientCaller("approval-required");
 const fullAccessClient = clientCaller("full-access");
 const readOnlyClient = clientCaller("read-only");
@@ -285,19 +262,6 @@ const atCeilingClient: McpInvocationContext.McpInvocationScope = {
 const previewOnly = { ...fullAccess, capabilities: new Set(["preview"] as const) };
 
 it.effect.each([
-  // A full-access composer setting cannot turn refinement into implementation.
-  ["reads", refinement, {}, "ran"],
-  ["acts_as_refinement_caller", refinement, {}, "ran"],
-  ["acts_as_refinement_caller", ended, {}, "parent_not_active"],
-  ["acts_as_caller", refinement, {}, "capability_denied"],
-  ["writes", refinement, {}, "capability_denied"],
-  ["writes_with_capability", refinement, {}, "capability_denied"],
-  ["writes_threads", refinement, { threadId: fullAccessThreadId }, "capability_denied"],
-  ["starts_threads", refinement, { runtimeMode: "full-access" }, "capability_denied"],
-  ["writes_environment", refinement, {}, "capability_denied"],
-  ["acts_as_caller", research, {}, "capability_denied"],
-  ["starts_threads", research, {}, "capability_denied"],
-
   ["reads", ended, {}, "ran"],
   ["reads", readOnlyClient, {}, "ran"],
 
@@ -546,7 +510,7 @@ it.effect("runs two history reads at a time, so a burst leaves SQLite readers fo
 );
 
 // Discovery hides these tools. The handler must refuse on its own if that ever changes.
-it.effect.each(["reads_as_caller", "acts_as_caller", "acts_as_refinement_caller"] as const)(
+it.effect.each(["reads_as_caller", "acts_as_caller"] as const)(
   "%s refuses an outside client behind discovery",
   (tool) =>
     Effect.gen(function* () {

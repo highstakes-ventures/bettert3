@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { isAutomaticThread, threadNeedsUserAttention } from "./threadAttention.ts";
 
 describe("automatic chat attention", () => {
-  const independent = { automationOrigin: "external" as const, backgroundWorkflowId: "mation-run" };
+  const independent = { automationOrigin: "external" as const };
   it("keeps independent work quiet and leaves ordinary decision discussions in the inbox", () => {
     expect(isAutomaticThread(independent)).toBe(true);
     expect(threadNeedsUserAttention(independent)).toBe(false);

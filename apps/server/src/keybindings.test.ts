@@ -519,4 +519,23 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.equal(persistedRaw, "{ not-json");
     }).pipe(Effect.provide(layerKeybindings())),
   );
+
+  it.effect("ignores retired workflow.refine entries without reporting config issues", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([
+          { key: "mod+alt+r", command: "workflow.refine", when: "!terminalFocus" },
+          { key: "mod+alt+t", command: "workflow.ticket", when: "!terminalFocus" },
+        ]),
+      );
+
+      const keybindings = yield* Keybindings.Keybindings;
+      const state = yield* keybindings.loadConfigState;
+      assert.deepEqual(state.issues, []);
+      assert.isTrue(state.keybindings.some((rule) => rule.command === "workflow.ticket"));
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
 });

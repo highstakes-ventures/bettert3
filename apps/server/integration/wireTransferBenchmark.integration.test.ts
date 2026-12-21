@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Measures real local HTTP, SSE, and WebSocket sockets.
-import * as WorkflowService from "../src/workflows/WorkflowService.ts";
 import * as CodexCloudChats from "../src/provider/CodexCloudChats.ts";
 import * as CloudThreadService from "../src/orchestration-v2/CloudThreadService.ts";
 import * as NodeHttp from "node:http";
@@ -1312,7 +1311,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const layerUnusedServices = Layer.mergeAll(
         Layer.mock(CloudThreadService.CloudThreadService)({}),
         Layer.mock(CodexCloudChats.CodexCloudChats)({}),
-        Layer.mock(WorkflowService.WorkflowService)({}),
         Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),

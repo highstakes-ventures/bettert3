@@ -22,8 +22,6 @@ export interface AutomaticChatExpiryCursor {
 
 export interface ShellIntegrationColumns {
   readonly scheduled_task_id: string | null;
-  readonly ticket_workflow_id: string | null;
-  readonly background_workflow_id: string | null;
   readonly completed_run_duration_ms: number | null;
   readonly activity_run_execution_started_at: string | null;
   readonly execution_destination_json: string | null;
@@ -32,8 +30,6 @@ export interface ShellIntegrationColumns {
 export interface ShellIntegrationState {
   readonly hasEmailReview: boolean;
   readonly scheduledTaskId: OrchestrationV2ThreadShell["scheduledTaskId"];
-  readonly ticketWorkflowId: string | null;
-  readonly backgroundWorkflowId: string | null;
   readonly executionDestination: OrchestrationV2ThreadShell["executionDestination"];
   readonly completedRunDurationMs: number | null;
   readonly activityRunExecutionStartedAt: DateTime.Utc | null;
@@ -41,7 +37,6 @@ export interface ShellIntegrationState {
 
 export interface SettlementIntegrationColumns {
   readonly latest_user_authored_message_at: string | null;
-  readonly ticket_preparation_complete: number;
 }
 
 const decodeDestination = Schema.decodeUnknownEffect(
@@ -128,16 +123,10 @@ export function fromState(state: ShellFeatureState) {
   return {
     ...(state.thread.automationOrigin !== undefined
       ? { automationOrigin: state.thread.automationOrigin }
-      : state.backgroundWorkflowId !== null && state.ticketWorkflowId === null
-        ? { automationOrigin: "t3" as const }
-        : state.scheduledTaskId !== undefined
-          ? { automationOrigin: undefined }
-          : {}),
+      : state.scheduledTaskId !== undefined
+        ? { automationOrigin: undefined }
+        : {}),
     ...(state.scheduledTaskId === undefined ? {} : { scheduledTaskId: state.scheduledTaskId }),
-    ...(state.ticketWorkflowId === null ? {} : { ticketWorkflowId: state.ticketWorkflowId }),
-    ...(state.backgroundWorkflowId === null
-      ? {}
-      : { backgroundWorkflowId: state.backgroundWorkflowId }),
     ...(state.executionDestination === undefined
       ? {}
       : { executionDestination: state.executionDestination }),
@@ -155,8 +144,6 @@ export const stateFromRow = Effect.fnUntraced(function* (
   turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
 ): Effect.fn.Return<ShellIntegrationState, Schema.SchemaError> {
   return {
-    ticketWorkflowId: row.ticket_workflow_id,
-    backgroundWorkflowId: row.background_workflow_id,
     executionDestination:
       row.execution_destination_json === null
         ? undefined
@@ -178,7 +165,6 @@ export function settlementFieldsFromRow(row: SettlementIntegrationColumns) {
       row.latest_user_authored_message_at === null
         ? null
         : DateTime.makeUnsafe(row.latest_user_authored_message_at),
-    ticketPreparationComplete: row.ticket_preparation_complete === 1,
   };
 }
 
@@ -202,28 +188,6 @@ export function makeSqlFragments(
                 ORDER BY message.created_at, message.message_id
                 LIMIT 1
               ) AS scheduled_task_id,
-              (
-                SELECT workflow.id FROM bettert3_workflow_runs workflow
-                -- Remove column affinity so SQLite can use workflow_runs_thread.
-                WHERE json_extract(workflow.run_json, '$.threadId') = +t.thread_id
-                  AND json_extract(workflow.run_json, '$.kind') = 'tickets'
-                LIMIT 1
-              ) AS ticket_workflow_id,
-              (
-                SELECT workflow.id FROM bettert3_workflow_runs workflow
-                WHERE json_extract(workflow.run_json, '$.threadId') = +t.thread_id
-                  AND (
-                    json_extract(workflow.run_json, '$.kind') IN ('performance', 'refactor')
-                    OR (
-                      json_extract(workflow.run_json, '$.kind') = 'tickets'
-                      AND (
-                        json_extract(workflow.run_json, '$.phase') IN ('queued', 'preparing')
-                        OR json_extract(t.payload_json, '$.refinementOpened') IS NOT 1
-                      )
-                    )
-                  )
-                LIMIT 1
-              ) AS background_workflow_id,
 `,
     timingColumns: sql`
               (
@@ -271,15 +235,6 @@ export function makeSqlFragments(
               ) AS execution_destination_json,
 `,
     settlementColumns: sql`
-              EXISTS (
-                SELECT 1 FROM bettert3_workflow_runs workflow
-                WHERE json_extract(workflow.run_json, '$.threadId') = +t.thread_id
-                  AND json_extract(workflow.run_json, '$.kind') = 'tickets'
-                  AND json_extract(workflow.run_json, '$.phase') IN (
-                    'review', 'approving', 'approved', 'implementing', 'done', 'rejecting', 'rejected'
-                  )
-                  AND json_extract(workflow.run_json, '$.error') IS NULL
-              ) AS ticket_preparation_complete,
               (SELECT message.updated_at FROM orchestration_v2_projection_messages message
                WHERE message.thread_id = t.thread_id AND message.role = 'user'
                  AND json_extract(message.payload_json, '$.createdBy') = 'user'
@@ -287,14 +242,6 @@ export function makeSqlFragments(
                ORDER BY message.updated_at DESC, message.message_id DESC LIMIT 1
               ) AS latest_user_authored_message_at,
 `,
-    refinementIndexColumn: sql`
-          EXISTS (
-            SELECT 1 FROM bettert3_workflow_runs workflow
-            -- Remove column affinity so SQLite can use bettert3_workflow_runs_thread.
-            WHERE json_extract(workflow.run_json, '$.threadId') = +t.thread_id
-              AND json_extract(workflow.run_json, '$.kind') = 'tickets'
-              AND json_extract(workflow.run_json, '$.phase') = 'review'
-          ) AS awaiting_refinement`,
     emailReviewRows: (threadIds?: ReadonlyArray<ThreadId>) => sql`
       UNION ALL
       SELECT i.thread_id, i.payload_json, NULL AS owning_provider_instance_id, 0 AS owed_delivery
@@ -337,11 +284,6 @@ export function makeSqlFragments(
               json_type(t.payload_json, '$.automationOrigin') = 'null'
               AND json_extract(t.payload_json, '$.createdBy') NOT IN ('user', 'agent')
             )
-            OR EXISTS (
-              SELECT 1 FROM bettert3_workflow_runs w
-              WHERE json_extract(w.run_json, '$.threadId') = +t.thread_id
-                AND json_extract(w.run_json, '$.kind') IN ('performance', 'refactor')
-            )
           )
           AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
           AND json_extract(t.payload_json, '$.snoozedUntil') IS NULL
@@ -354,12 +296,6 @@ export function makeSqlFragments(
           AND COALESCE(json_extract(t.payload_json, '$.limitRecovery.autoResume'), 0) = 0
           AND NOT EXISTS (
             SELECT 1 FROM scheduled_tasks task WHERE task.thread_id = t.thread_id
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM bettert3_workflow_runs w
-            WHERE json_extract(w.run_json, '$.threadId') = +t.thread_id
-              AND (json_extract(w.run_json, '$.kind') = 'tickets'
-                OR json_extract(w.run_json, '$.phase') IS NOT 'done')
           )
           AND NOT EXISTS (
             SELECT 1 FROM orchestration_v2_projection_runs r

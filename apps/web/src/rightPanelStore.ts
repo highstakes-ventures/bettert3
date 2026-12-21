@@ -30,7 +30,6 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
-  "ticket",
   "marketing",
   "subagents",
   "issue",
@@ -96,7 +95,6 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
-  | { id: `ticket:${string}`; kind: "ticket"; runId: string; projectId: string }
   | { id: "marketing"; kind: "marketing" }
   | { id: "subagents"; kind: "subagents" }
   /**
@@ -214,14 +212,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      | "file"
-      | "terminal"
-      | "pull-request"
-      | "ticket"
-      | "issue"
-      | "thread"
-      | "linked-thread"
-      | "workflow-run"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -276,7 +267,6 @@ interface RightPanelStoreState {
     surfaceId: string,
     detailTab: PullRequestDetailTab,
   ) => void;
-  openTicket: (ref: ScopedThreadRef, runId: string, projectId: string) => void;
   /** Clears the surface's pending link only while it is still `revealUrl`. */
   settlePullRequestReveal: (ref: ScopedThreadRef, surfaceId: string, revealUrl: string) => void;
   openTerminal: (ref: ScopedThreadRef, terminalId: string) => void;
@@ -348,7 +338,6 @@ const singletonSurface = (
     | "preview"
     | "terminal"
     | "pull-request"
-    | "ticket"
     | "issue"
     | "thread"
     | "linked-thread"
@@ -1376,12 +1365,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               attachmentSurface(attachment),
             );
           }),
-        ),
-      openTicket: (ref, runId, projectId) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) =>
-            upsertSurface(current, { id: `ticket:${runId}`, kind: "ticket", runId, projectId }),
-          ),
         ),
       openTerminal: (ref, terminalId) =>
         set((state) =>

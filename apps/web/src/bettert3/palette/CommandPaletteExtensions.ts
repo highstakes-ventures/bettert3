@@ -11,9 +11,7 @@ import { requestWorkflowAction } from "~/components/workflows/workflowActions";
 export function filterBetterT3SearchableThreads<T extends EnvironmentThreadShell>(
   threads: readonly T[],
 ): T[] {
-  return threads.filter(
-    (thread) => thread.source.backgroundWorkflowId === undefined && !isSidebarHiddenThread(thread),
-  );
+  return threads.filter((thread) => !isSidebarHiddenThread(thread));
 }
 
 export function buildBetterT3LeadingActionItems(
@@ -33,24 +31,15 @@ export function buildBetterT3LeadingActionItems(
     },
   ];
   if (hasActiveThread) {
-    for (const action of ["ticket", "refine", "refresh"] as const) {
-      items.push({
-        kind: "action",
-        value: `action:workflow-${action}`,
-        title:
-          action === "ticket"
-            ? msg("Add a ticket")
-            : action === "refine"
-              ? msg("Refine tickets")
-              : msg("Refresh Linear tickets"),
-        searchTerms: ["linear", "workflow", "ticket", "refinement", "refresh", "sync"],
-        icon: createElement(SquarePenIcon, { className: ITEM_ICON_CLASS }),
-        ...(action === "refresh"
-          ? {}
-          : { shortcutCommand: action === "ticket" ? "workflow.ticket" : "workflow.refine" }),
-        run: async () => requestWorkflowAction(action),
-      });
-    }
+    items.push({
+      kind: "action",
+      value: "action:workflow-ticket",
+      title: msg("Add a ticket"),
+      searchTerms: ["linear", "workflow", "ticket", "factory"],
+      icon: createElement(SquarePenIcon, { className: ITEM_ICON_CLASS }),
+      shortcutCommand: "workflow.ticket",
+      run: async () => requestWorkflowAction("ticket"),
+    });
   }
   return items;
 }

@@ -1,4 +1,3 @@
-import * as WorkflowRuntimePolicy from "../workflows/WorkflowRuntimePolicy.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -21,8 +20,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
-import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -105,32 +102,9 @@ const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
 ) =>
-  WorkflowRuntimePolicy.layer.pipe(
-    Layer.provide(RuntimePolicy.layerFromProjectStore),
+  RuntimePolicy.layerFromProjectStore.pipe(
     Layer.provide(ServerSettings.layerTest({}, policy)),
     Layer.provide(layerWorkspaceFolders),
-    Layer.provide(
-      Layer.mock(ProjectionStore.ProjectionStoreV2)({
-        getThreadShell: (id) =>
-          Effect.succeed(
-            id === "thread:missing"
-              ? null
-              : {
-                  ...liveThreadShell(id),
-                  ...(id === "thread:refinement" ? { ticketWorkflowId: "ticket" } : {}),
-                  ...(id === "thread:research"
-                    ? {
-                        lineage: {
-                          rootThreadId: ThreadId.make("thread:refinement"),
-                          parentThreadId: ThreadId.make("thread:refinement"),
-                          relationshipToParent: "subagent" as const,
-                        },
-                      }
-                    : {}),
-                },
-          ),
-      }),
-    ),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
         getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
@@ -195,64 +169,6 @@ const layerTaskFolderPolicy = layerWithPolicy(
 ).pipe(Layer.provideMerge(layerTaskFolderStore));
 
 it.layer(layerTest)("RuntimePolicyV2", (it) => {
-  it.effect("refuses a missing root instead of assuming it is unrestricted", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const now = yield* DateTime.now;
-      const result = yield* policy
-        .resolve({
-          thread: makeThread({
-            now,
-            threadId: ThreadId.make("thread:missing"),
-            worktreePath: null,
-          }),
-          modelSelection,
-        })
-        .pipe(Effect.result);
-      assert.equal(result._tag, "Failure");
-      if (result._tag === "Failure") assert.equal(result.failure._tag, "RuntimePolicyResolveError");
-    }),
-  );
-  it.effect(
-    "refuses a provider switch that cannot enforce refinement instead of granting writes",
-    () =>
-      Effect.gen(function* () {
-        const policy = yield* RuntimePolicy.RuntimePolicyV2;
-        const now = yield* DateTime.now;
-        const outcome = yield* policy
-          .resolve({
-            thread: makeThread({
-              now,
-              threadId: ThreadId.make("thread:refinement"),
-              worktreePath: null,
-            }),
-            modelSelection: { instanceId: grokInstanceId, model: "test" },
-          })
-          .pipe(Effect.result);
-        assert.equal(outcome._tag, "Failure");
-        if (outcome._tag === "Failure")
-          assert.equal(outcome.failure._tag, "RefinementProviderUnsupportedError");
-      }),
-  );
-  it.effect("keeps refinement and its research children read-only despite full access", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const now = yield* DateTime.now;
-      for (const id of ["thread:refinement", "thread:research"]) {
-        const resolved = yield* policy.resolve({
-          thread: makeThread({
-            now,
-            threadId: ThreadId.make(id),
-            worktreePath: null,
-            runtimeMode: "full-access",
-          }),
-          modelSelection,
-        });
-        assert.equal(resolved.approvalPolicy, "never");
-        assert.deepEqual(resolved.sandboxPolicy, { type: "readOnly" });
-      }
-    }),
-  );
   it.effect("runs a mode the provider does not offer in Supervised", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;

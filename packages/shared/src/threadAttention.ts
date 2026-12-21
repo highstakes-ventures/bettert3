@@ -5,8 +5,6 @@ type ThreadAttentionSource = Partial<
     OrchestrationV2ThreadShell,
     | "createdBy"
     | "automationOrigin"
-    | "backgroundWorkflowId"
-    | "ticketWorkflowId"
     | "scheduledTaskId"
     | "runDestination"
     | "pendingRuntimeRequest"
@@ -25,12 +23,10 @@ export function threadNeedsUserAttention(thread: ThreadAttentionSource): boolean
 export function isAutomaticThread(thread: ThreadAttentionSource): boolean {
   return (
     !threadNeedsUserAttention(thread) &&
-    thread.ticketWorkflowId === undefined &&
     // Older servers infer a null origin when a timer fires in an existing chat.
     ((thread.automationOrigin !== undefined &&
       (thread.automationOrigin !== null ||
         (thread.createdBy !== "user" && thread.createdBy !== "agent"))) ||
-      thread.backgroundWorkflowId !== undefined ||
       thread.runDestination?.origin === "automatic")
   );
 }

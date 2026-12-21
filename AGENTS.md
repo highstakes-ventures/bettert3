@@ -161,16 +161,6 @@ Read the matching doc before changing code in that area; code review enforces th
 
 ## Taste
 
-### Workflow skills
-
-Skill sources are colocated with their workflows and linked from `.agents/skills`:
-
-- [prepare-tickets](.agents/skills/prepare-tickets/SKILL.md): normalize intake, native metadata, and dependencies before human refinement.
-- [refine-tickets](.agents/skills/refine-tickets/SKILL.md): agree on architecture, behavior, verification, and PR delivery with the user.
-- [scan-performance](.agents/skills/scan-performance/SKILL.md): produce evidenced performance findings for ticket preparation.
-- [scan-refactor](.agents/skills/scan-refactor/SKILL.md): produce bounded maintenance improvements for ticket preparation.
-- [audit-ticket-pr](.agents/skills/audit-ticket-pr/SKILL.md): independently compare an exact PR revision with its approved ticket.
-
 ### Code conventions
 
 - Complexity belongs at the adapter boundary. Orchestration stays pure, UI stays dumb.

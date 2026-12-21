@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { threadListPlacement } from "@t3tools/client-runtime/state/thread-list-policy";
 import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
-import { isAutomaticThread, threadNeedsUserAttention } from "@t3tools/shared/threadAttention";
+import { isAutomaticThread } from "@t3tools/shared/threadAttention";
 
 export interface ThreadListV2TimerShelfItem {
   readonly type: "v2-timer-shelf";
@@ -48,12 +48,7 @@ export function betterT3ThreadListV2ItemsAreEqual(
 export function filterBetterT3VisibleThreads<T extends Pick<EnvironmentThreadShell, "source">>(
   threads: readonly T[],
 ): T[] {
-  return threads.filter(
-    (thread) =>
-      !(
-        thread.source.backgroundWorkflowId !== undefined && !threadNeedsUserAttention(thread.source)
-      ) && !isAutomaticThread(thread.source),
-  );
+  return threads.filter((thread) => !isAutomaticThread(thread.source));
 }
 
 export function buildBetterT3TimerShelfListItems<TEntry>(
