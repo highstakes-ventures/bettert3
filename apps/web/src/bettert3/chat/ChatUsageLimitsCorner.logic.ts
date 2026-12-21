@@ -19,7 +19,7 @@ import {
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
 import { collectLimitNotices, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 
 import {
   nextPoolReset,
@@ -424,7 +424,7 @@ export function resolveChatUsageLimitsCornerModel(input: {
     sources,
     presentations,
     now,
-    resolveMessage = mFallback,
+    resolveMessage = mSource,
   } = input;
 
   const activeProvider = providers.find((entry) => entry.instanceId === providerInstanceId);

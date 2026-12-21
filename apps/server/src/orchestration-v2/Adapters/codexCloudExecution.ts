@@ -42,7 +42,7 @@ export function openCloudCodexClient(
   cloud: CodexCloudChats.CodexCloudChats["Service"],
   input: {
     readonly runDestination: NonNullable<
-      ProviderAdapter.ProviderAdapterV2RuntimePolicy["runDestination"]
+      ProviderAdapter.ProviderAdapterRuntimePolicy["runDestination"]
     >;
     readonly instanceId: ProviderInstanceId;
     readonly providerSessionId: ProviderSessionId;
@@ -79,7 +79,7 @@ export function makeResolveCodexRuntimePolicy<E>(deps: {
           ),
       ),
     );
-  return Effect.fnUntraced(function* (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) {
+  return Effect.fnUntraced(function* (policy: ProviderAdapter.ProviderAdapterRuntimePolicy) {
     // Cloud paths belong to the remote filesystem, never the T3 host.
     if (policy.runDestination) return policy;
     const cwd = policy.cwd === null ? null : yield* resolvePath(policy.cwd);

@@ -31,7 +31,7 @@ import * as Environment from "../environment/ServerEnvironment.ts";
 import * as Usage from "../usage/UsageService.ts";
 import { priceRunUsage } from "../usage/runUsage.ts";
 import { parseRateTable } from "../usage/usagePricing.ts";
-import { v2PullRequestThread } from "./testkit/pullRequestFixtures.ts";
+import { v2PullRequestThread } from "../../testkit/PullRequestFixtures.ts";
 import type { ProjectionRecordField, ProjectionRecords } from "./ProjectionStore.ts";
 
 it.effect(

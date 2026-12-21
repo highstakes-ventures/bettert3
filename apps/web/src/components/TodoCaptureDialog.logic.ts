@@ -1,10 +1,10 @@
-import { msg, part, plural } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { mSource, msg, part, plural } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 
 export function prepareTodoCaptureNote(
   note: string,
   context?: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   const value = [note.trim(), context].filter(Boolean).join("\n\n");
   const excess = value.length - 5000;

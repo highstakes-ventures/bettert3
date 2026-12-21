@@ -1,5 +1,9 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { adjacentGroupMembers, threadGroupRows } from "@t3tools/client-runtime/state/thread-groups";
+import {
+  adjacentGroupMembers,
+  threadGroupIcons,
+  threadGroupRows,
+} from "@t3tools/client-runtime/state/thread-groups";
 import {
   isThreadWorking,
   resolveInboxThreadSection,
@@ -147,7 +151,7 @@ export function buildBetterT3TimerItems(
   visibleTimerThreads: ReadonlyArray<EnvironmentThreadShell>,
   resolveWokeAt: (thread: EnvironmentThreadShell) => string | null,
 ) {
-  const outlines = threadGroupRows(visibleTimerThreads);
+  const outlines = threadGroupRows(visibleTimerThreads, threadGroupIcons(visibleTimerThreads));
   return visibleTimerThreads.map((thread) => ({
     thread,
     outline: outlines.get(thread),

@@ -22,7 +22,7 @@ import { deriveProjectIdentity } from "../../projectIdentity";
 import {
   readEnvironmentSupportsVisitedTracking,
   useProject,
-  useThreadShells,
+  useVisibleThreadShells,
 } from "../../state/entities";
 import { cloudChats } from "../../state/cloudChats";
 import { useEnvironmentMachines, usePrimaryEnvironmentId } from "../../state/environments";
@@ -516,7 +516,7 @@ export function AutomaticChatsSection({
   const environmentId = usePrimaryEnvironmentId();
   const machines = useEnvironmentMachines();
   const params = useParams({ strict: false });
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
   const gt = useGT();
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const markThreadVisited = useUiStateStore((state) => state.markThreadVisited);

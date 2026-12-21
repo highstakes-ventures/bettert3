@@ -49,7 +49,7 @@ export function ensureNativeExecutionDestination(
 export const resolveProviderSessionId = Effect.fn("Orchestrator.providerSessionIdFor")(
   function* (input: {
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly adapter: ProviderAdapter.ProviderAdapterV2["Service"];
+    readonly adapter: ProviderAdapter.ProviderAdapter["Service"];
     readonly providerInstanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
     readonly runDestination: OrchestrationV2AppThread["runDestination"];

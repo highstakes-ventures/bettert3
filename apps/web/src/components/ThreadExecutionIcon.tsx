@@ -1,13 +1,13 @@
 import type { CodexCloudDestination, EnvironmentMachineKind } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 import { CircleHelpIcon, CloudIcon, type LucideProps } from "lucide-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 
 export function executionLocationLabel(
   destination: CodexCloudDestination | null | undefined,
   localLabel?: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   if (destination === undefined) {
     return resolve(msg("Execution location unknown"));

@@ -115,7 +115,7 @@ export const resolveAutomaticChatNote = Effect.fn(
 });
 
 type ProviderTerminalEvent = Extract<
-  ProviderAdapter.ProviderAdapterV2Event,
+  ProviderAdapter.ProviderAdapterEvent,
   { readonly type: "turn.terminal" }
 >;
 

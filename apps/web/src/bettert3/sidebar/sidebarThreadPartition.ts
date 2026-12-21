@@ -79,8 +79,6 @@ export function createBetterT3SidebarPartitioner(
           automaticEnvironmentId: input.primaryEnvironmentId,
           todoThreadKeys: input.todoThreadKeys,
         }),
-      snoozeEnvironmentIds: input.serverConfigs,
-      settlementEnvironmentIds: input.serverConfigs,
       workingShelfEnabled: input.workingShelfEnabled,
       sortActiveBySend: input.sortActiveBySend,
       isWorking: (thread) => inboxSection(thread) === "working",

@@ -13,7 +13,9 @@ import * as GitManager from "../../../git/GitManager.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as EnvironmentThemeService from "../../../environmentTheme.ts";
+import * as HomeWidgets from "../../../homeWidgets.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
+import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as AssetSigner from "../../../assets/AssetSigner.ts";
 import * as Marketing from "../../../marketing/MarketingService.ts";
@@ -76,7 +78,9 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(EnvironmentThemeService.EnvironmentThemeService)({}),
-  Layer.mock(PullRequestService.PullRequestService)({}),
+  Layer.mock(HomeWidgets.HomeWidgetService)({}),
+  Layer.mock(PullRequestService.PullRequestService)({ pollsChecks: () => false }),
+  Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
   Layer.mock(Marketing.MarketingService)({}),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(PeerForwarding.PeerForwarding)({}),

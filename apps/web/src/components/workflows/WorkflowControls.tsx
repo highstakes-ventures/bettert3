@@ -1,4 +1,4 @@
-import { T, msg, useGT } from "gt-react";
+import { T, msg, useGT, useMessages } from "gt-react";
 import { newThreadId, randomUUID } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -28,7 +28,6 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
-import { m } from "~/i18n/messages";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import {
   isHeicImageFile,
@@ -191,6 +190,7 @@ function WorkflowControls(
   input: Omit<Props, "modelSelection"> & { modelSelection: ModelSelection | undefined },
 ) {
   const gt = useGT();
+  const m = useMessages();
   const environmentSettings = useEnvironmentSettings(input.environmentId);
   const project = useProject(scopeProjectRef(input.environmentId, input.projectId));
   const defaults = resolveProjectSettings(

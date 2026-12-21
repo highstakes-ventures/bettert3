@@ -28,7 +28,7 @@ import * as Projects from "../project/ProjectService.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
 import * as DateTime from "effect/DateTime";
-import { v2PullRequestThread } from "../orchestration-v2/testkit/pullRequestFixtures.ts";
+import { v2PullRequestThread } from "../../testkit/PullRequestFixtures.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecords,
