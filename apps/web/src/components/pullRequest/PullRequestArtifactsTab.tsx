@@ -10,37 +10,94 @@ import {
   ChevronRightIcon,
   CodeXmlIcon,
   ExternalLinkIcon,
-  EyeIcon,
   FileTextIcon,
+  Maximize2Icon,
   PackageOpenIcon,
+  XIcon,
 } from "lucide-react";
-import { useImperativeHandle, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
+import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
 import { Button } from "~/components/ui/button";
+import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
 
+const RASTER_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/u;
+const MAX_ARTIFACT_GALLERY_IMAGES = 24;
+
+function isFromArtifactFrame(event: MessageEvent, frame: HTMLIFrameElement | null): boolean {
+  if (event.origin !== "null" || !frame?.contentWindow) return false;
+  const source = event.source as Window | null;
+  return source === frame.contentWindow || source?.parent === frame.contentWindow;
+}
+
+function parseExpandedImageMessage(data: unknown): ExpandedImagePreview | null {
+  if (typeof data !== "object" || data === null) return null;
+  const payload = data as { type?: unknown; images?: unknown; index?: unknown };
+  if (payload.type !== "t3:artifact:expand-image" || !Array.isArray(payload.images)) return null;
+  const images = payload.images.slice(0, MAX_ARTIFACT_GALLERY_IMAGES).flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const { src, name } = entry as { src?: unknown; name?: unknown };
+    if (typeof src !== "string" || !RASTER_DATA_IMAGE_RE.test(src)) return [];
+    return [{ src, name: typeof name === "string" && name.trim() ? name.trim() : "Image" }];
+  });
+  if (images.length === 0) return null;
+  const rawIndex =
+    typeof payload.index === "number" && Number.isInteger(payload.index) ? payload.index : 0;
+  const index = Math.max(0, Math.min(images.length - 1, rawIndex));
+  return { images, index };
+}
+
 function HtmlArtifact({
   name,
   environmentId,
   input,
+  onExpand,
+  onExpandImage,
+  onCloseOverlay,
 }: {
   name: string;
   environmentId: EnvironmentId;
   input: PullRequestArtifactsInput;
+  onExpand: (initialState?: unknown) => void;
+  onExpandImage: (preview: ExpandedImagePreview) => void;
+  onCloseOverlay: () => void;
 }) {
   const gt = useGT();
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const { data, error } = useEnvironmentQuery(
     pullRequestEnvironment.artifacts({ environmentId, input }),
   );
-  const [approved, setApproved] = useState<string | null>(null);
   const html = data?.html;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to expand/close requests posted from this isolated artifact frame
+  useEffect(() => {
+    if (html === undefined) return;
+    const onMessage = (event: MessageEvent) => {
+      if (!isFromArtifactFrame(event, frameRef.current)) return;
+      const imagePreview = parseExpandedImageMessage(event.data);
+      if (imagePreview !== null) {
+        onExpandImage(imagePreview);
+        return;
+      }
+      if (typeof event.data !== "object" || event.data === null) return;
+      const type = (event.data as { type?: unknown }).type;
+      if (type === "t3:artifact:expand") {
+        onExpand((event.data as { state?: unknown }).state);
+      } else if (type === "t3:artifact:close") {
+        onCloseOverlay();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [html, onCloseOverlay, onExpand, onExpandImage]);
   if (html === undefined) {
     return (
       <div className="p-3 text-sm text-muted-foreground">
@@ -48,42 +105,106 @@ function HtmlArtifact({
       </div>
     );
   }
-  const preview = approved === html;
   return (
     <div className="mx-2 overflow-hidden rounded-lg border">
-      <div className="flex items-center justify-between border-b p-1.5">
-        <ToggleGroup
-          aria-label={name}
-          value={[preview ? "preview" : "source"]}
-          onValueChange={([mode]) => {
-            if (mode) setApproved(mode === "preview" ? html : null);
-          }}
-        >
-          <Toggle value="source">
-            <CodeXmlIcon />
-            <T>Source</T>
-          </Toggle>
-          <Toggle value="preview">
-            <EyeIcon />
-            <T>Preview</T>
-          </Toggle>
-        </ToggleGroup>
-        <span className="px-2 font-mono text-xs text-muted-foreground">HTML</span>
-      </div>
-      {preview ? (
-        <iframe
-          title={name}
-          sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
-          srcDoc={pullRequestArtifactDocument(html, true)}
-          className="block h-[60dvh] w-full border-0 bg-white"
-        />
-      ) : (
-        <pre className="max-h-80 overflow-auto bg-muted/30 p-3 font-mono text-xs leading-relaxed">
-          {html}
-        </pre>
-      )}
+      <iframe
+        ref={frameRef}
+        title={name}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        srcDoc={pullRequestArtifactDocument(html, true)}
+        className="block h-[60dvh] w-full border-0 bg-background"
+      />
     </div>
+  );
+}
+
+function HtmlArtifactDialog({
+  name,
+  environmentId,
+  input,
+  initialState,
+  onExpandImage,
+  onClose,
+}: {
+  name: string;
+  environmentId: EnvironmentId;
+  input: PullRequestArtifactsInput;
+  initialState?: unknown;
+  onExpandImage: (preview: ExpandedImagePreview) => void;
+  onClose: () => void;
+}) {
+  const gt = useGT();
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const { data, error } = useEnvironmentQuery(
+    pullRequestEnvironment.artifacts({ environmentId, input }),
+  );
+  const html = data?.html;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to Escape/close, state init, and image-expand requests from this fullscreen artifact frame
+  useEffect(() => {
+    if (html === undefined) return;
+    const onMessage = (event: MessageEvent) => {
+      if (!isFromArtifactFrame(event, frameRef.current)) return;
+      const imagePreview = parseExpandedImageMessage(event.data);
+      if (imagePreview !== null) {
+        onExpandImage(imagePreview);
+        return;
+      }
+      if (typeof event.data !== "object" || event.data === null) return;
+      const type = (event.data as { type?: unknown }).type;
+      if (type === "t3:artifact:ready" && initialState !== undefined) {
+        (event.source as Window | null)?.postMessage(
+          { type: "t3:artifact:init", state: initialState },
+          "*",
+        );
+      } else if (type === "t3:artifact:close") {
+        onClose();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [html, initialState, onClose, onExpandImage]);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogPopup
+        variant="media"
+        showCloseButton={false}
+        bottomStickOnMobile={false}
+        className="row-start-1"
+      >
+        <DialogTitle className="sr-only">{name}</DialogTitle>
+        <div className="flex h-[min(86dvh,calc(100dvh-96px))] w-[min(92vw,1440px)] flex-col gap-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="truncate text-xs text-white/80">{name}</span>
+            <Button
+              type="button"
+              aria-label={gt`Close`}
+              size="icon-xs"
+              variant="media-close"
+              onClick={onClose}
+            >
+              <XIcon />
+            </Button>
+          </div>
+          <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg bg-background shadow-2xl ring-1 ring-border/70">
+            {html !== undefined ? (
+              <iframe
+                ref={frameRef}
+                title={name}
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                srcDoc={pullRequestArtifactDocument(html, true)}
+                className="block size-full border-0 bg-background"
+              />
+            ) : (
+              <div className="m-auto p-4 text-sm text-muted-foreground">
+                {error ?? (data ? gt`Preview unavailable` : <Spinner tone="muted" size="md" />)}
+              </div>
+            )}
+          </div>
+        </div>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
@@ -107,8 +228,15 @@ export default function PullRequestArtifactsTab({
   const gt = useGT();
   const openLink = useOpenLink(host.threadRef);
   const [page, setPage] = useState(1);
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const input = { ...reference, page, headSha };
+  const [expanded, setExpanded] = useState<number | "auto" | null>("auto");
+  const [fullscreen, setFullscreen] = useState<{
+    number: number;
+    name: string;
+    updatedAt: string;
+    initialState?: unknown;
+  } | null>(null);
+  const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
+  const input = { ...reference, page };
   const { data, error, isPending, refresh } = useEnvironmentQuery(
     active ? pullRequestEnvironment.artifacts({ environmentId, input }) : null,
   );
@@ -135,6 +263,11 @@ export default function PullRequestArtifactsTab({
       </Empty>
     );
   }
+  const defaultExpandedNumber =
+    data?.items.find((item) => item.htmlUpdatedAt !== undefined)?.number ??
+    data?.items.find((item) => item.markdown !== null)?.number ??
+    null;
+  const activeExpanded = expanded === "auto" ? defaultExpandedNumber : expanded;
   return (
     <div
       key={page}
@@ -153,9 +286,11 @@ export default function PullRequestArtifactsTab({
       ) : null}
       {data?.items.map((item) => {
         const url = `${host.url}/${item.number}`;
-        const expandable = item.markdown !== null || item.htmlUpdatedAt !== undefined;
-        const open = expandable && expanded === item.number;
-        const Icon = item.htmlUpdatedAt ? CodeXmlIcon : FileTextIcon;
+        const htmlUpdatedAt = item.htmlUpdatedAt;
+        const expandable = item.markdown !== null || htmlUpdatedAt !== undefined;
+        const open = expandable && activeExpanded === item.number;
+        const Icon = htmlUpdatedAt ? CodeXmlIcon : FileTextIcon;
+        const outdated = Boolean(item.commitSha && headSha && item.commitSha !== headSha);
         const label = (
           <>
             <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -164,6 +299,11 @@ export default function PullRequestArtifactsTab({
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 {item.author ? <span className="truncate">@{item.author}</span> : null}
                 {item.commitSha ? <code>{item.commitSha.slice(0, 7)}</code> : null}
+                {outdated ? (
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
+                    <T context="review thread state">Outdated</T>
+                  </span>
+                ) : null}
               </span>
             </span>
           </>
@@ -173,18 +313,48 @@ export default function PullRequestArtifactsTab({
         return (
           <section key={item.number} className="border-b border-border/60 py-1">
             {expandable ? (
-              <button
-                type="button"
-                className={row}
-                aria-expanded={open}
-                onClick={() => setExpanded(open ? null : item.number)}
-              >
-                {label}
-                <ChevronRightIcon
-                  aria-hidden
-                  className="size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90"
-                />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className={row}
+                  aria-expanded={open}
+                  onClick={() => setExpanded(open ? null : item.number)}
+                >
+                  {label}
+                  <ChevronRightIcon
+                    aria-hidden
+                    className="size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90"
+                  />
+                </button>
+                {htmlUpdatedAt !== undefined ? (
+                  <SharedTooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        aria-label={gt`Open full screen`}
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        className="shrink-0"
+                        onClick={() =>
+                          setFullscreen({
+                            number: item.number,
+                            name: item.name,
+                            updatedAt: htmlUpdatedAt,
+                          })
+                        }
+                      />
+                    }
+                    label={
+                      <>
+                        <T>Open full screen</T>
+                      </>
+                    }
+                    side="left"
+                  >
+                    <Maximize2Icon className="size-3.5" />
+                  </SharedTooltipTrigger>
+                ) : null}
+              </div>
             ) : null}
             {open && item.markdown !== null ? (
               <PullRequestMarkdown
@@ -194,12 +364,22 @@ export default function PullRequestArtifactsTab({
                 className="p-2"
               />
             ) : null}
-            {open && item.htmlUpdatedAt !== undefined ? (
+            {open && htmlUpdatedAt !== undefined ? (
               <HtmlArtifact
-                key={item.htmlUpdatedAt}
+                key={htmlUpdatedAt}
                 name={item.name}
                 environmentId={environmentId}
-                input={{ ...input, html: { number: item.number, updatedAt: item.htmlUpdatedAt } }}
+                input={{ ...input, html: { number: item.number, updatedAt: htmlUpdatedAt } }}
+                onExpand={(initialState) =>
+                  setFullscreen({
+                    number: item.number,
+                    name: item.name,
+                    updatedAt: htmlUpdatedAt,
+                    initialState,
+                  })
+                }
+                onExpandImage={setExpandedImage}
+                onCloseOverlay={() => setExpandedImage(null)}
               />
             ) : null}
             {open || !expandable ? (
@@ -224,6 +404,26 @@ export default function PullRequestArtifactsTab({
           </section>
         );
       })}
+      {fullscreen !== null ? (
+        <HtmlArtifactDialog
+          key={fullscreen.updatedAt}
+          name={fullscreen.name}
+          environmentId={environmentId}
+          input={{ ...input, html: { number: fullscreen.number, updatedAt: fullscreen.updatedAt } }}
+          initialState={fullscreen.initialState}
+          onExpandImage={setExpandedImage}
+          onClose={() => {
+            if (expandedImage !== null) {
+              setExpandedImage(null);
+            } else {
+              setFullscreen(null);
+            }
+          }}
+        />
+      ) : null}
+      {expandedImage !== null ? (
+        <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
+      ) : null}
       {page > 1 || data?.hasNextPage ? (
         <div className="flex justify-between py-3">
           <Button
