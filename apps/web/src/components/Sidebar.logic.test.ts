@@ -122,6 +122,21 @@ describe("automatic sidebar membership", () => {
         { ...base.source, scheduledTaskId: ScheduledTaskId.make("webhook") },
         EnvironmentId.make("other"),
       ),
+      thread(
+        "remote-external",
+        { ...base.source, automationOrigin: "external", createdBy: "system" },
+        EnvironmentId.make("other"),
+      ),
+      thread(
+        "remote-external-attention",
+        {
+          ...base.source,
+          automationOrigin: "external",
+          createdBy: "system",
+          hasEmailReview: true,
+        },
+        EnvironmentId.make("other"),
+      ),
     ];
     const visible = sidebarPartition(threads).visibleThreads;
     expect(visible.map((thread) => thread.id)).toEqual([
@@ -131,6 +146,7 @@ describe("automatic sidebar membership", () => {
       "email-review",
       "paused-bound",
       "remote",
+      "remote-external-attention",
     ]);
     expect(
       sidebarPartition(

@@ -76,7 +76,6 @@ export function createBetterT3SidebarPartitioner(
       delegatedUnderParent: input.delegatedUnderParent,
       visibility: (thread) =>
         threadListVisibility(thread, {
-          automaticEnvironmentId: input.primaryEnvironmentId,
           todoThreadKeys: input.todoThreadKeys,
         }),
       workingShelfEnabled: input.workingShelfEnabled,

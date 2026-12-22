@@ -86,6 +86,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }));
 vi.mock("../../state/entities", () => ({
   useThreadShells: () => state.threads,
+  useVisibleThreadShells: () => state.threads,
   useProject: () => null,
   readEnvironmentSupportsVisitedTracking: () => state.supportsVisits,
 }));
@@ -465,12 +466,15 @@ it("counts unopened local tasks and completions since the authoritative visit", 
     },
   });
   await using screen = await render(automaticView(true), { router: false });
-  expect(screen.container.textContent).toContain("2 new");
+  expect(screen.container.textContent).toContain("3 new");
   expect(
     screen.container.querySelector('a[href="/env/fresh"]')?.getAttribute("aria-label"),
   ).toContain(", new");
   expect(
     screen.container.querySelector('a[href="/env/completed"]')?.getAttribute("aria-label"),
+  ).toContain(", new");
+  expect(
+    screen.container.querySelector('a[href="/other-env/other"]')?.getAttribute("aria-label"),
   ).toContain(", new");
   expect(
     screen.container.querySelector('a[href="/env/running"]')?.getAttribute("aria-label"),
@@ -480,6 +484,7 @@ it("counts unopened local tasks and completions since the authoritative visit", 
   // Opening the conversations updates the existing server visit projection.
   state.threads[0]!.lastVisitedAt = "2026-10-26T12:02:00Z";
   state.threads[1]!.lastVisitedAt = "2026-10-26T12:02:00Z";
+  state.threads[4]!.lastVisitedAt = "2026-10-26T12:02:00Z";
   await screen.rerender(automaticView(true));
   expect(screen.container.textContent).toContain("0 new");
   state.threads[1]!.latestRun = { completedAt: "2026-10-26T12:03:00Z" };
@@ -505,7 +510,7 @@ it("marks every local page read through server visits even when Cloud cannot ref
   });
   await using screen = await render(automaticView(true), { router: false });
   expect(screen.container.querySelectorAll("a")).toHaveLength(10);
-  expect(screen.container.textContent).toContain("12 new");
+  expect(screen.container.textContent).toContain("13 new");
   await act(() =>
     screen.container
       .querySelector<HTMLButtonElement>('button[aria-label="Mark all automatic chats as read"]')!
@@ -514,8 +519,8 @@ it("marks every local page read through server visits even when Cloud cannot ref
   await screen.rerender(automaticView(true));
   expect(screen.container.textContent).toContain("0 new");
   expect(state.threads[11]!.lastVisitedAt).not.toBeNull();
-  expect(state.threads[12]!.lastVisitedAt).toBeNull();
-  expect(state.visit).toHaveBeenCalledTimes(12);
+  expect(state.threads[12]!.lastVisitedAt).not.toBeNull();
+  expect(state.visit).toHaveBeenCalledTimes(13);
   expect(useUiStateStore.getState().threadLastVisitedAtById).toEqual({});
 });
 
@@ -759,7 +764,7 @@ it("keeps fresh webhook workers in Automatic after the task is disabled or remov
   await using screen = await render(automaticView(true), { router: false });
   expect(screen.container.querySelector('a[aria-label="Local fresh, completed"]')).not.toBeNull();
   expect(screen.container.querySelector('a[aria-label="Local active, running"]')).not.toBeNull();
-  expect(screen.container.textContent).not.toContain("Local other");
+  expect(screen.container.querySelector('a[href="/other-env/other"]')).not.toBeNull();
   expect(screen.container.textContent).not.toContain("Local manual");
 });
 
@@ -842,9 +847,11 @@ it("uses native provenance once for a matching automatic Cloud chat and isolates
   expect(screen.container.querySelectorAll("a")).toHaveLength(2);
   const otherAccount = screen.container.querySelector('a[href="/cloud/env/native"]')!;
   expect(otherAccount.querySelector('[aria-label="Triggered externally"]')).not.toBeNull();
+  state.accountId = "account";
   state.environmentId = "other-env";
   await screen.rerender(automaticView(true));
-  expect(screen.container.querySelectorAll("a")).toHaveLength(1);
+  expect(screen.container.querySelectorAll("a")).toHaveLength(2);
+  expect(screen.container.querySelector('a[href="/env/imported"]')).not.toBeNull();
   expect(screen.container.querySelector('a[href="/cloud/other-env/native"]')).not.toBeNull();
 });
 
@@ -1056,6 +1063,25 @@ it("keeps a one-time dispatch waiting and shows its consumed trigger as complete
   expect(
     screen.container.querySelector('a[aria-label="Local one-time, completed"]'),
   ).not.toBeNull();
+});
+
+it("lists automatic chats from linked environments alongside primary automatic chats", async () => {
+  using _state = setup();
+
+  state.threads = [
+    {
+      ...localThread("remote-filter"),
+      environmentId: "leaseweb",
+      title: "[filter] REC-66301",
+      source: { createdBy: "system", automationOrigin: "external" },
+    },
+  ];
+  await using screen = await render(automaticView(true), { router: false });
+  const link = screen.container.querySelector<HTMLAnchorElement>(
+    'a[href="/leaseweb/remote-filter"]',
+  );
+  expect(link).not.toBeNull();
+  expect(link?.textContent).toContain("[filter] REC-66301");
 });
 
 function setup() {

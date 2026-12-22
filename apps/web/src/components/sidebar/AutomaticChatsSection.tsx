@@ -529,12 +529,7 @@ export function AutomaticChatsSection({
   const visitThread = useAtomCommand(threadEnvironment.visit);
   const localTasks = localQuery.data?.tasks ?? [];
   const localRows = threads
-    .filter(
-      (thread) =>
-        thread.environmentId === environmentId &&
-        thread.archivedAt === null &&
-        isAutomaticSidebarThread(thread),
-    )
+    .filter((thread) => thread.archivedAt === null && isAutomaticSidebarThread(thread))
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const data = query.data;
   const rows = (query.error ? [] : (data?.chats ?? []))
@@ -546,7 +541,9 @@ export function AutomaticChatsSection({
   const localCloudIds = new Set(
     localRows.flatMap((thread) => {
       const destination = thread.source.runDestination;
-      return destination?.accountId === data?.accountId && destination?.existingThreadId
+      return thread.environmentId === environmentId &&
+        destination?.accountId === data?.accountId &&
+        destination?.existingThreadId
         ? [destination.existingThreadId]
         : [];
     }),
@@ -582,11 +579,12 @@ export function AutomaticChatsSection({
     (thread, index) =>
       index < visibleCount ||
       (routeChatId !== undefined &&
+        thread.environmentId === environmentId &&
         thread.source.runDestination?.accountId === data?.accountId &&
         thread.source.runDestination?.existingThreadId === routeChatId) ||
       ("threadId" in params &&
         params.threadId === thread.id &&
-        params.environmentId === environmentId),
+        params.environmentId === thread.environmentId),
   );
   const hiddenCount =
     cloudOnlyRows.length - visibleRows.length + localRows.length - visibleLocalRows.length;
@@ -594,9 +592,10 @@ export function AutomaticChatsSection({
     (thread) =>
       localAutomaticState(
         thread,
-        localTasks,
-        localTasks.some((task) => task.threadId === thread.id),
-        localCloudChat(thread),
+        thread.environmentId === environmentId ? localTasks : [],
+        thread.environmentId === environmentId &&
+          localTasks.some((task) => task.threadId === thread.id),
+        thread.environmentId === environmentId ? localCloudChat(thread) : undefined,
       ).status,
   );
   const running =
@@ -759,11 +758,16 @@ export function AutomaticChatsSection({
         <>
           {visibleLocalRows.map((thread) => (
             <LocalAutomaticRow
-              key={thread.id}
+              key={`${thread.environmentId}:${thread.id}`}
               thread={thread}
-              tasks={localTasks}
-              bound={localTasks.some((task) => task.threadId === thread.id)}
-              cloudChat={localCloudChat(thread)}
+              tasks={thread.environmentId === environmentId ? localTasks : []}
+              bound={
+                thread.environmentId === environmentId &&
+                localTasks.some((task) => task.threadId === thread.id)
+              }
+              cloudChat={
+                thread.environmentId === environmentId ? localCloudChat(thread) : undefined
+              }
               accountId={data?.accountId}
               unopened={isLocalUnopened(thread)}
               machine={machines.get(thread.environmentId) ?? "server"}

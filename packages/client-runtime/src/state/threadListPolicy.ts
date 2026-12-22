@@ -9,16 +9,11 @@ type ListThread = {
 export function threadListVisibility(
   thread: ListThread,
   context: {
-    readonly automaticEnvironmentId: string | null;
     readonly todoThreadKeys?: ReadonlySet<string> | undefined;
-  },
+  } = {},
 ): "keep" | "hide" | "default" {
   if (context.todoThreadKeys?.has(`${thread.environmentId}:${thread.id}`)) return "keep";
-  if (
-    thread.environmentId === context.automaticEnvironmentId &&
-    isAutomaticThread(thread.source ?? {})
-  )
-    return "hide";
+  if (isAutomaticThread(thread.source ?? {})) return "hide";
   return "default";
 }
 
