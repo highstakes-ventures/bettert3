@@ -8,14 +8,16 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { act, render } from "../../../test/render";
 
 const harness = vi.hoisted(() => ({
   activityCalls: [] as number[],
+  artifactInputs: [] as Array<{ headSha?: string | undefined; html?: { number: number } }>,
   detailAtoms: new Map<
     number,
     Atom.Writable<AsyncResult.AsyncResult<PullRequestDetail, unknown>>
@@ -65,14 +67,22 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
   const reports = At.make(
     AR.success({
       items: [
-        { number: 7, name: "Visual diff", markdown: null, htmlUpdatedAt: "2026-12-15T00:00:00Z" },
+        {
+          number: 7,
+          name: "Visual diff",
+          commitSha: "older00000000000000000000000000000000000",
+          markdown: null,
+          htmlUpdatedAt: "2026-12-15T00:00:00Z",
+        },
       ],
       hasNextPage: false,
     }),
   );
+  const pixelPng =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+fX8AAAAASUVORK5CYII=";
   const source = At.make(
     AR.success({
-      html: `<script>fetch("data:,chart").catch(() => parent.parent.postMessage("chart ready", "*"))</script>`,
+      html: `<button style="position:fixed;inset:0;width:50%;height:100%" onclick="parent.parent.postMessage({type:'t3:artifact:expand',state:{mode:'side'}},'*')">Expand</button><button style="position:fixed;inset:0 0 0 50%;width:50%;height:100%" onclick="parent.parent.postMessage({type:'t3:artifact:expand-image',images:[{src:'${pixelPng}',name:'After screenshot'}],index:0},'*')">Image</button><script>window.addEventListener("keydown",(e)=>{if(e.key==="Escape")parent.parent.postMessage({type:"t3:artifact:close"},"*")});fetch("data:,chart").catch(() => parent.parent.postMessage("chart ready", "*"))</script>`,
     }),
   );
   const getDetailAtom = (number: number) => {
@@ -102,8 +112,14 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
         return getActivityAtom(target.input.number);
       }) as never,
       checks: (() => idle) as never,
-      artifacts: (({ input }: { input: { html?: { number: number } } }) =>
-        input.html?.number === 7 ? source : reports) as never,
+      artifacts: (({
+        input,
+      }: {
+        input: { headSha?: string | undefined; html?: { number: number } };
+      }) => {
+        harness.artifactInputs.push(input);
+        return input.html?.number === 7 ? source : reports;
+      }) as never,
       changeBreakdown: (() => idle) as never,
       linkedThreads: (() => idle) as never,
       update: {
@@ -188,52 +204,74 @@ const makeActivity = (body: string): PullRequestActivity => ({
 });
 
 const renderPanel = (number: number, background: boolean) => (
-  <BackgroundThreadContext value={background}>
-    <PullRequestDetailPanel
-      environmentId={environmentId}
-      reference={{
-        projectId,
-        host: "github.com",
-        repository: "owner/repo",
-        number,
-      }}
-      context="thread"
-      shortcutsEnabled={false}
-      getShortcutContext={() => ({
-        terminalFocus: false,
-        terminalOpen: false,
-        previewFocus: false,
-        previewOpen: false,
-        isWeb: true,
-        isDesktop: false,
-      })}
-    />
-  </BackgroundThreadContext>
+  <div className="h-dvh w-full">
+    <BackgroundThreadContext value={background}>
+      <PullRequestDetailPanel
+        environmentId={environmentId}
+        reference={{
+          projectId,
+          host: "github.com",
+          repository: "owner/repo",
+          number,
+        }}
+        context="thread"
+        shortcutsEnabled={false}
+        getShortcutContext={() => ({
+          terminalFocus: false,
+          terminalOpen: false,
+          previewFocus: false,
+          previewOpen: false,
+          isWeb: true,
+          isDesktop: false,
+        })}
+      />
+    </BackgroundThreadContext>
+  </div>
 );
 
-it("requires a preview click to run an HTML report in an isolated frame with connections blocked", async () => {
+it("renders an HTML report directly in an isolated frame and expands it full screen", async () => {
   harness.detailAtoms.set(
     7,
     Atom.make<AsyncResult.AsyncResult<PullRequestDetail, unknown>>(
-      AsyncResult.success(makeDetail(7)),
+      AsyncResult.success({
+        ...makeDetail(7),
+        headSha: "head000000000000000000000000000000000000",
+      }),
     ),
   );
   await using screen = await render(renderPanel(7, false));
-  await userEvent.click(screen.getByRole("button", { name: "Artifacts" }));
-  await userEvent.click(screen.getByRole("button", { name: "Visual diff" }));
-  await expect.element(screen.getByText(/<script>fetch/)).toBeVisible();
-  await expect.element(screen.getByRole("link", { name: "Open on GitHub" })).toBeVisible();
-  expect(screen.container.querySelector("iframe")).toBeNull();
   const ready = Promise.withResolvers<string>();
   const receive = (event: MessageEvent) => {
     if (event.data === "chart ready") ready.resolve(event.origin);
   };
   window.addEventListener("message", receive);
   try {
-    await userEvent.click(screen.getByRole("button", { name: "Preview", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Artifacts" }));
+    await expect.element(screen.getByText("Outdated")).toBeVisible();
+    expect(harness.artifactInputs.every((call) => call.headSha === undefined)).toBe(true);
+    await expect.element(screen.getByRole("link", { name: "Open on GitHub" })).toBeVisible();
     expect(await ready.promise).toBe("null");
-    await userEvent.click(screen.getByRole("button", { name: "Source", exact: true }));
-    expect(screen.container.querySelector("iframe")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+    const dialog = page.getByRole("dialog", { name: "Visual diff" });
+    await expect.element(dialog).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+
+    // Clicking an image in the isolated HTML iframe opens T3's ExpandedImageDialog on that image.
+    const inlineFrame = screen.getByTitle("Visual diff");
+    await userEvent.click(inlineFrame, { position: { x: 20, y: 20 } });
+    await expect.element(dialog).toBeVisible();
+    await userEvent.click(dialog.getByTitle("Visual diff"), { position: { x: 20, y: 20 } });
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+
+    const rect = inlineFrame.element().getBoundingClientRect();
+    await userEvent.click(inlineFrame, { position: { x: Math.round(rect.width * 0.75), y: 20 } });
+    const imageDialog = page.getByRole("dialog", { name: "Expanded image preview" });
+    await expect.element(imageDialog).toBeVisible();
+    await expect.element(imageDialog.getByAltText("After screenshot")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(imageDialog).not.toBeInTheDocument();
   } finally {
     window.removeEventListener("message", receive);
   }
