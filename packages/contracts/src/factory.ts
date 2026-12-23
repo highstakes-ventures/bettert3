@@ -84,7 +84,6 @@ export const FactoryMachineSummary = Schema.Struct({
   draining: Schema.Boolean,
   tailscaleIp: Schema.NullOr(Schema.String),
   lastSeen: Schema.Number,
-  lastError: Schema.NullOr(Schema.String),
   meta: FactoryHostMeta,
   uptime: Schema.NullOr(Schema.Number),
   capabilities: Schema.Array(Schema.String),
@@ -105,7 +104,6 @@ export const FactoryPoolStatus = Schema.Struct({
   maxConcurrent: Schema.Number,
   activeCount: Schema.Number,
   queuedCount: Schema.Number,
-  exemptFromBuilderCap: Schema.Boolean,
   paused: Schema.Boolean,
 });
 export type FactoryPoolStatus = typeof FactoryPoolStatus.Type;

@@ -60,7 +60,6 @@ function makeMachine(
     draining: false,
     tailscaleIp: null,
     lastSeen: 1797447941,
-    lastError: null,
     meta: {
       hostname: overrides.name.toLowerCase(),
       os: "linux",

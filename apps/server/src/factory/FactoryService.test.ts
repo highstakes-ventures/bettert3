@@ -47,7 +47,6 @@ const sampleFactoryOverview = {
       maxConcurrent: 2,
       activeCount: 1,
       queuedCount: 0,
-      exemptFromBuilderCap: false,
       paused: false,
     },
   ],
@@ -61,7 +60,6 @@ const sampleFactoryOverview = {
       draining: false,
       tailscaleIp: "100.70.99.84",
       lastSeen: 1797447935,
-      lastError: null,
       diskScanning: false,
       meta: {
         hostname: "VM-leaseweb",
