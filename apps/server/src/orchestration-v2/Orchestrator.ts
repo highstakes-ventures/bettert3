@@ -4713,6 +4713,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.automationOrigin === undefined
         ? {}
         : { automationOrigin: command.automationOrigin }),
+      ...(command.externalAttention === true ? { externalAttention: true } : {}),
       createdBy: command.createdBy,
       creationSource: command.creationSource,
       id: command.threadId,
@@ -5876,10 +5877,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return { ...thread, archivedAt: null, updatedAt: now };
         case "thread.settle": {
           const wasPinned = thread.pinnedAt != null;
+          const hadExternalAttention = thread.externalAttention === true;
           const alreadySettled =
-            thread.settledOverride === "settled" && thread.settledAt !== null && !wasPinned;
+            thread.settledOverride === "settled" &&
+            thread.settledAt !== null &&
+            !wasPinned &&
+            !hadExternalAttention;
           return {
             ...thread,
+            ...(hadExternalAttention ? { externalAttention: undefined } : {}),
             settledOverride: "settled",
             settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
@@ -5903,9 +5909,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           };
         }
         case "thread.unsettle": {
-          const alreadyPinnedActive = thread.settledOverride === "active";
+          const restoresAttention =
+            command.restoreExternalAttention === true && thread.externalAttention !== true;
+          const alreadyPinnedActive = thread.settledOverride === "active" && !restoresAttention;
           return {
             ...thread,
+            ...(restoresAttention ? { externalAttention: true } : {}),
             settledOverride: "active",
             settledAt: null,
             unsettledAt: alreadyPinnedActive
@@ -6108,6 +6117,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ? { titleRegeneration: null }
                 : {}),
             ...(command.clearAutomationOrigin === true ? { automationOrigin: undefined } : {}),
+            ...(command.externalAttention === true
+              ? {
+                  externalAttention: true,
+                  settledOverride: null,
+                  settledAt: null,
+                  ...(thread.externalAttention !== true || thread.settledOverride === "settled"
+                    ? {
+                        unsettledAt: now,
+                        snoozedUntil: null,
+                        snoozedAt: null,
+                        ...(thread.snoozedUntil != null ? { lastSnoozeWakeAt: now } : {}),
+                      }
+                    : {}),
+                }
+              : command.externalAttention === false
+                ? { externalAttention: undefined }
+                : {}),
             updatedAt: now,
           };
         }
@@ -18505,6 +18531,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           );
         if (
           thread.settledOverride === "settled" ||
+          thread.externalAttention === true ||
           (thread.settledOverride === "active" &&
             (command.settledAt === undefined ||
               thread.snoozedUntil == null ||

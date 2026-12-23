@@ -131,6 +131,18 @@ describe("isAutoSettlementCandidate", () => {
     ).toBe(false);
   });
 
+  it("skips threads with active externalAttention", () => {
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(shell({ externalAttention: true }), NOW_MS),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({ externalAttention: false }),
+        NOW_MS,
+      ),
+    ).toBe(true);
+  });
+
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {
     const snoozed = shell({
       snoozedUntil: at(60 * 60 * 1_000),

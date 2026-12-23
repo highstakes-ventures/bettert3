@@ -379,6 +379,18 @@ const make = Effect.gen(function* () {
       return existing.execution;
     }
     if (input.target.threadId) {
+      if (input.externalAttention !== undefined) {
+        yield* threads
+          .dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make(`${commandId}:attention`),
+            threadId: input.threadId,
+            externalAttention: input.externalAttention,
+          })
+          .pipe(
+            Effect.mapError((cause) => new ExecutionOperationError({ operation: "start", cause })),
+          );
+      }
       yield* threads
         .sendToThread({
           projectId: input.target.projectId,
@@ -406,6 +418,7 @@ const make = Effect.gen(function* () {
           interactionMode: input.target.interactionMode,
           workspaceStrategy: input.target.workspaceStrategy,
           ...(input.foreground === true ? {} : { automationOrigin: "external" as const }),
+          ...(input.externalAttention === true ? { externalAttention: true } : {}),
           initialMessage: { messageId: input.messageId, text: input.prompt, attachments: [] },
           createdBy: input.foreground === true ? "user" : "system",
           creationSource: "server",

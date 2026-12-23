@@ -96,4 +96,15 @@ describe("automatic chat attention", () => {
     expect(threadNeedsUserAttention(completed)).toBe(false);
     expect(isAutomaticThread(completed)).toBe(true);
   });
+  it("surfaces externalAttention reversibly while preserving automationOrigin", () => {
+    const escalated = { ...independent, externalAttention: true };
+    expect(threadNeedsUserAttention(escalated)).toBe(true);
+    expect(isAutomaticThread(escalated)).toBe(false);
+    expect(escalated.automationOrigin).toBe("external");
+
+    const cleared = { ...escalated, externalAttention: false };
+    expect(threadNeedsUserAttention(cleared)).toBe(false);
+    expect(isAutomaticThread(cleared)).toBe(true);
+    expect(cleared.automationOrigin).toBe("external");
+  });
 });

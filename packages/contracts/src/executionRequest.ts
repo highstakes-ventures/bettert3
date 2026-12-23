@@ -37,6 +37,7 @@ export const ExecutionRequestInput = Schema.Struct({
   threadId: ThreadId,
   messageId: MessageId,
   foreground: Schema.optional(Schema.Boolean),
+  externalAttention: Schema.optional(Schema.Boolean),
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
   target: ExecutionTarget,

@@ -3555,6 +3555,7 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.create"),
     automationOrigin: OrchestrationV2AppThread.fields.automationOrigin,
+    externalAttention: OrchestrationV2AppThread.fields.externalAttention,
     runDestination: BetterT3ThreadFields.threadFields.runDestination,
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
@@ -3661,6 +3662,8 @@ export const OrchestrationV2Command = Schema.Union([
     reason: Schema.Literal("user"),
     // Undo of a settle restores the Active anchor it cleared instead of moving the thread to the top.
     restoreUnsettledAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+    // Undo of a settle on a surfaced external chat restores its reversible attention request.
+    restoreExternalAttention: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.snooze"),
@@ -3771,6 +3774,8 @@ export const OrchestrationV2Command = Schema.Union([
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
     /** Clear automationOrigin so an escalated automatic chat surfaces in the normal sidebar. */
     clearAutomationOrigin: Schema.optional(Schema.Boolean),
+    /** Request (true) or clear (false) reversible external sidebar attention without altering automationOrigin. */
+    externalAttention: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),

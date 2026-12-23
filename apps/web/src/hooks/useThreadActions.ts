@@ -899,7 +899,11 @@ export function useThreadActions() {
     return deleteResult;
   };
 
-  const unsettleThread = async (target: ScopedThreadRef, restoreUnsettledAt?: string | null) => {
+  const unsettleThread = async (
+    target: ScopedThreadRef,
+    restoreUnsettledAt?: string | null,
+    restoreExternalAttention?: boolean,
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -918,6 +922,7 @@ export function useThreadActions() {
         threadId: target.threadId,
         reason: "user",
         ...(restoreUnsettledAt === undefined ? {} : { restoreUnsettledAt }),
+        ...(restoreExternalAttention === true ? { restoreExternalAttention: true } : {}),
       },
     });
   };
@@ -1191,7 +1196,11 @@ export function useThreadActions() {
         }
         switch (step.action) {
           case "unsettle": {
-            const result = await unsettleThread(target, step.restoreUnsettledAt);
+            const result = await unsettleThread(
+              target,
+              step.restoreUnsettledAt,
+              step.restoreExternalAttention,
+            );
             cancelledOnDevice =
               result._tag === "Success" && ThreadUndo.cancelledOnDevice(result.value);
             return result;

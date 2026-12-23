@@ -247,6 +247,7 @@ export const make = Effect.gen(function* () {
       requiredWorktreeBootstrap: true,
       worktreeLaunchWithoutBaseRef: true,
       threadSettlement: true,
+      threadExternalAttention: true,
       threadAutoSettlement: true,
       storageCleanup: true,
       automaticChatRetention: variables.MATION_OWNS_SCHEDULES === "1",

@@ -128,6 +128,7 @@ async function executeAction(
   options: {
     readonly onStarted?: () => void;
     readonly restoreUnsettledAt?: string | null;
+    readonly restoreExternalAttention?: boolean;
     readonly onSucceeded?: (value: unknown) => void;
   } = {},
 ): Promise<boolean> {
@@ -168,6 +169,9 @@ async function executeAction(
               ...(options.restoreUnsettledAt === undefined
                 ? {}
                 : { restoreUnsettledAt: options.restoreUnsettledAt }),
+              ...(options.restoreExternalAttention === true
+                ? { restoreExternalAttention: true }
+                : {}),
             },
           })
         : await runAtomCommand(
@@ -210,6 +214,7 @@ async function runUndoPlan(
         case "unsettle":
           return executeAction("unsettle", thread, {
             restoreUnsettledAt: step.restoreUnsettledAt,
+            restoreExternalAttention: step.restoreExternalAttention,
             onSucceeded: (value) => {
               cancelledOnDevice = ThreadUndo.cancelledOnDevice(value);
             },

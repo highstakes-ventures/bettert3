@@ -5,6 +5,8 @@ import { CodexCloudDestination } from "./cloudChats.ts";
 export const threadFields = {
   /** Original automatic kickoff. Null means automatic with unknown historical origin. */
   automationOrigin: Schema.optional(Schema.NullOr(Schema.Literals(["t3", "external"]))),
+  /** Reversible request from an external application to surface this thread in the sidebar. */
+  externalAttention: Schema.optional(Schema.Boolean),
   runDestination: Schema.optional(CodexCloudDestination),
 };
 
@@ -21,6 +23,7 @@ export const providerSessionFields = {
 export const threadShellFields = {
   hasEmailReview: Schema.optional(Schema.Boolean),
   automationOrigin: threadFields.automationOrigin,
+  externalAttention: threadFields.externalAttention,
   /** Derived from persisted scheduled user messages, including fresh webhook threads. */
   scheduledTaskId: Schema.optional(ScheduledTaskId),
   /** Actual attached runtime, not the thread's requested runDestination. */

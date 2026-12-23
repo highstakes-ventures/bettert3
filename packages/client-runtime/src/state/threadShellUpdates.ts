@@ -21,6 +21,7 @@ export const settle: ThreadShellUpdate = (thread, now, accepted) =>
     ? thread
     : {
         ...thread,
+        externalAttention: undefined,
         pendingRuntimeRequest: null,
         settledOverride: "settled",
         settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
@@ -34,9 +35,12 @@ export const settle: ThreadShellUpdate = (thread, now, accepted) =>
       };
 
 export const unsettle =
-  (input: Pick<UnsettleThreadInput, "reason" | "restoreUnsettledAt">): ThreadShellUpdate =>
+  (
+    input: Pick<UnsettleThreadInput, "reason" | "restoreUnsettledAt" | "restoreExternalAttention">,
+  ): ThreadShellUpdate =>
   (thread, now) => ({
     ...thread,
+    ...(input.restoreExternalAttention === true ? { externalAttention: true } : {}),
     settledOverride: input.reason === "user" ? "active" : null,
     settledAt: null,
     unsettledAt:

@@ -162,6 +162,7 @@ function useThreadActionExecutor(
     onStarted?: () => void,
     restoreUnsettledAt?: string | null,
     onSucceeded?: (value: unknown) => void,
+    restoreExternalAttention?: boolean,
   ) => {
     const triage = action === "settle" || action === "unsettle";
     if (!checkThreadOperationPermission(m, thread, actionFailureTitle(m, action), triage))
@@ -211,6 +212,7 @@ function useThreadActionExecutor(
                   threadId: thread.id,
                   reason: "user",
                   ...(restoreUnsettledAt === undefined ? {} : { restoreUnsettledAt }),
+                  ...(restoreExternalAttention === true ? { restoreExternalAttention: true } : {}),
                 },
               })
             : await (
@@ -360,9 +362,14 @@ export function useThreadListActions(): {
         }
         switch (step.action) {
           case "unsettle":
-            return unsettleThread(thread, step.restoreUnsettledAt, (value) => {
-              cancelledOnDevice = ThreadUndo.cancelledOnDevice(value);
-            });
+            return unsettleThread(
+              thread,
+              step.restoreUnsettledAt,
+              (value) => {
+                cancelledOnDevice = ThreadUndo.cancelledOnDevice(value);
+              },
+              step.restoreExternalAttention,
+            );
           case "unsnooze":
             return unsnoozeThread(thread);
           case "pin":
@@ -618,8 +625,16 @@ export function useThreadListActions(): {
     thread: EnvironmentThreadShell,
     restoreUnsettledAt?: string | null,
     onSucceeded?: (value: unknown) => void,
+    restoreExternalAttention?: boolean,
   ) =>
-    (await executeAction("unsettle", thread, undefined, restoreUnsettledAt, onSucceeded)) === true;
+    (await executeAction(
+      "unsettle",
+      thread,
+      undefined,
+      restoreUnsettledAt,
+      onSucceeded,
+      restoreExternalAttention,
+    )) === true;
   const pinThread = async (thread: EnvironmentThreadShell, restoreOrderKey?: string | null) => {
     if (!checkThreadOperationPermission(m, thread, m(msg("Could not pin thread")))) return false;
     if (!environmentConfigLoaded(thread.environmentId)) {

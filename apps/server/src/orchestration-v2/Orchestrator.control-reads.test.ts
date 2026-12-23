@@ -3962,3 +3962,127 @@ it.effect("clears automationOrigin via thread.metadata.update without creating a
     assert.deepEqual(projection.runs, []);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect(
+  "toggles externalAttention reversibly across launch, settle, re-escalation, and clear",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:external-attention-lifecycle");
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-external-attention"),
+        threadId,
+        projectId: ProjectId.make("project:external-attention"),
+        title: "[refine] External chat",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "system",
+        creationSource: "server",
+        automationOrigin: "external",
+        externalAttention: true,
+      });
+
+      assert.equal(
+        (yield* projections.getThreadProjection(threadId)).thread.externalAttention,
+        true,
+      );
+      assert.equal((yield* projections.getThreadShell(threadId))?.externalAttention, true);
+      assert.equal((yield* projections.getThreadShell(threadId))?.automationOrigin, "external");
+
+      // User settles the escalated thread: consumes externalAttention and preserves automationOrigin.
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle-external-attention"),
+        threadId,
+      });
+
+      const settledProjection = yield* projections.getThreadProjection(threadId);
+      const settledShell = yield* projections.getThreadShell(threadId);
+      assert.equal(settledProjection.thread.externalAttention, undefined);
+      assert.equal(settledProjection.thread.settledOverride, "settled");
+      assert.equal(settledProjection.thread.automationOrigin, "external");
+      assert.equal(settledShell?.externalAttention, undefined);
+      assert.equal(settledShell?.automationOrigin, "external");
+
+      // Undoing settlement restores externalAttention while preserving automationOrigin.
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("undo-settle-external-attention"),
+        threadId,
+        reason: "user",
+        restoreUnsettledAt: null,
+        restoreExternalAttention: true,
+      });
+
+      const undoneProjection = yield* projections.getThreadProjection(threadId);
+      assert.equal(undoneProjection.thread.externalAttention, true);
+      assert.equal(undoneProjection.thread.automationOrigin, "external");
+
+      // Clearing attention and snoozing into the future, then re-escalating wakes the snooze.
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("clear-before-snooze-external-attention"),
+        threadId,
+        externalAttention: false,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.snooze",
+        commandId: CommandId.make("snooze-external-attention"),
+        threadId,
+        snoozedUntil: "2099-01-01T00:00:00.000Z",
+      });
+      assert.isNotNull((yield* projections.getThreadProjection(threadId)).thread.snoozedUntil);
+
+      // Re-escalating clears snooze + settlement atomically and sets externalAttention without clearing automationOrigin.
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("reescalate-external-attention"),
+        threadId,
+        externalAttention: true,
+      });
+
+      const reescalatedProjection = yield* projections.getThreadProjection(threadId);
+      const reescalatedShell = yield* projections.getThreadShell(threadId);
+      assert.equal(reescalatedProjection.thread.externalAttention, true);
+      assert.equal(reescalatedProjection.thread.settledOverride, null);
+      assert.equal(reescalatedProjection.thread.settledAt, null);
+      assert.equal(reescalatedProjection.thread.snoozedUntil, null);
+      assert.isNotNull(reescalatedProjection.thread.lastSnoozeWakeAt);
+      assert.isNotNull(reescalatedProjection.thread.unsettledAt);
+      assert.equal(reescalatedProjection.thread.automationOrigin, "external");
+      assert.equal(reescalatedShell?.externalAttention, true);
+      assert.equal(reescalatedShell?.automationOrigin, "external");
+
+      // Auto-settlement refuses while externalAttention is active.
+      const autoSettleResult = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "thread.auto-settle",
+          commandId: CommandId.make("auto-settle-external-attention"),
+          threadId,
+          snapshotAt: reescalatedProjection.thread.updatedAt,
+        }),
+      );
+      assert.isTrue(autoSettleResult._tag === "Failure");
+
+      // Clearing externalAttention returns the thread quietly to Automatic.
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("clear-external-attention"),
+        threadId,
+        externalAttention: false,
+      });
+
+      const clearedProjection = yield* projections.getThreadProjection(threadId);
+      const clearedShell = yield* projections.getThreadShell(threadId);
+      assert.equal(clearedProjection.thread.externalAttention, undefined);
+      assert.equal(clearedProjection.thread.automationOrigin, "external");
+      assert.equal(clearedShell?.externalAttention, undefined);
+      assert.equal(clearedShell?.automationOrigin, "external");
+    }).pipe(Effect.provide(layerTest)),
+);

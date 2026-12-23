@@ -5,6 +5,7 @@ type ThreadAttentionSource = Partial<
     OrchestrationV2ThreadShell,
     | "createdBy"
     | "automationOrigin"
+    | "externalAttention"
     | "scheduledTaskId"
     | "runDestination"
     | "pendingRuntimeRequest"
@@ -16,6 +17,7 @@ type ThreadAttentionSource = Partial<
 
 export function threadNeedsUserAttention(thread: ThreadAttentionSource): boolean {
   return (
+    thread.externalAttention === true ||
     thread.hasEmailReview === true ||
     (thread.pendingRuntimeRequest != null &&
       thread.pendingRuntimeRequest.kind !== "auth_refresh") ||

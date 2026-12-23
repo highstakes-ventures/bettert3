@@ -54,6 +54,7 @@ const isObject = (value: unknown): value is JsonObject =>
 export const THREAD_SHELL_WIRE_POLICY = {
   hasEmailReview: "keep",
   automationOrigin: "keep",
+  externalAttention: "keep",
   scheduledTaskId: "keep",
   executionDestination: "keep",
   runDestination: "keep",

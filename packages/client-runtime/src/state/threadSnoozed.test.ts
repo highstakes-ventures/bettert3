@@ -377,4 +377,19 @@ describe("planThreadUndo snooze restoration", () => {
     ).toBe(false);
     expect(isExpiredSnoozeRestoreFailure(new Error("Network error"), PAST_WAKE)).toBe(true);
   });
+
+  it("restores externalAttention when undoing settlement of a surfaced external chat", () => {
+    expect(
+      planThreadUndo(
+        "settle",
+        {
+          unsettledAt: SNOOZED_AT,
+          source: { externalAttention: true, pendingRuntimeRequest: null },
+        },
+        { now: NOW },
+      ),
+    ).toEqual([
+      { action: "unsettle", restoreUnsettledAt: SNOOZED_AT, restoreExternalAttention: true },
+    ]);
+  });
 });

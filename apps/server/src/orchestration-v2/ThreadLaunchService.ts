@@ -112,6 +112,7 @@ export interface ThreadLaunchInitialMessage {
 
 export interface ThreadLaunchInput {
   readonly automationOrigin?: import("@t3tools/contracts").OrchestrationV2AppThread["automationOrigin"];
+  readonly externalAttention?: boolean;
   readonly runDestination?: CodexCloudDestination;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
@@ -1698,6 +1699,7 @@ const make = Effect.gen(function* () {
               ...(input.automationOrigin === undefined
                 ? {}
                 : { automationOrigin: input.automationOrigin }),
+              ...(input.externalAttention === true ? { externalAttention: true } : {}),
               commandId: input.commandId,
               threadId: candidateThreadId,
               projectId: input.projectId,

@@ -89,6 +89,7 @@ export function fromProjection(
       : scheduledTaskId !== undefined
         ? { automationOrigin: undefined }
         : {}),
+    ...(projection.thread.externalAttention === true ? { externalAttention: true } : {}),
     ...(scheduledTaskId === undefined ? {} : { scheduledTaskId }),
     ...(executionDestination === undefined ? {} : { executionDestination }),
     ...(projection.thread.runDestination === undefined
@@ -126,6 +127,7 @@ export function fromState(state: ShellFeatureState) {
       : state.scheduledTaskId !== undefined
         ? { automationOrigin: undefined }
         : {}),
+    ...(state.thread.externalAttention === true ? { externalAttention: true } : {}),
     ...(state.scheduledTaskId === undefined ? {} : { scheduledTaskId: state.scheduledTaskId }),
     ...(state.executionDestination === undefined
       ? {}
@@ -293,6 +295,7 @@ export function makeSqlFragments(
           AND json_extract(t.payload_json, '$.branchPullRequest') IS NULL
           AND json_type(t.payload_json, '$.issues[0]') IS NULL
           AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'active'
+          AND COALESCE(json_extract(t.payload_json, '$.externalAttention'), 0) = 0
           AND COALESCE(json_extract(t.payload_json, '$.limitRecovery.autoResume'), 0) = 0
           AND NOT EXISTS (
             SELECT 1 FROM scheduled_tasks task WHERE task.thread_id = t.thread_id
