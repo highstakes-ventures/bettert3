@@ -9,6 +9,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { adjacentGroupMembers } from "./threadGroups.ts";
 import {
   createInboxReturnTracker,
   createTimerThreadKeysAtom,
@@ -335,7 +336,7 @@ describe("sortInboxThreadsByReturn", () => {
   });
   const group = { id: "group", name: "Group" };
 
-  it("holds a group at the place its origin had when the group formed", () => {
+  it("orders a group by its latest active thread and lifts it when a member finishes", () => {
     // A move saved before the origin's last return no longer holds.
     const origin = {
       ...thread("origin", false),
@@ -345,21 +346,37 @@ describe("sortInboxThreadsByReturn", () => {
       activeOrderAt: at(10),
       group,
     };
-    const other = { ...thread("other", false), createdAt: at(10) };
+    const other = { ...thread("other", false), createdAt: at(10), group: null };
     const child = { ...thread("child", false), createdAt: at(12), group };
-    const order = (threads: (typeof origin | typeof other)[]) =>
-      sortInboxThreadsByReturn(threads).map((entry) => entry.id);
-    expect(order([origin, other, child])).toEqual(["origin", "child", "other"]);
-    // The origin's next run neither lifts it above a newer row nor drops it to its creation.
-    const newer = { ...thread("newer", false), createdAt: at(13) };
-    expect(order([{ ...origin, latestRun: ran(14) }, other, child, newer])).toEqual([
-      "newer",
+    const order = (threads: (typeof origin | typeof other | typeof child)[]) =>
+      adjacentGroupMembers(sortInboxThreadsByReturn(threads)).map((entry) => entry.id);
+    expect(order([origin, other, child])).toEqual(["child", "origin", "other"]);
+
+    // When a member finishes a later run, it lifts the group above newer ungrouped rows.
+    const newer = { ...thread("newer", false), createdAt: at(13), group: null };
+    const finishedOrigin = { ...origin, latestRun: ran(14) };
+    expect(order([finishedOrigin, other, child, newer])).toEqual([
       "origin",
       "child",
+      "newer",
       "other",
     ]);
-    const idle = { ...origin, id: ThreadId.make("idle"), latestRun: null, activeOrderKey: null };
-    expect(order([idle, other, child])).toEqual(["other", "idle", "child"]);
+
+    // A manual group drag holds until a member returns after the drag.
+    const draggedOrigin = { ...finishedOrigin, activeOrderKey: "ya", activeOrderAt: at(15) };
+    const draggedChild = { ...child, activeOrderKey: "yb", activeOrderAt: at(15) };
+    expect(order([draggedOrigin, other, draggedChild, newer])).toEqual([
+      "newer",
+      "other",
+      "origin",
+      "child",
+    ]);
+    expect(order([draggedOrigin, other, { ...draggedChild, latestRun: ran(16) }, newer])).toEqual([
+      "child",
+      "origin",
+      "newer",
+      "other",
+    ]);
   });
 });
 

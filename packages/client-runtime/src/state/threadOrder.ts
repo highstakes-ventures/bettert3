@@ -136,14 +136,12 @@ function savedOrder(row: OrderRow, section: PendingThreadOrder["section"]) {
   };
 }
 
-/** Each row's sort key. Active keys depend on the row's group, hence the whole list. */
 function sortKeys(
   rows: readonly OrderRow[],
   section: PendingThreadOrder["section"],
-  context: readonly OrderRow[] = rows,
 ): ReadonlyMap<OrderRow, string | null> {
   return section === "active"
-    ? activeSortKeys(rows, undefined, context)
+    ? activeSortKeys(rows)
     : new Map(rows.map((row) => [row, storedKey(row, section)]));
 }
 
@@ -159,9 +157,7 @@ export function createThreadMovePlanner(input: {
     ...(input.allThreads ?? input.ordered).map(
       (row) => [rowId(row), storedKey(row, input.section)] as const,
     ),
-    ...[...sortKeys(input.ordered, input.section, input.allThreads)].map(
-      ([row, key]) => [rowId(row), key] as const,
-    ),
+    ...[...sortKeys(input.ordered, input.section)].map(([row, key]) => [rowId(row), key] as const),
   ]);
   const writableIds = new Set(
     (input.allThreads ?? input.ordered)
@@ -223,7 +219,7 @@ export function computeThreadMoveAvailability(input: {
     keysById.set(id, storedKey(row, input.section));
     if (input.reorderableEnvironmentIds.has(row.environmentId)) writableIds.add(id);
   }
-  for (const [row, key] of sortKeys(rows, input.section, input.allThreads)) {
+  for (const [row, key] of sortKeys(rows, input.section)) {
     keysById.set(rowId(row), key);
   }
   const reservedKeys = new Set<string>();

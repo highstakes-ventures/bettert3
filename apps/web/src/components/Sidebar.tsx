@@ -438,7 +438,6 @@ function deriveSidebarReorderKeys(input: {
   readonly enabled: boolean;
   readonly threads: readonly EnvironmentThreadShell[];
   readonly activeThreads: readonly EnvironmentThreadShell[];
-  readonly visibleThreads: readonly EnvironmentThreadShell[];
   readonly workingShelfEnabled: boolean;
   readonly inboxReturnAt: (thread: EnvironmentThreadShell) => number | undefined;
   readonly draggableThreadKeys: ReadonlySet<string>;
@@ -461,7 +460,6 @@ function deriveSidebarReorderKeys(input: {
   for (const [thread, key] of activeSortKeys(
     input.activeThreads,
     input.workingShelfEnabled ? inboxActiveOrder(input.inboxReturnAt) : undefined,
-    input.visibleThreads,
   )) {
     activeKeysById.set(threadShellKey(thread), key);
   }
@@ -1350,7 +1348,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingThreads,
     snoozedThreads,
     settledThreads,
-    visibleThreads,
     inboxReturnAt,
     workingShelfEnabled,
     snoozeNow,
@@ -2530,7 +2527,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     enabled: dragState !== null,
     threads: listedThreads,
     activeThreads,
-    visibleThreads,
     workingShelfEnabled,
     inboxReturnAt,
     draggableThreadKeys,

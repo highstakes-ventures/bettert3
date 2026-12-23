@@ -919,7 +919,7 @@ describe("pending mobile thread moves", () => {
     expect(layout(saved, null)).toEqual(["B", "A", "C"]);
   });
 
-  it("moves an active group member down past a later member, then lists new members below", () => {
+  it("moves an active group member down past an older member, then lists newer members above", () => {
     const group = { id: "g", name: "Group" };
     const modelSelection = makeRawThreadShell({}).modelSelection;
     const member = (id: string, minute: number) =>
@@ -938,14 +938,13 @@ describe("pending mobile thread moves", () => {
       section: "active",
       reorderableEnvironmentIds: new Set([environmentId]),
     })(`${environmentId}:B`, "down")!;
-    // The server dates each move, so the move does not drag members created before it.
     const saved = rows.map((row) => {
       const moved = assignments.find((a) => a.id === `${row.environmentId}:${row.id}`);
       return moved ? { ...row, activeOrderKey: moved.orderKey, activeOrderAt: NOW } : row;
     });
-    expect(layout(saved, null)).toEqual(["A", "C", "B"]);
+    expect(layout(saved, null)).toEqual(["C", "A", "B"]);
     const later = { ...member("D", 4), createdAt: "2026-06-02T01:00:00.000Z" };
-    expect(layout([...saved, later], null)).toEqual(["A", "C", "B", "D"]);
+    expect(layout([...saved, later], null)).toEqual(["D", "C", "A", "B"]);
   });
 
   it("lists a thread created after a move to the top of Active above the moved thread", () => {
@@ -1390,7 +1389,7 @@ describe("Working section beta", () => {
     }
   });
 
-  it("moves working group members into Working while keeping the group anchored in Active and Pinned", () => {
+  it("moves working group members into Working while ordering Active groups by their latest thread", () => {
     const group = { id: "g", name: "Group" };
     const modelSelection = makeRawThreadShell({}).modelSelection;
     const member = (id: string, createdAt: string, input: Partial<EnvironmentThreadShell> = {}) =>
@@ -1403,7 +1402,6 @@ describe("Working section beta", () => {
     const newer = makeThread({
       id: ThreadId.make("newer"),
       title: "newer",
-      // Created between the origin and its first child: the child must not lift the group past it.
       createdAt: "2026-06-01T09:30:00.000Z",
     });
     const older = makeThread({
@@ -1425,7 +1423,7 @@ describe("Working section beta", () => {
       workingShelfExpanded: true,
     });
     expect(whileWorking.workingCount).toBe(1);
-    expect(ids(whileWorking)).toEqual(["newer", "origin", "remote", "older", "child"]);
+    expect(ids(whileWorking)).toEqual(["remote", "origin", "newer", "older", "child"]);
     expect(whileWorking.items.at(-1)?.outline?.heading).toBe("Group  ·  1");
 
     const waitingChild = {
@@ -1439,7 +1437,7 @@ describe("Working section beta", () => {
     });
     expect(whileWaiting.timerCount).toBe(1);
     expect(whileWaiting.workingCount).toBe(0);
-    expect(ids(whileWaiting)).toEqual(["newer", "origin", "remote", "older", "child"]);
+    expect(ids(whileWaiting)).toEqual(["remote", "origin", "newer", "older", "child"]);
     expect(whileWaiting.items.at(-1)?.outline?.heading).toBe("Group  ·  1");
 
     const returnPhases = [
@@ -1449,18 +1447,24 @@ describe("Working section beta", () => {
     for (const phase of returnPhases) {
       const layout = build({ threads: [older, { ...child, ...phase }, newer, remote, origin] });
       expect(layout.workingCount).toBe(0);
-      expect(ids(layout)).toEqual(["newer", "origin", "child", "remote", "older"]);
+      expect(ids(layout)).toEqual(["child", "remote", "origin", "newer", "older"]);
     }
     const listed = build({
       threads: [older, child, newer, remote, origin, member("latest", NOW)],
     });
-    expect(ids(listed)).toEqual(["newer", "origin", "child", "remote", "latest", "older"]);
-    expect(listed.items[1]?.outline?.differences).toMatchObject({ environment: true });
-    // A settled origin still holds the group's place.
+    expect(ids(listed)).toEqual(["latest", "remote", "child", "origin", "newer", "older"]);
+    expect(listed.items[0]?.outline?.differences).toMatchObject({ environment: true });
+    // Settling newer members drops the group to its remaining latest active thread.
     const settled = build({
-      threads: [older, child, newer, remote, { ...origin, settledOverride: "settled" }],
+      threads: [
+        older,
+        { ...child, settledOverride: "settled" },
+        newer,
+        { ...remote, settledOverride: "settled" },
+        origin,
+      ],
     });
-    expect(ids(settled).slice(0, 4)).toEqual(["newer", "child", "remote", "older"]);
+    expect(ids(settled).slice(0, 3)).toEqual(["newer", "origin", "older"]);
     // A pin keeps the whole group in Pinned, including working members.
     const pinnedGroup = build({
       threads: [older, workingChild, newer, { ...origin, pinnedAt: NOW }],

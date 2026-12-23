@@ -201,39 +201,40 @@ describe("sortActiveThreadsByOrderKey", () => {
     ).toEqual(["brand-new", "newer", "arranged", "older", "saved"]);
   });
 
-  it("keeps moves inside a group when the group's first member settles", () => {
+  it("orders active group members newest first and keeps manual moves when a member settles", () => {
     const group = { id: "g", name: "G" };
     const at = (day: number) => `2026-06-0${day}T09:00:00.000Z`;
     const a = { id: "a", createdAt: at(1), group };
     const b = { id: "b", createdAt: at(2), group };
     const c = { id: "c", createdAt: at(3), group };
     const d = { id: "d", createdAt: at(4), group };
+    expect(sortActiveThreadsByOrderKey([a, b, c, d]).map((thread) => thread.id)).toEqual([
+      "d",
+      "c",
+      "b",
+      "a",
+    ]);
     const listed = activeSortKeys([a, b, c, d]);
     const movedB = {
       ...b,
-      activeOrderKey: pinOrderKeyBetween(null, listed.get(a)!)!,
+      activeOrderKey: pinOrderKeyBetween(null, listed.get(d)!)!,
       activeOrderAt: at(8),
     };
-    const movedD = {
-      ...d,
-      activeOrderKey: pinOrderKeyBetween(movedB.activeOrderKey, listed.get(a)!)!,
+    const movedA = {
+      ...a,
+      activeOrderKey: pinOrderKeyBetween(movedB.activeOrderKey, listed.get(d)!)!,
       activeOrderAt: at(8),
     };
-    expect(sortActiveThreadsByOrderKey([a, movedB, c, movedD]).map((thread) => thread.id)).toEqual([
+    expect(sortActiveThreadsByOrderKey([movedA, movedB, c, d]).map((thread) => thread.id)).toEqual([
       "b",
+      "a",
       "d",
+      "c",
+    ]);
+    expect(sortActiveThreadsByOrderKey([movedA, movedB, c]).map((thread) => thread.id)).toEqual([
+      "b",
       "a",
       "c",
     ]);
-
-    const settledA = { ...a, settledOverride: "settled" as const };
-    expect(
-      sortActiveThreadsByOrderKey([movedB, c, movedD], undefined, [
-        settledA,
-        movedB,
-        c,
-        movedD,
-      ]).map((thread) => thread.id),
-    ).toEqual(["b", "d", "c"]);
   });
 });

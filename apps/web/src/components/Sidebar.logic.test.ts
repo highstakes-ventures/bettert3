@@ -1635,7 +1635,7 @@ describe("resolveScopedNewThreadProjectRef", () => {
 });
 
 describe("applySidebarThreadDrop", () => {
-  it("settling a group origin dragged below another group keeps the group below it", () => {
+  it("positions a group by its latest active member even if an older member was dragged below", () => {
     const groupA = { id: "a", name: "A" };
     const groupB = { id: "b", name: "B" };
     const lifecycle = {
@@ -1649,7 +1649,6 @@ describe("applySidebarThreadDrop", () => {
       unsettledAt: null,
     };
     const b1 = { ...lifecycle, id: "b1", createdAt: "2026-06-02T09:00:00.000Z", group: groupB };
-    // Reopened after B formed, then its heading was dragged below B.
     const a1 = {
       ...lifecycle,
       id: "a1",
@@ -1661,17 +1660,15 @@ describe("applySidebarThreadDrop", () => {
       group: groupA,
     };
     const a2 = { ...lifecycle, id: "a2", createdAt: "2026-06-05T09:00:00.000Z", group: groupA };
-    expect(sortActiveThreadsByOrderKey([a1, b1, a2]).map((thread) => thread.id)).toEqual([
-      "b1",
-      "a1",
-      "a2",
-    ]);
+    expect(
+      adjacentGroupMembers(sortActiveThreadsByOrderKey([a1, b1, a2])).map((thread) => thread.id),
+    ).toEqual(["a2", "a1", "b1"]);
 
     const settled = applySidebarThreadDrop(a1, "settled", "2026-06-06T09:00:00.000Z");
+    expect(settled.settledOverride).toBe("settled");
+    expect(settled.settledAt).toBe("2026-06-06T09:00:00.000Z");
     expect(
-      sortActiveThreadsByOrderKey([b1, a2], undefined, [settled, b1, a2]).map(
-        (thread) => thread.id,
-      ),
-    ).toEqual(["b1", "a2"]);
+      adjacentGroupMembers(sortActiveThreadsByOrderKey([b1, a2])).map((thread) => thread.id),
+    ).toEqual(["a2", "b1"]);
   });
 });

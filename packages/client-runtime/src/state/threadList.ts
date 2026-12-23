@@ -257,8 +257,8 @@ export function partitionThreadList<T extends PartitionableThread>(
     ? sortWorkingThreadsBySend(active)
     : adjacentGroupMembers(
         workingShelfEnabled
-          ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
-          : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
+          ? sortInboxThreadsByReturn(active, input.inboxReturnAt)
+          : sortActiveThreadsByOrderKey(active),
       );
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working));
   const snoozedThreads = adjacentGroupMembers(sortSnoozedThreads(snoozed));

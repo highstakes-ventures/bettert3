@@ -3,6 +3,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   sortInboxThreadsByReturn,
@@ -230,7 +231,9 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       active: boringSidebarEnabled
         ? sortWorkingThreadsBySend(active)
         : workingShelfEnabled
-          ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
+          ? adjacentGroupMembers(
+              sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt),
+            )
           : active,
       snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
       settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
