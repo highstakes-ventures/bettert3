@@ -90,4 +90,36 @@ describe("resolveUserMessagePresentation", () => {
       }),
     ).toEqual({ text: "Why?", attribution: "guest", scheduledTaskId: undefined, guestName: "Sam" });
   });
+
+  it("attributes system-created and Factory-dispatched user-role messages to automation", () => {
+    const prompt = "Resume the interrupted assignment for REL-20261222-122032.";
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "system",
+        creationSource: "server",
+        text: prompt,
+      }),
+    ).toEqual({ text: prompt, attribution: "automation", scheduledTaskId: undefined });
+
+    expect(
+      resolveUserMessagePresentation({
+        id: "factory-msg-f5ee1bf0-897f-441c-95ba-1cb5f111d079",
+        role: "user",
+        createdBy: "user",
+        creationSource: "server",
+        text: prompt,
+      }),
+    ).toEqual({ text: prompt, attribution: "automation", scheduledTaskId: undefined });
+
+    expect(
+      resolveUserMessagePresentation({
+        id: "user-msg-1",
+        role: "user",
+        createdBy: "user",
+        creationSource: "web",
+        text: "stop this release",
+      }),
+    ).toEqual({ text: "stop this release", attribution: null, scheduledTaskId: undefined });
+  });
 });

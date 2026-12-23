@@ -37,6 +37,7 @@ export const IDLE_COMPACTION_TITLES = {
 
 const LEGACY_AUTOMATION_PREFIX = /^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/;
 const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:(.+):\d+:(?:scheduled|manual)$/;
+const FACTORY_MESSAGE_ID_PREFIX = "factory-msg-";
 
 /** A recording shown as a player already has a visible attachment. Hide its inline file reference. */
 export function withoutVoiceReferences(
@@ -181,9 +182,17 @@ export function resolveUserMessagePresentation(message: {
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
+  const text = isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text;
+  if (message.createdBy === "system" || message.id?.startsWith(FACTORY_MESSAGE_ID_PREFIX)) {
+    return {
+      text,
+      attribution: "automation",
+      scheduledTaskId: undefined,
+    };
+  }
   return {
     // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text,
     attribution:
       message.createdBy !== "agent"
         ? null

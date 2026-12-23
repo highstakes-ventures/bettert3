@@ -501,7 +501,7 @@ function AutomationMessageRow({
       ) : null}
       <div
         className={cn(
-          "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground",
+          "min-w-0 max-w-[80%] rounded-2xl border border-automated-border bg-automated-surface text-message-foreground",
           BUBBLE_CHIP_CLASS_NAME,
           expanded && "w-full",
         )}
@@ -598,10 +598,10 @@ export function FoldedMessageHeader(props: {
       onClick={props.onToggle}
       className="flex w-full min-w-0 items-center gap-1.5 rounded-2xl px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring"
     >
-      <Icon className="size-4 shrink-0 stroke-2 text-muted-foreground" />
+      <Icon className="size-4 shrink-0 stroke-2 text-automated-foreground" />
       <span
         className={cn(
-          "shrink-0 text-muted-foreground",
+          "shrink-0 font-medium text-automated-foreground",
           props.fitLabel !== true && "max-w-1/2 truncate",
         )}
       >
@@ -1140,7 +1140,7 @@ function UserTimelineRow({
     >
       {userMessage.attribution === "t3code" ? (
         <p
-          className="me-1 text-2xs text-muted-foreground/70"
+          className="me-1 text-2xs font-medium text-automated-foreground"
           data-user-message-attribution="t3code"
         >
           <T>Sent by T3 Code</T>
@@ -1188,7 +1188,12 @@ function UserTimelineRow({
           BUBBLE_CHIP_CLASS_NAME,
           userMessage.attribution === "guest"
             ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
+            : userMessage.attribution === "t3code" || userMessage.attribution === "agent"
+              ? !mediaOnly &&
+                !fileCardsOnly &&
+                !audioOnly &&
+                "border border-automated-border bg-automated-surface"
+              : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
         )}

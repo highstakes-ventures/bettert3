@@ -274,6 +274,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-guest: var(--guest);
   --color-guest-foreground: var(--guest-foreground);
   --color-guest-surface: var(--guest-surface);
+  --color-automated: var(--automated);
+  --color-automated-foreground: var(--automated-foreground);
+  --color-automated-surface: var(--automated-surface);
+  --color-automated-border: var(--automated-border);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--contrast-ring);
   --color-input: var(--contrast-input);
@@ -1293,6 +1297,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --guest: var(--color-fuchsia-500);
   --guest-foreground: var(--color-fuchsia-600);
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
+  /* Messages sent automatically (Factory, schedules, T3 Code, or another agent). */
+  --automated: var(--color-amber-500);
+  --automated-foreground: var(--color-amber-700);
+  --automated-surface: color-mix(in srgb, var(--automated) 14%, var(--message-surface));
+  --automated-border: color-mix(in srgb, var(--automated) 30%, transparent);
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
   --warning: var(--color-amber-500);
@@ -1349,6 +1358,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
     --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
     --guest-foreground: var(--color-fuchsia-300);
+    --automated-foreground: var(--color-amber-300);
+    --automated-surface: color-mix(in srgb, var(--automated) 15%, var(--message-surface));
+    --automated-border: color-mix(in srgb, var(--automated) 32%, transparent);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);

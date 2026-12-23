@@ -639,7 +639,7 @@ function QueuedMessage(props: {
   return (
     <>
       {attribution === "t3code" ? (
-        <p className="me-1 text-2xs text-muted-foreground/70">
+        <p className="me-1 text-2xs font-medium text-automated-foreground">
           <T>Sent by T3 Code</T>
         </p>
       ) : null}
@@ -654,7 +654,9 @@ function QueuedMessage(props: {
             ? "border-primary/60 text-foreground"
             : attribution === "guest"
               ? "border-guest/50 text-muted-foreground"
-              : "border-muted-foreground/40 text-muted-foreground",
+              : attribution === "automation" || attribution === "agent" || attribution === "t3code"
+                ? "border-automated/50 bg-automated-surface/50 text-muted-foreground"
+                : "border-muted-foreground/40 text-muted-foreground",
           fold === null && "px-3 py-2",
           fold !== null && expanded && "w-full",
         )}
