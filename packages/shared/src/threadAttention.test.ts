@@ -78,4 +78,22 @@ describe("automatic chat attention", () => {
       }),
     ).toBe(true);
   });
+  it("surfaces failed automatic chats until settled or recovered", () => {
+    const failed = { ...independent, status: "failed" as const, settledOverride: null };
+    expect(threadNeedsUserAttention(failed)).toBe(true);
+    expect(isAutomaticThread(failed)).toBe(false);
+    expect(failed.automationOrigin).toBe("external");
+
+    const settled = { ...failed, settledOverride: "settled" as const };
+    expect(threadNeedsUserAttention(settled)).toBe(false);
+    expect(isAutomaticThread(settled)).toBe(true);
+
+    const running = { ...failed, status: "running" as const };
+    expect(threadNeedsUserAttention(running)).toBe(false);
+    expect(isAutomaticThread(running)).toBe(true);
+
+    const completed = { ...failed, status: "completed" as const };
+    expect(threadNeedsUserAttention(completed)).toBe(false);
+    expect(isAutomaticThread(completed)).toBe(true);
+  });
 });

@@ -5298,7 +5298,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               archiveWorkOnly: true,
               omitSettledSubagents: true,
               runtimeRequestStatuses: ["pending"],
-              turnItemTypes: ["command_execution", "approval_request", "user_input_request", "error"],
+              turnItemTypes: [
+                "command_execution",
+                "approval_request",
+                "user_input_request",
+                "error",
+              ],
               turnItemStatuses: ["pending", "running", "waiting"],
             },
           )
@@ -6102,6 +6107,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
+            ...(command.clearAutomationOrigin === true ? { automationOrigin: undefined } : {}),
             updatedAt: now,
           };
         }

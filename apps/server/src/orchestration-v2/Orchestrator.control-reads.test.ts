@@ -3919,3 +3919,46 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect("clears automationOrigin via thread.metadata.update without creating a run", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:clear-automation-origin");
+
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-clear-automation-origin"),
+      threadId,
+      projectId: ProjectId.make("project:clear-automation-origin"),
+      title: "Escalated automatic chat",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "system",
+      creationSource: "server",
+      automationOrigin: "external",
+    });
+
+    assert.equal(
+      (yield* projections.getThreadProjection(threadId)).thread.automationOrigin,
+      "external",
+    );
+    assert.equal((yield* projections.getThreadShell(threadId))?.automationOrigin, "external");
+
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("update-clear-automation-origin"),
+      threadId,
+      clearAutomationOrigin: true,
+    });
+
+    const projection = yield* projections.getThreadProjection(threadId);
+    const shell = yield* projections.getThreadShell(threadId);
+    assert.equal(projection.thread.automationOrigin, undefined);
+    assert.equal(shell?.automationOrigin, undefined);
+    assert.deepEqual(projection.runs, []);
+  }).pipe(Effect.provide(layerTest)),
+);

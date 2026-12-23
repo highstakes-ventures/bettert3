@@ -9,13 +9,17 @@ type ThreadAttentionSource = Partial<
     | "runDestination"
     | "pendingRuntimeRequest"
     | "hasEmailReview"
+    | "status"
+    | "settledOverride"
   >
 >;
 
 export function threadNeedsUserAttention(thread: ThreadAttentionSource): boolean {
   return (
     thread.hasEmailReview === true ||
-    (thread.pendingRuntimeRequest != null && thread.pendingRuntimeRequest.kind !== "auth_refresh")
+    (thread.pendingRuntimeRequest != null &&
+      thread.pendingRuntimeRequest.kind !== "auth_refresh") ||
+    (thread.status === "failed" && thread.settledOverride !== "settled")
   );
 }
 
