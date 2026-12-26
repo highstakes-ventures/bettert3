@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   ProjectId,
   ProviderInstanceId,
+  RunId,
   RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
@@ -141,6 +142,63 @@ describe("isAutoSettlementCandidate", () => {
         NOW_MS,
       ),
     ).toBe(true);
+  });
+
+  it("readies completed automatic chats only after the idle grace period and keeps attention-needing ones open", () => {
+    const automatic = shell({
+      createdBy: "system",
+      automationOrigin: "external",
+      status: "completed",
+      latestRunId: RunId.make("run-1"),
+      latestRunCompletedAt: at(-ThreadSettlementService.AUTOMATIC_AUTO_SETTLE_GRACE_MS),
+    });
+    expect(ThreadSettlementService.isAutomaticThreadReadyToSettle(automatic, NOW_MS)).toBe(true);
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(
+        { ...automatic, automationOrigin: "t3" },
+        NOW_MS,
+      ),
+    ).toBe(true);
+    // Multi-turn automations keep their worktree during the brief post-run grace period.
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(
+        {
+          ...automatic,
+          latestRunCompletedAt: at(-ThreadSettlementService.AUTOMATIC_AUTO_SETTLE_GRACE_MS + 1_000),
+        },
+        NOW_MS,
+      ),
+    ).toBe(false);
+    // Fresh automatic threads with no finished run do not settle before their first turn.
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(
+        { ...automatic, status: "idle", latestRunId: null, latestRunCompletedAt: null },
+        NOW_MS,
+      ),
+    ).toBe(false);
+    // Human chats and attention-needing or explicitly active automatic chats stay unsettled.
+    for (const kept of [
+      { ...automatic, createdBy: "user" as const, automationOrigin: undefined },
+      { ...automatic, status: "failed" as const },
+      { ...automatic, hasEmailReview: true },
+      { ...automatic, externalAttention: true },
+      {
+        ...automatic,
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("req-1"),
+          kind: "user_input" as const,
+          createdAt: at(-DAY_MS),
+        },
+      },
+      { ...automatic, settledOverride: "active" as const },
+      { ...automatic, snoozedAt: at(-DAY_MS), snoozedUntil: at(60_000) },
+      {
+        ...automatic,
+        lastSnoozeWakeAt: at(-ThreadSettlementService.AUTOMATIC_AUTO_SETTLE_GRACE_MS + 1_000),
+      },
+    ]) {
+      expect(ThreadSettlementService.isAutomaticThreadReadyToSettle(kept, NOW_MS)).toBe(false);
+    }
   });
 
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {

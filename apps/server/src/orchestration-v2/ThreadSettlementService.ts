@@ -5,6 +5,7 @@ import {
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveProjectScripts, settleProjectScript } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { isAutomaticThread } from "@t3tools/shared/threadAttention";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   CommandId,
@@ -60,6 +61,8 @@ import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor
 type SettlementPullRequest = Pick<ThreadPullRequestSnapshot, "state" | "closedAt" | "mergedAt">;
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
+// Wait briefly after an automatic run ends so multi-turn orchestrators can send a follow-up before worktree teardown.
+export const AUTOMATIC_AUTO_SETTLE_GRACE_MS = 5 * 60 * 1_000;
 const SETTLE_SCRIPT_SLOT_TIMEOUT = "5 minutes";
 
 function toMillis(value: DateTime.Utc | null | undefined): number | null {
@@ -75,7 +78,16 @@ function latestMillis(values: ReadonlyArray<number | null>): number | null {
   return latest;
 }
 
-function threadActivityAtMs(thread: ProjectionStore.ProjectionSettlementCandidate): number {
+function threadActivityAtMs(
+  thread: Pick<
+    ProjectionStore.ProjectionSettlementCandidate,
+    | "createdAt"
+    | "latestUserMessageAt"
+    | "latestRunRequestedAt"
+    | "latestRunStartedAt"
+    | "latestRunCompletedAt"
+  >,
+): number {
   return (
     latestMillis([
       toMillis(thread.latestUserMessageAt),
@@ -250,6 +262,22 @@ export function isAutoSettlementCandidate(
 
 export const isSnoozed = ProjectionStore.isSnoozed;
 
+export function isAutomaticThreadReadyToSettle(
+  thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">,
+  nowMs: number,
+): boolean {
+  if (!isAutoSettlementCandidate(thread, nowMs)) return false;
+  if (!isAutomaticThread(thread)) return false;
+  if (isSnoozed(thread, nowMs)) return false;
+  if (thread.latestRunId === null || thread.status === "idle") return false;
+  const activityAtMs = threadActivityAtMs(thread);
+  const snoozedUntilMs = toMillis(thread.snoozedUntil);
+  const timerWakeAtMs = snoozedUntilMs !== null && snoozedUntilMs <= nowMs ? snoozedUntilMs : null;
+  const idleSinceMs =
+    latestMillis([activityAtMs, toMillis(thread.lastSnoozeWakeAt), timerWakeAtMs]) ?? activityAtMs;
+  return nowMs - idleSinceMs >= AUTOMATIC_AUTO_SETTLE_GRACE_MS;
+}
+
 /**
  * Another open thread in the worktree may still need what a settle script tears down, so only the
  * last one to leave runs it. Children that leave cleanup to a parent there, archived or not, don't
@@ -409,7 +437,7 @@ export const make = Effect.gen(function* () {
     // Consume before any yield; a completion that arrives during this sweep queues a rerun.
     const completedRunId = threadId === undefined ? undefined : completedRunIds.get(threadId);
     if (threadId !== undefined) completedRunIds.delete(threadId);
-    const settlesWithoutTimer = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
+    const settlesImmediately = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
       isDelegatedAppThread(thread) ||
       (thread.latestRunQuiet === true && thread.latestRunId === completedRunId);
     // A thread that is not a candidate now (still running) must not keep a merged PR's quiet entry.
@@ -420,6 +448,8 @@ export const make = Effect.gen(function* () {
     if (threads.length === 0) return;
     let projectShells = threadId === undefined ? yield* projectStore.listShells() : [];
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const settlesWithoutTimer = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
+      settlesImmediately(thread) || isAutomaticThreadReadyToSettle(thread, nowMs);
     for (const [key, readAtMs] of quietOpenReadAt) {
       if (nowMs - readAtMs >= QUIET_SYNC_INTERVAL_MS) quietOpenReadAt.delete(key);
     }
@@ -435,6 +465,12 @@ export const make = Effect.gen(function* () {
       function* (thread: (typeof candidates)[number], pullRequest: SettlementPullRequest | null) {
         if (settlesWithoutTimer(thread)) {
           if (isSnoozed(thread, nowMs)) return null;
+          if (!settlesImmediately(thread)) {
+            const { tasks } = yield* scheduledTasks.list();
+            if (tasks.some((task) => scheduledTaskKeepsThreadWaiting(task, thread.id))) {
+              return null;
+            }
+          }
           if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
           // The store returns a subagent once its parent is done, or once its own run ended and
           // the parent holds its result. A task delegated from a linked environment has no parent

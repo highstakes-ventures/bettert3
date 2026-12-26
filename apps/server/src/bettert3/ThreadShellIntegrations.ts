@@ -161,12 +161,16 @@ export const stateFromRow = Effect.fnUntraced(function* (
   };
 });
 
-export function settlementFieldsFromRow(row: SettlementIntegrationColumns) {
+export function settlementFieldsFromRow(
+  row: SettlementIntegrationColumns,
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem> = [],
+) {
   return {
     latestUserAuthoredMessageAt:
       row.latest_user_authored_message_at === null
         ? null
         : DateTime.makeUnsafe(row.latest_user_authored_message_at),
+    ...(hasEmailReview(turnItems) ? { hasEmailReview: true as const } : {}),
   };
 }
 

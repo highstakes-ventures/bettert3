@@ -279,6 +279,10 @@ export type ProjectionSettlementCandidate = Pick<
   | "createdAt"
   | "updatedAt"
   | "archivedAt"
+  | "createdBy"
+  | "automationOrigin"
+  | "runDestination"
+  | "hasEmailReview"
   | "settledOverride"
   | "externalAttention"
   | "pinnedAt"
@@ -12433,6 +12437,7 @@ ${integrations.settlementColumns}
                 const status = shellStatusFromStoredRunStatus(row.latest_run_status);
                 const latestRunId =
                   row.latest_run_id === null ? null : RunId.make(row.latest_run_id);
+                const turnItems = pendingTurnItemsByThreadId.get(thread.id) ?? [];
                 return {
                   ...thread,
                   pinnedAt: thread.pinnedAt ?? null,
@@ -12463,7 +12468,7 @@ ${integrations.settlementColumns}
                     row.latest_resuming_message_at === null
                       ? null
                       : DateTime.makeUnsafe(row.latest_resuming_message_at),
-                  ...ThreadShellIntegrations.settlementFieldsFromRow(row),
+                  ...ThreadShellIntegrations.settlementFieldsFromRow(row, turnItems),
                   activityRunStatus: null,
                   activityRunStartedAt: null,
                   pendingRuntimeRequest: null,
@@ -12474,7 +12479,7 @@ ${integrations.settlementColumns}
                         ? null
                         : { id: latestRunId, ordinal: 0, status },
                     providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
-                    turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
+                    turnItems,
                     activeProviderThreadId: thread.activeProviderThreadId,
                     hasActiveRun: false,
                     pullRequests: thread.pullRequests,

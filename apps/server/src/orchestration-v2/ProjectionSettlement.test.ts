@@ -24,7 +24,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { isAutoSettlementCandidate, resolveAutoSettlementAt } from "./ThreadSettlementService.ts";
+import {
+  isAutoSettlementCandidate,
+  isAutomaticThreadReadyToSettle,
+  resolveAutoSettlementAt,
+} from "./ThreadSettlementService.ts";
 
 const layerSql = ProjectionStore.layer.pipe(
   Layer.provide(NodeCrypto.layerDigest),
@@ -689,5 +693,91 @@ it.effect("sql: settlement candidate sweep walks active shell index without temp
       single.map((thread) => thread.id),
       [newer],
     );
+  }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect("sql: settlement candidates carry automatic origin and active email reviews", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const automatic = yield* createThread("automatic-done", {
+      createdBy: "system",
+      automationOrigin: "external",
+    });
+    yield* createRun(automatic, "completed");
+
+    const emailReview = yield* createThread("automatic-email-review", {
+      createdBy: "system",
+      automationOrigin: "external",
+    });
+    const reviewRun = yield* createRun(emailReview, "completed");
+    yield* store.apply({
+      id: EventId.make("event:settlement:email-review-item"),
+      type: "turn-item.updated",
+      threadId: emailReview,
+      runId: reviewRun,
+      occurredAt: old,
+      payload: {
+        id: TurnItemId.make("item:settlement:email-review"),
+        threadId: emailReview,
+        runId: reviewRun,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        type: "dynamic_tool",
+        status: "completed",
+        title: null,
+        toolName: "t3-code.pai_publish_email_items",
+        input: null,
+        output: { published: 1, paiWidget: { reportId: "a".repeat(64) } },
+        startedAt: old,
+        completedAt: old,
+        updatedAt: old,
+      },
+    });
+
+    const rolledBackReview = yield* createThread("automatic-rolled-back-review", {
+      createdBy: "system",
+      automationOrigin: "external",
+    });
+    const rolledBackRun = yield* createRun(rolledBackReview, "rolled_back");
+    yield* store.apply({
+      id: EventId.make("event:settlement:rolled-back-review-item"),
+      type: "turn-item.updated",
+      threadId: rolledBackReview,
+      runId: rolledBackRun,
+      occurredAt: old,
+      payload: {
+        id: TurnItemId.make("item:settlement:rolled-back-review"),
+        threadId: rolledBackReview,
+        runId: rolledBackRun,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        type: "dynamic_tool",
+        status: "completed",
+        title: null,
+        toolName: "t3-code.pai_publish_email_items",
+        input: null,
+        output: { published: 1, paiWidget: { reportId: "b".repeat(64) } },
+        startedAt: old,
+        completedAt: old,
+        updatedAt: old,
+      },
+    });
+
+    const candidates = yield* store.getSettlementCandidates();
+    const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+    const nowMs = DateTime.toEpochMillis(now);
+    assert.isTrue(isAutomaticThreadReadyToSettle(byId.get(automatic)!, nowMs));
+    assert.isTrue(byId.get(emailReview)?.hasEmailReview);
+    assert.isFalse(isAutomaticThreadReadyToSettle(byId.get(emailReview)!, nowMs));
+    assert.isNotTrue(byId.get(rolledBackReview)?.hasEmailReview);
+    assert.isTrue(isAutomaticThreadReadyToSettle(byId.get(rolledBackReview)!, nowMs));
   }).pipe(Effect.provide(layerSql)),
 );
