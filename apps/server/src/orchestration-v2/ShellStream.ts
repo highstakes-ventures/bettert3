@@ -20,6 +20,11 @@ import {
   OrchestrationProjectShell as ProjectShellSchema,
 } from "@t3tools/contracts";
 import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
+import {
+  isBackgroundAutomaticThread,
+  threadNeedsUserAttention,
+  type ThreadAttentionSource,
+} from "@t3tools/shared/threadAttention";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a synchronous digest of a few project rows.
 import * as NodeCrypto from "node:crypto";
@@ -210,7 +215,67 @@ function buildActiveShellSnapshot(input: {
 type ShellTrimRow = Pick<
   OrchestrationV2ThreadShell,
   "id" | "projectId" | "lineage" | "settledOverride" | "settledAt"
-> & { readonly hasRemoteTasks?: boolean; readonly awaitingRefinement?: boolean };
+> &
+  ThreadAttentionSource & {
+    readonly hasRemoteTasks?: boolean | undefined;
+    readonly awaitingRefinement?: boolean | undefined;
+    readonly isBackgroundAutomatic?: boolean | undefined;
+    readonly pendingBackgroundTasks?:
+      | ReadonlyArray<{ readonly needsUserAction?: boolean | undefined }>
+      | undefined;
+  };
+
+function threadHasPendingUserWait(
+  thread: ThreadAttentionSource & {
+    readonly pendingBackgroundTasks?:
+      | ReadonlyArray<{ readonly needsUserAction?: boolean | undefined }>
+      | undefined;
+  },
+): boolean {
+  return (
+    threadNeedsUserAttention(thread) ||
+    (thread.pendingBackgroundTasks?.some((task) => task.needsUserAction === true) ?? false)
+  );
+}
+
+function hiddenAutomaticRootIdsFromRows(rows: ReadonlyArray<ShellTrimRow>): Set<ThreadId> {
+  const rootsWithAttentionChild = new Set<string>();
+  for (const row of rows) {
+    if (!isListedThreadLineage(row.lineage) && threadHasPendingUserWait(row)) {
+      rootsWithAttentionChild.add(row.lineage.rootThreadId);
+    }
+  }
+  const hidden = new Set<ThreadId>();
+  for (const row of rows) {
+    if (!isListedThreadLineage(row.lineage) || rootsWithAttentionChild.has(row.id)) continue;
+    if (row.isBackgroundAutomatic === true || isBackgroundAutomaticThread(row)) {
+      hidden.add(row.id);
+    }
+  }
+  return hidden;
+}
+
+/**
+ * Excludes unattended background automatic threads (and their non-attention children) from the
+ * human shell audience while keeping any automatic family whose root or descendant needs user action.
+ */
+export function omitBackgroundAutomaticShells(threads: ReadonlyArray<OrchestrationV2ThreadShell>): {
+  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly hiddenAutomaticRootIds: ReadonlySet<ThreadId>;
+} {
+  const hiddenAutomaticRootIds = hiddenAutomaticRootIdsFromRows(threads);
+  if (hiddenAutomaticRootIds.size === 0) {
+    return { threads, hiddenAutomaticRootIds };
+  }
+  return {
+    threads: threads.filter(
+      (thread) =>
+        !hiddenAutomaticRootIds.has(thread.id) &&
+        !hiddenAutomaticRootIds.has(thread.lineage.rootThreadId),
+    ),
+    hiddenAutomaticRootIds,
+  };
+}
 
 /**
  * What a subscriber's trims read across every active row. Computed from full shells or from the
@@ -218,6 +283,7 @@ type ShellTrimRow = Pick<
  */
 interface ShellTrimFacts {
   readonly subagentThreadIds: Set<string>;
+  readonly hiddenAutomaticRootIds: ReadonlySet<ThreadId>;
   /** Only the store's index knows these; shells alone leave it empty. */
   readonly remoteTaskParentIds: ReadonlySet<string>;
   /**
@@ -233,14 +299,23 @@ interface ShellTrimFacts {
 const NEWEST_SETTLED_KEPT = 25;
 
 function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
+  const hiddenAutomaticRootIds = hiddenAutomaticRootIdsFromRows(rows);
   const subagentParentIds = new Set<string>();
   const subagentThreadIds = new Set<string>();
   const remoteTaskParentIds = new Set<string>();
   const settledTimes: Array<number> = [];
   for (const row of rows) {
-    if (row.hasRemoteTasks === true) remoteTaskParentIds.add(row.id);
     if (row.lineage.relationshipToParent === "subagent") {
       subagentThreadIds.add(row.id);
+    }
+    if (
+      hiddenAutomaticRootIds.has(row.id) ||
+      hiddenAutomaticRootIds.has(row.lineage.rootThreadId)
+    ) {
+      continue;
+    }
+    if (row.hasRemoteTasks === true) remoteTaskParentIds.add(row.id);
+    if (row.lineage.relationshipToParent === "subagent") {
       if (row.lineage.parentThreadId) subagentParentIds.add(row.lineage.parentThreadId);
     } else if (
       isListedThreadLineage(row.lineage) &&
@@ -257,6 +332,12 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   const nestedSubagentAncestorIds = new Set<string>();
   for (const row of rows) {
     if (
+      hiddenAutomaticRootIds.has(row.id) ||
+      hiddenAutomaticRootIds.has(row.lineage.rootThreadId)
+    ) {
+      continue;
+    }
+    if (
       olderSettledBeforeMs !== undefined &&
       isOlderSettledThreadShell(row, olderSettledBeforeMs)
     ) {
@@ -269,6 +350,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   }
   return {
     subagentThreadIds,
+    hiddenAutomaticRootIds,
     remoteTaskParentIds,
     nestedSubagentAncestorIds,
     olderSettledBeforeMs,
@@ -391,7 +473,8 @@ export function omitOlderSettledShells(input: {
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly olderSettled: OrchestrationV2OlderSettledThreads;
 } {
-  return omitOlderSettledShellsWith(input, shellTrimFacts(input.threads));
+  const { threads } = omitBackgroundAutomaticShells(input.threads);
+  return omitOlderSettledShellsWith({ ...input, threads }, shellTrimFacts(threads));
 }
 
 interface ShellSubscriberOptions {
@@ -403,16 +486,29 @@ function trimShellSnapshot(
   base: OrchestrationV2ShellSnapshot,
   facts: ShellTrimFacts,
   options: ShellSubscriberOptions & { readonly now: DateTime.Utc },
-): OrchestrationV2ShellSnapshot {
+): {
+  readonly snapshot: OrchestrationV2ShellSnapshot;
+  readonly hiddenAutomaticRootIds: ReadonlySet<ThreadId>;
+} {
+  const background = omitBackgroundAutomaticShells(base.threads);
+  const hiddenAutomaticRootIds =
+    background.hiddenAutomaticRootIds.size === 0
+      ? facts.hiddenAutomaticRootIds
+      : new Set([...facts.hiddenAutomaticRootIds, ...background.hiddenAutomaticRootIds]);
   const threads = options.omitIdleSubagents
-    ? omitIdleSubagentShellsWith(base.threads, facts)
-    : base.threads;
-  if (!options.omitOlderSettled) return { ...base, threads };
+    ? omitIdleSubagentShellsWith(background.threads, facts)
+    : background.threads;
+  if (!options.omitOlderSettled) {
+    return { snapshot: { ...base, threads }, hiddenAutomaticRootIds };
+  }
   const older = omitOlderSettledShellsWith(
     { threads, snapshotSequence: base.snapshotSequence, now: options.now },
     facts,
   );
-  return { ...base, threads: older.threads, olderSettled: older.olderSettled };
+  return {
+    snapshot: { ...base, threads: older.threads, olderSettled: older.olderSettled },
+    hiddenAutomaticRootIds,
+  };
 }
 
 /**
@@ -424,15 +520,23 @@ function selectSubscriberThreads(
   options: ShellSubscriberOptions,
 ) {
   const facts = shellTrimFacts(index);
+  const humanIndex =
+    facts.hiddenAutomaticRootIds.size === 0
+      ? index
+      : index.filter(
+          (entry) =>
+            !facts.hiddenAutomaticRootIds.has(entry.id) &&
+            !facts.hiddenAutomaticRootIds.has(entry.lineage.rootThreadId),
+        );
   const keptSubagentIds = subagentChainIds(
-    index,
+    humanIndex,
     (entry) => !options.omitIdleSubagents || entry.mayBeLive || entry.hasRemoteTasks,
   );
   const ancestorIds = hiddenChildAncestorIds(
-    index.filter((entry) => keptSubagentIds.has(entry.id) || entry.lineage.sideChat === true),
+    humanIndex.filter((entry) => keptSubagentIds.has(entry.id) || entry.lineage.sideChat === true),
   );
   const beforeMs = facts.olderSettledBeforeMs;
-  const ids = index.flatMap((entry) =>
+  const ids = humanIndex.flatMap((entry) =>
     entry.lineage.relationshipToParent === "subagent"
       ? keptSubagentIds.has(entry.id)
         ? [entry.id]
@@ -490,9 +594,11 @@ export const loadSubscriberShellSnapshot = Effect.fn("ShellStream.loadSubscriber
       snapshotSequence: read.snapshotSequence,
     });
     const facts = read.facts ?? shellTrimFacts(base.threads);
+    const trimmed = trimShellSnapshot(base, facts, { ...input.options, now: yield* DateTime.now });
     return {
-      snapshot: trimShellSnapshot(base, facts, { ...input.options, now: yield* DateTime.now }),
+      snapshot: trimmed.snapshot,
       subagentThreadIds: facts.subagentThreadIds,
+      hiddenAutomaticRootIds: trimmed.hiddenAutomaticRootIds,
     };
   },
 );
@@ -1249,3 +1355,225 @@ export const guardShellChains =
           }),
       ),
     );
+
+export interface BackgroundAutomaticShellAudience {
+  readonly recordSnapshot: (
+    snapshot: OrchestrationV2ShellSnapshot,
+    hiddenAutomaticRootIds: ReadonlySet<ThreadId>,
+  ) => void;
+  readonly seedHiddenAutomaticRoots: (hiddenAutomaticRootIds: ReadonlySet<ThreadId>) => void;
+  readonly transform: <E, R>(
+    stream: Stream.Stream<OrchestrationV2ShellStreamItem, E, R>,
+  ) => Stream.Stream<OrchestrationV2ShellStreamItem, E, R>;
+}
+
+/**
+ * Enforces the human shell audience on live shell deltas: suppresses background automatic
+ * updates (advancing the cursor only when the client accepts shell deltas), emits `thread.updated`
+ * on escalation, and emits `thread.removed` once on de-escalation without spamming repeated removals.
+ */
+export function createBackgroundAutomaticShellAudience(options?: {
+  readonly emitCursorOnSuppress?: boolean;
+}): BackgroundAutomaticShellAudience {
+  const emitCursorOnSuppress = options?.emitCursorOnSuppress === true;
+  const visibleThreadIds = new Set<ThreadId>();
+  const visibleChildrenByRoot = new Map<ThreadId, Set<ThreadId>>();
+  const waitingChildrenByRoot = new Map<ThreadId, Set<ThreadId>>();
+  const childRootById = new Map<ThreadId, ThreadId>();
+  const hiddenAutomaticRootIds = new Set<ThreadId>();
+  const removedHiddenOnce = new Set<ThreadId>();
+  let complete = false;
+
+  const addToSetMap = (map: Map<ThreadId, Set<ThreadId>>, key: ThreadId, value: ThreadId) => {
+    let set = map.get(key);
+    if (set === undefined) {
+      set = new Set();
+      map.set(key, set);
+    }
+    set.add(value);
+  };
+
+  const removeFromSetMap = (map: Map<ThreadId, Set<ThreadId>>, key: ThreadId, value: ThreadId) => {
+    const set = map.get(key);
+    if (set === undefined) return;
+    set.delete(value);
+    if (set.size === 0) map.delete(key);
+  };
+
+  const trackVisible = (thread: OrchestrationV2ThreadShell) => {
+    visibleThreadIds.add(thread.id);
+    if (!isListedThreadLineage(thread.lineage)) {
+      const rootId = thread.lineage.rootThreadId;
+      childRootById.set(thread.id, rootId);
+      addToSetMap(visibleChildrenByRoot, rootId, thread.id);
+      if (threadHasPendingUserWait(thread)) {
+        addToSetMap(waitingChildrenByRoot, rootId, thread.id);
+      } else {
+        removeFromSetMap(waitingChildrenByRoot, rootId, thread.id);
+      }
+    }
+  };
+
+  const untrackVisible = (threadId: ThreadId) => {
+    visibleThreadIds.delete(threadId);
+    const rootId = childRootById.get(threadId);
+    if (rootId !== undefined) {
+      childRootById.delete(threadId);
+      removeFromSetMap(visibleChildrenByRoot, rootId, threadId);
+      removeFromSetMap(waitingChildrenByRoot, rootId, threadId);
+    }
+  };
+
+  const applySnapshot = (
+    snapshot: OrchestrationV2ShellSnapshot,
+    hiddenRoots?: ReadonlySet<ThreadId>,
+  ) => {
+    visibleThreadIds.clear();
+    visibleChildrenByRoot.clear();
+    waitingChildrenByRoot.clear();
+    childRootById.clear();
+    removedHiddenOnce.clear();
+    if (hiddenRoots !== undefined) {
+      hiddenAutomaticRootIds.clear();
+      for (const id of hiddenRoots) hiddenAutomaticRootIds.add(id);
+    }
+    for (const thread of snapshot.threads) {
+      hiddenAutomaticRootIds.delete(thread.id);
+      trackVisible(thread);
+    }
+    complete = true;
+  };
+
+  const suppress = (sent: Array<OrchestrationV2ShellStreamItem>, sequence: number) => {
+    if (emitCursorOnSuppress) {
+      sent.push({ kind: "cursor", sequence });
+    }
+  };
+
+  return {
+    recordSnapshot: applySnapshot,
+    seedHiddenAutomaticRoots: (hiddenRoots) => {
+      for (const id of hiddenRoots) {
+        if (!visibleThreadIds.has(id)) hiddenAutomaticRootIds.add(id);
+      }
+    },
+    transform: (stream) =>
+      stream.pipe(
+        Stream.mapAccumArray(
+          () => undefined,
+          (state, items) => {
+            const sent: Array<OrchestrationV2ShellStreamItem> = [];
+            for (const item of items) {
+              if (item.kind === "snapshot") {
+                if (item.resolvedRepositoryIdentityRoots === undefined) {
+                  applySnapshot(item.snapshot);
+                }
+                sent.push(item);
+                continue;
+              }
+              if (item.kind === "thread.removed") {
+                hiddenAutomaticRootIds.delete(item.threadId);
+                removedHiddenOnce.delete(item.threadId);
+                const wasVisible = visibleThreadIds.has(item.threadId);
+                untrackVisible(item.threadId);
+                if (complete && !wasVisible) {
+                  suppress(sent, item.sequence);
+                } else {
+                  sent.push(item);
+                }
+                continue;
+              }
+              if (item.kind === "thread.updated") {
+                if (item.location !== "active") {
+                  untrackVisible(item.thread.id);
+                  sent.push(item);
+                  continue;
+                }
+                const thread = item.thread;
+                if (isListedThreadLineage(thread.lineage)) {
+                  const hasWaitingChild = (waitingChildrenByRoot.get(thread.id)?.size ?? 0) > 0;
+                  if (isBackgroundAutomaticThread(thread) && !hasWaitingChild) {
+                    hiddenAutomaticRootIds.add(thread.id);
+                    if (visibleThreadIds.has(thread.id)) {
+                      untrackVisible(thread.id);
+                      sent.push({
+                        kind: "thread.removed",
+                        sequence: item.sequence,
+                        location: "active",
+                        threadId: thread.id,
+                      });
+                      const visibleChildren = visibleChildrenByRoot.get(thread.id);
+                      if (visibleChildren !== undefined) {
+                        for (const childId of Array.from(visibleChildren)) {
+                          untrackVisible(childId);
+                          sent.push({
+                            kind: "thread.removed",
+                            sequence: item.sequence,
+                            location: "active",
+                            threadId: childId,
+                          });
+                        }
+                      }
+                    } else if (!complete && !removedHiddenOnce.has(thread.id)) {
+                      removedHiddenOnce.add(thread.id);
+                      sent.push({
+                        kind: "thread.removed",
+                        sequence: item.sequence,
+                        location: "active",
+                        threadId: thread.id,
+                      });
+                    } else {
+                      suppress(sent, item.sequence);
+                    }
+                    continue;
+                  }
+                  hiddenAutomaticRootIds.delete(thread.id);
+                  removedHiddenOnce.delete(thread.id);
+                  trackVisible(thread);
+                  sent.push(item);
+                  continue;
+                }
+                const childNeedsUser = threadHasPendingUserWait(thread);
+                const rootId = thread.lineage.rootThreadId;
+                if (childNeedsUser) {
+                  hiddenAutomaticRootIds.delete(rootId);
+                  removedHiddenOnce.delete(thread.id);
+                  trackVisible(thread);
+                  sent.push(item);
+                  continue;
+                }
+                if (hiddenAutomaticRootIds.has(rootId)) {
+                  if (visibleThreadIds.has(thread.id)) {
+                    untrackVisible(thread.id);
+                    sent.push({
+                      kind: "thread.removed",
+                      sequence: item.sequence,
+                      location: "active",
+                      threadId: thread.id,
+                    });
+                  } else if (!complete && !removedHiddenOnce.has(thread.id)) {
+                    removedHiddenOnce.add(thread.id);
+                    sent.push({
+                      kind: "thread.removed",
+                      sequence: item.sequence,
+                      location: "active",
+                      threadId: thread.id,
+                    });
+                  } else {
+                    suppress(sent, item.sequence);
+                  }
+                  continue;
+                }
+                removedHiddenOnce.delete(thread.id);
+                trackVisible(thread);
+                sent.push(item);
+                continue;
+              }
+              sent.push(item);
+            }
+            return [state, sent] as const;
+          },
+        ),
+      ),
+  };
+}

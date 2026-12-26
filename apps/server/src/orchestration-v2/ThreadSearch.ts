@@ -730,6 +730,49 @@ export const make = Effect.gen(function* () {
     `,
   });
 
+  // Settled background automatic threads (not needing user attention) stay out of older-settled
+  // search results so clients with a human shell audience do not pull hidden automatic chats back in.
+  const settledBackgroundAutomaticIds = () =>
+    sql<{ readonly id: string }>`
+      SELECT auto_t.thread_id AS id
+      FROM orchestration_v2_projection_threads AS auto_t
+        INDEXED BY orchestration_v2_projection_threads_automatic_idx
+      WHERE auto_t.deleted_at IS NULL
+        AND auto_t.archived_at IS NULL
+        AND (
+          json_extract(auto_t.payload_json, '$.automationOrigin') IN ('t3', 'external')
+          OR (
+            json_type(auto_t.payload_json, '$.automationOrigin') = 'null'
+            AND json_extract(auto_t.payload_json, '$.createdBy') NOT IN ('user', 'agent')
+          )
+          OR json_extract(auto_t.payload_json, '$.runDestination.origin') = 'automatic'
+        )
+        AND json_extract(auto_t.payload_json, '$.settledOverride') = 'settled'
+        AND COALESCE(json_extract(auto_t.payload_json, '$.externalAttention'), 0) <> 1
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runtime_requests req
+          WHERE req.thread_id = auto_t.thread_id
+            AND req.status = 'pending'
+            AND req.kind <> 'auth_refresh'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_turn_items item
+          WHERE item.thread_id = auto_t.thread_id
+            AND item.type IN ('secret_request', 'link_request')
+            AND item.status = 'waiting'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_turn_items item
+            INDEXED BY orchestration_v2_projection_turn_items_email_review_idx
+          LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = item.run_id
+          WHERE item.thread_id = auto_t.thread_id
+            AND item.type = 'dynamic_tool'
+            AND item.status = 'completed'
+            AND item.payload_json GLOB '*paiWidget*'
+            AND (item.run_id IS NULL OR r.status <> 'rolled_back')
+        )
+    `.pipe(Effect.map((rows) => new Set(rows.map((row) => ThreadId.make(row.id)))));
+
   const read = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     sql.withTransaction(effect).pipe(
       NodeSqliteClient.readOnly,
@@ -1012,9 +1055,16 @@ export const make = Effect.gen(function* () {
   )(function* ({ query, before, projectIds, environmentLabel, messageThreadIds }) {
     const normalizedQuery = foldSearchQuery(query);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const candidates = yield* read(
-      olderSettledTitleCandidates({ before, projectIds: projectIds ?? null }),
+    const { candidates: rawCandidates, hiddenAutomaticIds } = yield* read(
+      Effect.all({
+        candidates: olderSettledTitleCandidates({ before, projectIds: projectIds ?? null }),
+        hiddenAutomaticIds: settledBackgroundAutomaticIds(),
+      }),
     );
+    const candidates =
+      hiddenAutomaticIds.size === 0
+        ? rawCandidates
+        : rawCandidates.filter((row) => !hiddenAutomaticIds.has(row.id));
     const ranked = yield* rankTitles({
       candidates,
       idOf: (row) => row.id,
@@ -1051,7 +1101,9 @@ export const make = Effect.gen(function* () {
     });
     const titleIds = ranked.slice(0, OLDER_SETTLED_TITLE_ROWS).map(({ item }) => item.id);
     const shown = new Set(titleIds);
-    const messageCandidates = [...new Set(messageThreadIds)].filter((id) => !shown.has(id));
+    const messageCandidates = [...new Set(messageThreadIds)].filter(
+      (id) => !shown.has(id) && !hiddenAutomaticIds.has(id),
+    );
     const older =
       messageCandidates.length === 0
         ? new Set<ThreadId>()

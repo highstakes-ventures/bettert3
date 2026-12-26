@@ -20,6 +20,7 @@ import {
   subagentUserWait,
   turnItemCanChangeUserWait,
 } from "@t3tools/shared/agentAwareness";
+import { isBackgroundAutomaticThread } from "@t3tools/shared/threadAttention";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -367,6 +368,15 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
       reason: "project-not-found",
     };
   }
+  if (isBackgroundAutomaticThread(input.thread.value) && input.pendingSubagentRequest === null) {
+    return {
+      projectId: input.thread.value.projectId,
+      state: null,
+      subagentWait: null,
+      waitRequestId: null,
+      reason: "snapshot",
+    };
+  }
   const awarenessInput = {
     environmentId: input.environmentId,
     project: input.project.value,
@@ -425,6 +435,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
     .filter((thread) => {
       // Publishing a waiting subagent republishes its top-level thread.
       if (subagentUserWait(thread) !== null) return true;
+      if (isBackgroundAutomaticThread(thread)) return false;
       const project = projectById.get(thread.projectId);
       if (!project) {
         return false;
@@ -699,6 +710,15 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       // Subagents and side chats have no relay rows to clear; per-event tombstones would needlessly redeliver user aggregates.
       return;
     }
+    const pendingSubagentRequest = yield* currentSubagentRequestFor(threadId);
+    if (
+      threadShell !== null &&
+      isBackgroundAutomaticThread(threadShell) &&
+      pendingSubagentRequest === null &&
+      !relayMayHoldRow
+    ) {
+      return;
+    }
     const thread =
       threadShell === null || threadShell.archivedAt !== null
         ? Option.none<AgentAwarenessThread>()
@@ -710,7 +730,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       environmentId,
       thread,
       project,
-      pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
+      pendingSubagentRequest,
     });
     const publishIdentity = agentAwarenessPublishIdentity(
       snapshot.state,

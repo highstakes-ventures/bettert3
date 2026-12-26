@@ -39,6 +39,108 @@ export interface SettlementIntegrationColumns {
   readonly latest_user_authored_message_at: string | null;
 }
 
+/**
+ * Parameter-free subquery selecting active unarchived background automatic thread IDs via
+ * `orchestration_v2_projection_threads_automatic_idx`, excluding threads needing user attention
+ * or owning an active descendant waiting on user action.
+ */
+export function backgroundAutomaticThreadIdsSql(sql: SqlClient.SqlClient) {
+  return sql`
+    SELECT auto_t.thread_id
+    FROM orchestration_v2_projection_threads auto_t
+      INDEXED BY orchestration_v2_projection_threads_automatic_idx
+    WHERE auto_t.deleted_at IS NULL
+      AND auto_t.archived_at IS NULL
+      AND (
+        json_extract(auto_t.payload_json, '$.automationOrigin') IN ('t3', 'external')
+        OR (
+          json_type(auto_t.payload_json, '$.automationOrigin') = 'null'
+          AND json_extract(auto_t.payload_json, '$.createdBy') NOT IN ('user', 'agent')
+        )
+        OR json_extract(auto_t.payload_json, '$.runDestination.origin') = 'automatic'
+      )
+      AND COALESCE(json_extract(auto_t.payload_json, '$.externalAttention'), 0) <> 1
+      AND NOT EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runtime_requests req
+        WHERE req.thread_id = auto_t.thread_id
+          AND req.status = 'pending'
+          AND req.kind <> 'auth_refresh'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_turn_items item
+        WHERE item.thread_id = auto_t.thread_id
+          AND item.type IN ('secret_request', 'link_request')
+          AND item.status = 'waiting'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_turn_items item
+          INDEXED BY orchestration_v2_projection_turn_items_email_review_idx
+        LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = item.run_id
+        WHERE item.thread_id = auto_t.thread_id
+          AND item.type = 'dynamic_tool'
+          AND item.status = 'completed'
+          AND item.payload_json GLOB '*paiWidget*'
+          AND (item.run_id IS NULL OR r.status <> 'rolled_back')
+      )
+      AND NOT (
+        COALESCE(json_extract(auto_t.payload_json, '$.settledOverride'), '') <> 'settled'
+        AND EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs r
+          WHERE r.thread_id = auto_t.thread_id
+            AND r.status = 'failed'
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs later
+              WHERE later.thread_id = auto_t.thread_id
+                AND later.ordinal > r.ordinal
+                AND later.status IN ('completed', 'preparing', 'starting', 'running', 'waiting')
+            )
+        )
+      )
+      AND auto_t.thread_id NOT IN (
+        SELECT json_extract(child.payload_json, '$.lineage.rootThreadId')
+        FROM orchestration_v2_projection_runtime_requests req
+        JOIN orchestration_v2_projection_threads child ON child.thread_id = req.thread_id
+        WHERE req.status = 'pending'
+          AND req.kind <> 'auth_refresh'
+          AND child.deleted_at IS NULL
+          AND child.archived_at IS NULL
+          AND json_extract(child.payload_json, '$.lineage.rootThreadId') IS NOT NULL
+      )
+      AND auto_t.thread_id NOT IN (
+        SELECT json_extract(child.payload_json, '$.lineage.rootThreadId')
+        FROM orchestration_v2_projection_turn_items item
+        JOIN orchestration_v2_projection_threads child ON child.thread_id = item.thread_id
+        WHERE item.type IN ('secret_request', 'link_request')
+          AND item.status = 'waiting'
+          AND child.deleted_at IS NULL
+          AND child.archived_at IS NULL
+          AND json_extract(child.payload_json, '$.lineage.rootThreadId') IS NOT NULL
+      )
+      AND auto_t.thread_id NOT IN (
+        SELECT json_extract(child.payload_json, '$.lineage.rootThreadId')
+        FROM orchestration_v2_projection_provider_threads pt
+        JOIN orchestration_v2_projection_threads child ON child.thread_id = pt.thread_id
+        JOIN json_each(
+          CASE WHEN json_valid(pt.payload_json) THEN pt.payload_json ELSE '{}' END,
+          '$.pendingBackgroundTasks'
+        ) task
+        WHERE CASE WHEN json_valid(pt.payload_json)
+            THEN json_array_length(pt.payload_json, '$.pendingBackgroundTasks') > 0
+            ELSE 0 END
+          AND json_extract(task.value, '$.needsUserAction') = 1
+          AND child.deleted_at IS NULL
+          AND child.archived_at IS NULL
+          AND json_extract(child.payload_json, '$.lineage.rootThreadId') IS NOT NULL
+      )
+  `;
+}
+
+export function listBackgroundAutomaticThreadIds(sql: SqlClient.SqlClient) {
+  return sql<{ readonly thread_id: string }>`${backgroundAutomaticThreadIdsSql(sql)}`.pipe(
+    Effect.map((rows) => new Set(rows.map((row) => ThreadId.make(row.thread_id)))),
+  );
+}
+
 const decodeDestination = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.NullOr(CodexCloudDestination)),
 );

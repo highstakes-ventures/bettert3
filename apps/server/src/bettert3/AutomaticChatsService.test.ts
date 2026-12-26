@@ -22,14 +22,17 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { makeAutomaticChatsService } from "./AutomaticChatsService.ts";
 
-const layerSql = ProjectionStore.layer.pipe(
-  Layer.provide(NodeCrypto.layerDigest),
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-);
+const layerSql = Layer.mergeAll(
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+  ProjectStore.layer,
+  ThreadSearch.layer,
+).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
@@ -295,4 +298,156 @@ it.effect("subscribe emits an initial tick and coalesces automatic thread update
     assert.equal(yield* Queue.take(received), 12);
     yield* Fiber.interrupt(fiber);
   }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect(
+  "excludes background automatic threads from active shell index, older settled pages/counts, and older settled search while preserving direct family reads",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const projects = yield* ProjectStore.ProjectStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const projectId = ProjectId.make("project:auto-feed");
+      const base = DateTime.makeUnsafe("2026-12-26T10:00:00.000Z");
+      yield* projects.apply({
+        sequence: 0,
+        eventId: EventId.make("event:project:auto-feed"),
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt: DateTime.formatIso(base),
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.created",
+        payload: {
+          projectId,
+          title: "Auto Feed Project",
+          workspaceRoot: "/work/auto-feed",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: DateTime.formatIso(base),
+          updatedAt: DateTime.formatIso(base),
+        },
+      });
+
+      const humanOld = yield* createThread(
+        "human-old",
+        DateTime.makeUnsafe("2026-12-26T09:00:00.000Z"),
+        {
+          title: "Beacon human report",
+          createdBy: "user",
+          creationSource: "web",
+          automationOrigin: undefined,
+        },
+      );
+      const autoSettled = yield* createThread(
+        "auto-settled",
+        DateTime.makeUnsafe("2026-12-26T09:05:00.000Z"),
+        { title: "Beacon automatic report" },
+      );
+      const autoEmailReview = yield* createThread(
+        "auto-email",
+        DateTime.makeUnsafe("2026-12-26T09:04:00.000Z"),
+        { title: "Beacon email review report" },
+      );
+      const emailRun = yield* createRun(
+        autoEmailReview,
+        "completed",
+        DateTime.makeUnsafe("2026-12-26T09:04:01.000Z"),
+      );
+      yield* store.apply({
+        id: EventId.make("event:email-review-item"),
+        type: "turn-item.updated",
+        threadId: autoEmailReview,
+        runId: emailRun,
+        occurredAt: DateTime.makeUnsafe("2026-12-26T09:04:01.000Z"),
+        payload: {
+          id: TurnItemId.make("item:email-review"),
+          threadId: autoEmailReview,
+          runId: emailRun,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          type: "dynamic_tool",
+          status: "completed",
+          title: null,
+          toolName: "t3-code.pai_publish_email_items",
+          input: null,
+          output: { published: 1, paiWidget: { reportId: "b".repeat(64) } },
+          startedAt: DateTime.makeUnsafe("2026-12-26T09:04:00.000Z"),
+          completedAt: DateTime.makeUnsafe("2026-12-26T09:04:01.000Z"),
+          updatedAt: DateTime.makeUnsafe("2026-12-26T09:04:01.000Z"),
+        },
+      });
+      const autoParentWithWaitingChild = yield* createThread(
+        "auto-parent-waiting",
+        DateTime.makeUnsafe("2026-12-26T09:10:00.000Z"),
+        { settledOverride: null, settledAt: null },
+      );
+      const waitingChild = yield* createThread(
+        "auto-child-waiting",
+        DateTime.makeUnsafe("2026-12-26T09:11:00.000Z"),
+        {
+          createdBy: "agent",
+          automationOrigin: undefined,
+          settledOverride: null,
+          settledAt: null,
+          lineage: {
+            parentThreadId: autoParentWithWaitingChild,
+            relationshipToParent: "subagent",
+            rootThreadId: autoParentWithWaitingChild,
+          },
+        },
+      );
+      yield* store.apply({
+        id: EventId.make("event:child-pending-request"),
+        type: "runtime-request.updated",
+        threadId: waitingChild,
+        occurredAt: DateTime.makeUnsafe("2026-12-26T09:11:01.000Z"),
+        payload: {
+          id: RuntimeRequestId.make("req:child-approval"),
+          nodeId: NodeId.make("node:child-approval"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "command",
+          status: "pending",
+          responseCapability: { type: "not_resumable", reason: "Process stopped" },
+          createdAt: DateTime.makeUnsafe("2026-12-26T09:11:01.000Z"),
+          resolvedAt: null,
+        },
+      });
+
+      const index = yield* store.listActiveShellIndex();
+      const indexById = new Map(index.map((entry) => [entry.id, entry]));
+      assert.isTrue(indexById.get(autoSettled)?.isBackgroundAutomatic);
+      assert.isUndefined(indexById.get(humanOld)?.isBackgroundAutomatic);
+      assert.isUndefined(indexById.get(autoEmailReview)?.isBackgroundAutomatic);
+      assert.isUndefined(indexById.get(autoParentWithWaitingChild)?.isBackgroundAutomatic);
+
+      const before = { settledAt: "2026-12-26T09:30:00.000Z" };
+      const olderPage = yield* store.listOlderSettledThreads({ before, limit: 10 });
+      assert.deepEqual(olderPage.threadIds, [autoEmailReview, humanOld]);
+      const olderCounts = yield* store.listOlderSettledThreads({ before, limit: 0 });
+      assert.deepEqual(olderCounts.counts, [{ projectId, count: 2 }]);
+
+      const searchIds = yield* search.searchOlderSettled({
+        query: "beacon",
+        before: "2026-12-26T09:30:00.000Z",
+        messageThreadIds: [autoSettled, humanOld],
+      });
+      assert.notInclude([...searchIds], autoSettled);
+      assert.include([...searchIds], humanOld);
+      assert.include([...searchIds], autoEmailReview);
+
+      // Direct family navigation still loads background automatic threads on demand.
+      const family = yield* store.getShellSnapshot({ location: "active", familyOf: autoSettled });
+      assert.deepEqual(
+        family.threads.map((thread) => thread.id),
+        [autoSettled],
+      );
+    }).pipe(Effect.provide(layerSql)),
 );

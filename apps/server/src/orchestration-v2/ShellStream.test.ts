@@ -29,10 +29,12 @@ import {
   bufferShellLiveStream,
   coalesceShellApplicationEvents,
   composeShellStreamWithEnrichment,
+  createBackgroundAutomaticShellAudience,
   dedupeShellEnrichment,
   diffThreadShell,
   guardShellChains,
   loadSubscriberShellSnapshot,
+  omitBackgroundAutomaticShells,
   omitIdleSubagentShells,
   omitOlderSettledShells,
   shellStreamItemFromEnrichmentRefresh,
@@ -1360,6 +1362,259 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
             threadId: wakingChild.id,
             patch: { title: "Leaf progress", updatedAt: at(2_000) },
           },
+        ]);
+      }),
+  );
+});
+
+describe("background automatic human shell audience", () => {
+  const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 8, 1, 0, minute));
+  const topLevel = (
+    id: string,
+    overrides: Partial<OrchestrationV2ThreadShell> = {},
+  ): OrchestrationV2ThreadShell =>
+    shellFixture({
+      id: ThreadId.make(id),
+      projectId: ProjectId.make("project-a"),
+      createdBy: "user",
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make(id),
+      },
+      status: "completed",
+      activityRunStatus: null,
+      pendingRuntimeRequest: null,
+      pendingBackgroundTasks: [],
+      settledOverride: null,
+      settledAt: null,
+      pinnedAt: null,
+      snoozedUntil: null,
+      ...overrides,
+    });
+
+  it("excludes background automatic threads before the 25-row settled cutoff and counts", () => {
+    // 26 human settled threads plus 30 newer settled background automatic threads.
+    const humanSettled = Array.from({ length: 26 }, (_, index) =>
+      topLevel(`human-${index}`, {
+        settledOverride: "settled",
+        settledAt: at(10 + index),
+      }),
+    );
+    const autoSettled = Array.from({ length: 30 }, (_, index) =>
+      topLevel(`auto-${index}`, {
+        createdBy: "system",
+        automationOrigin: "external",
+        settledOverride: "settled",
+        settledAt: at(100 + index),
+      }),
+    );
+    const autoFailed = topLevel("auto-failed", {
+      createdBy: "system",
+      automationOrigin: "external",
+      status: "failed",
+      settledOverride: null,
+    });
+    const autoParentWithWaitingChild = topLevel("auto-parent", {
+      createdBy: "system",
+      automationOrigin: "t3",
+      status: "running",
+      activityRunStatus: "running",
+    });
+    const waitingChild = topLevel("auto-waiting-child", {
+      createdBy: "agent",
+      lineage: {
+        parentThreadId: autoParentWithWaitingChild.id,
+        relationshipToParent: "subagent",
+        rootThreadId: autoParentWithWaitingChild.id,
+      },
+      status: "waiting",
+      activityRunStatus: "waiting",
+      pendingRuntimeRequest: {
+        id: "req-1" as never,
+        kind: "command",
+        createdAt: at(200),
+      },
+    });
+    const autoParentRoutine = topLevel("auto-routine-parent", {
+      createdBy: "system",
+      automationOrigin: "t3",
+      status: "running",
+      activityRunStatus: "running",
+    });
+    const routineChild = topLevel("auto-routine-child", {
+      createdBy: "agent",
+      lineage: {
+        parentThreadId: autoParentRoutine.id,
+        relationshipToParent: "subagent",
+        rootThreadId: autoParentRoutine.id,
+      },
+      status: "running",
+      activityRunStatus: "running",
+    });
+
+    const all = [
+      ...humanSettled,
+      ...autoSettled,
+      autoFailed,
+      autoParentWithWaitingChild,
+      waitingChild,
+      autoParentRoutine,
+      routineChild,
+    ];
+
+    const omitted = omitBackgroundAutomaticShells(all);
+    expect(omitted.hiddenAutomaticRootIds.has(autoParentRoutine.id)).toBe(true);
+    expect(omitted.hiddenAutomaticRootIds.has(autoParentWithWaitingChild.id)).toBe(false);
+    expect(omitted.threads.map((thread) => thread.id)).not.toContain(routineChild.id);
+    expect(omitted.threads.map((thread) => thread.id)).toContain(autoParentWithWaitingChild.id);
+    expect(omitted.threads.map((thread) => thread.id)).toContain(waitingChild.id);
+
+    const trimmed = omitOlderSettledShells({
+      threads: all,
+      snapshotSequence: 50,
+      now: at(300),
+    });
+    const keptIds = new Set(trimmed.threads.map((thread) => thread.id));
+    // All 25 newest human settled threads stay (auto threads did not consume any slots).
+    for (let index = 1; index < 26; index++) {
+      expect(keptIds.has(ThreadId.make(`human-${index}`))).toBe(true);
+    }
+    expect(keptIds.has(ThreadId.make("human-0"))).toBe(false);
+    expect(keptIds.has(autoFailed.id)).toBe(true);
+    expect(keptIds.has(autoParentWithWaitingChild.id)).toBe(true);
+    expect(keptIds.has(waitingChild.id)).toBe(true);
+    expect(keptIds.has(autoParentRoutine.id)).toBe(false);
+    expect(keptIds.has(routineChild.id)).toBe(false);
+    for (const auto of autoSettled) {
+      expect(keptIds.has(auto.id)).toBe(false);
+    }
+    // Only the single older human settled thread is counted.
+    expect(trimmed.olderSettled.counts).toEqual([{ projectId: "project-a", count: 1 }]);
+  });
+
+  it.effect(
+    "handles Hidden->Hidden cursoring, escalation, de-escalation, child wait reload, and resumed one-shot removal",
+    () =>
+      Effect.gen(function* () {
+        const autoRunning = topLevel("auto-live", {
+          createdBy: "system",
+          automationOrigin: "external",
+          status: "running",
+          activityRunStatus: "running",
+        });
+        const autoEscalated = topLevel("auto-live", {
+          createdBy: "system",
+          automationOrigin: "external",
+          status: "failed",
+          settledOverride: null,
+        });
+        const autoSettled = topLevel("auto-live", {
+          createdBy: "system",
+          automationOrigin: "external",
+          status: "failed",
+          settledOverride: "settled",
+          settledAt: at(20),
+        });
+        const routineChild = topLevel("auto-live-child", {
+          createdBy: "agent",
+          lineage: {
+            parentThreadId: autoRunning.id,
+            relationshipToParent: "subagent",
+            rootThreadId: autoRunning.id,
+          },
+          status: "running",
+          activityRunStatus: "running",
+        });
+        const waitingChild = topLevel("auto-live-child", {
+          createdBy: "agent",
+          lineage: {
+            parentThreadId: autoRunning.id,
+            relationshipToParent: "subagent",
+            rootThreadId: autoRunning.id,
+          },
+          status: "waiting",
+          activityRunStatus: "waiting",
+          pendingRuntimeRequest: {
+            id: "req-child" as never,
+            kind: "command",
+            createdAt: at(25),
+          },
+        });
+
+        const audience = createBackgroundAutomaticShellAudience({ emitCursorOnSuppress: true });
+        const initialSnapshot: OrchestrationV2ShellSnapshot = {
+          ...emptyShellSnapshot,
+          snapshotSequence: 1,
+          threads: [],
+        };
+        audience.recordSnapshot(initialSnapshot, new Set([autoRunning.id]));
+
+        let reloadCalls = 0;
+        const reloadSnapshot = Effect.sync(() => {
+          reloadCalls += 1;
+          const snapshot: OrchestrationV2ShellSnapshot = {
+            ...emptyShellSnapshot,
+            snapshotSequence: 7,
+            threads: [autoRunning, waitingChild],
+          };
+          audience.recordSnapshot(snapshot, new Set());
+          return snapshot;
+        });
+
+        const items = yield* Stream.fromIterable<OrchestrationV2ShellStreamItem>([
+          { kind: "snapshot", snapshot: initialSnapshot },
+          // Hidden -> Hidden (root and routine child): cursor only, no thread.removed spam.
+          { kind: "thread.updated", sequence: 2, location: "active", thread: autoRunning },
+          { kind: "thread.updated", sequence: 3, location: "active", thread: routineChild },
+          // Hidden -> Visible (failed escalation): full thread.updated.
+          { kind: "thread.updated", sequence: 4, location: "active", thread: autoEscalated },
+          // Visible -> Hidden (settled): single thread.removed.
+          { kind: "thread.updated", sequence: 5, location: "active", thread: autoSettled },
+          // Hidden -> Hidden again after de-escalation: cursor only.
+          { kind: "thread.updated", sequence: 6, location: "active", thread: autoRunning },
+          // Waiting child wakes while automatic parent is hidden: triggers guardShellChains reload.
+          { kind: "thread.updated", sequence: 7, location: "active", thread: waitingChild },
+          // Hidden removal for a thread never shown: cursor only.
+          {
+            kind: "thread.removed",
+            sequence: 8,
+            location: "active",
+            threadId: ThreadId.make("never-shown"),
+          },
+        ]).pipe(audience.transform, guardShellChains(reloadSnapshot), Stream.runCollect);
+
+        expect(reloadCalls).toBe(1);
+        expect(items).toEqual([
+          { kind: "snapshot", snapshot: initialSnapshot },
+          { kind: "cursor", sequence: 2 },
+          { kind: "cursor", sequence: 3 },
+          { kind: "thread.updated", sequence: 4, location: "active", thread: autoEscalated },
+          { kind: "thread.removed", sequence: 5, location: "active", threadId: autoRunning.id },
+          { kind: "cursor", sequence: 6 },
+          {
+            kind: "snapshot",
+            snapshot: {
+              ...emptyShellSnapshot,
+              snapshotSequence: 7,
+              threads: [autoRunning, waitingChild],
+            },
+          },
+          { kind: "cursor", sequence: 8 },
+        ]);
+
+        // Resumed stream (no initial snapshot): hidden automatic thread emits at most one removal.
+        const resumedAudience = createBackgroundAutomaticShellAudience({
+          emitCursorOnSuppress: true,
+        });
+        resumedAudience.seedHiddenAutomaticRoots(new Set([autoRunning.id]));
+        const resumedItems = yield* Stream.fromIterable<OrchestrationV2ShellStreamItem>([
+          { kind: "thread.updated", sequence: 10, location: "active", thread: autoRunning },
+          { kind: "thread.updated", sequence: 11, location: "active", thread: autoRunning },
+        ]).pipe(resumedAudience.transform, Stream.runCollect);
+        expect(resumedItems).toEqual([
+          { kind: "thread.removed", sequence: 10, location: "active", threadId: autoRunning.id },
+          { kind: "cursor", sequence: 11 },
         ]);
       }),
   );

@@ -732,6 +732,8 @@ export interface ActiveShellIndexEntry extends Pick<
   readonly mayBeLive: boolean;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
+  /** Automatic-provenance thread with no active user-attention reason in its family. */
+  readonly isBackgroundAutomatic?: boolean;
 }
 
 /** What thread listings filter and order an active thread by, without building its shell. */
@@ -1664,6 +1666,11 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "activeRunId"
     | "latestRunId"
     | "hasActionableProposedPlan"
+    | "createdBy"
+    | "automationOrigin"
+    | "externalAttention"
+    | "runDestination"
+    | "hasEmailReview"
   >;
 
 type ShellThreadRow = ThreadShellIntegrations.ShellIntegrationColumns & {
@@ -13185,6 +13192,15 @@ ${integrations.settlementColumns}
               latestRunQuiet: state.latestRunQuiet,
               pendingRuntimeRequest: state.pendingRuntimeRequest,
               pendingBackgroundTasks: state.pendingBackgroundTasks,
+              createdBy: state.thread.createdBy,
+              ...(state.thread.automationOrigin !== undefined
+                ? { automationOrigin: state.thread.automationOrigin }
+                : {}),
+              ...(state.thread.externalAttention === true ? { externalAttention: true } : {}),
+              ...(state.thread.runDestination !== undefined
+                ? { runDestination: state.thread.runDestination }
+                : {}),
+              ...(state.hasEmailReview ? { hasEmailReview: true } : {}),
             })),
           ),
         );
@@ -13324,30 +13340,36 @@ ${integrations.settlementColumns}
           AND t.archived_at IS NULL
         ORDER BY t.updated_at ASC, t.thread_id ASC
       `;
-      return rows.map((row): ActiveShellIndexEntry => ({
-        id: ThreadId.make(row.thread_id),
-        projectId: ProjectId.make(row.project_id),
-        lineage: shellIndexLineage(row),
-        ...(row.delegated_from_environment_id === null || row.delegated_from_thread_id === null
-          ? {}
-          : {
-              delegatedFrom: {
-                environmentId: EnvironmentId.make(row.delegated_from_environment_id),
-                threadId: ThreadId.make(row.delegated_from_thread_id),
-                title: row.delegated_from_title ?? "",
-              },
-            }),
-        settledOverride:
-          row.settled_override === "settled" || row.settled_override === "active"
-            ? row.settled_override
-            : null,
-        settledAt: row.settled_at === null ? null : DateTime.makeUnsafe(row.settled_at),
-        pinnedAt: row.pinned_at === null ? null : DateTime.makeUnsafe(row.pinned_at),
-        pinOrderKey: row.pin_order_key,
-        snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
-        mayBeLive: row.may_be_live === 1,
-        hasRemoteTasks: row.has_remote_tasks === 1,
-      }));
+      const backgroundAutomaticIds =
+        yield* ThreadShellIntegrations.listBackgroundAutomaticThreadIds(sql);
+      return rows.map((row): ActiveShellIndexEntry => {
+        const id = ThreadId.make(row.thread_id);
+        return {
+          id,
+          projectId: ProjectId.make(row.project_id),
+          lineage: shellIndexLineage(row),
+          ...(row.delegated_from_environment_id === null || row.delegated_from_thread_id === null
+            ? {}
+            : {
+                delegatedFrom: {
+                  environmentId: EnvironmentId.make(row.delegated_from_environment_id),
+                  threadId: ThreadId.make(row.delegated_from_thread_id),
+                  title: row.delegated_from_title ?? "",
+                },
+              }),
+          settledOverride:
+            row.settled_override === "settled" || row.settled_override === "active"
+              ? row.settled_override
+              : null,
+          settledAt: row.settled_at === null ? null : DateTime.makeUnsafe(row.settled_at),
+          pinnedAt: row.pinned_at === null ? null : DateTime.makeUnsafe(row.pinned_at),
+          pinOrderKey: row.pin_order_key,
+          snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
+          mayBeLive: row.may_be_live === 1,
+          hasRemoteTasks: row.has_remote_tasks === 1,
+          ...(backgroundAutomaticIds.has(id) ? { isBackgroundAutomatic: true } : {}),
+        };
+      });
     }, Effect.mapError(shellSnapshotReadError));
 
     const listActiveThreads = Effect.fn("ProjectionStore.listActiveThreads")(function* (
@@ -13506,7 +13528,8 @@ ${integrations.settlementColumns}
           : sql`(older.settled_at < ${before.settledAt}
               OR (older.settled_at = ${before.settledAt} AND older.thread_id > ${before.threadId}))`;
       const listed = sql`${belowCursor}
-        AND (older.delegated_from_environment_id IS NULL OR older.delegated_from_thread_id IS NULL)`;
+        AND (older.delegated_from_environment_id IS NULL OR older.delegated_from_thread_id IS NULL)
+        AND older.thread_id NOT IN (${ThreadShellIntegrations.backgroundAutomaticThreadIdsSql(sql)})`;
       const pageRows =
         limit === 0
           ? []

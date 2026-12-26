@@ -184,6 +184,7 @@ import {
   bufferShellLiveStream,
   coalesceShellApplicationEvents,
   composeShellStreamWithEnrichment,
+  createBackgroundAutomaticShellAudience,
   dedupeShellEnrichment,
   loadOlderSettledThreadsPage,
   loadShellSnapshotParts,
@@ -200,6 +201,8 @@ import {
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { listBackgroundAutomaticThreadIds } from "./bettert3/ThreadShellIntegrations.ts";
 import { shellReplayFromChanges } from "./orchestration-v2/ShellChangeLog.ts";
 import {
   ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
@@ -1809,6 +1812,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectService = yield* ProjectService.ProjectService;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
     let subagentThreadIds = new Set<string>();
+    const shellAudience = createBackgroundAutomaticShellAudience({
+      emitCursorOnSuppress: input.acceptShellDeltas === true,
+    });
     const filterSubagentTranscript = (stored: ApplicationStoredEvent) =>
       shouldPublishShellApplicationEvent(stored, subagentThreadIds);
 
@@ -1845,6 +1851,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         },
       });
       subagentThreadIds = forSubscriber.subagentThreadIds;
+      shellAudience.recordSnapshot(forSubscriber.snapshot, forSubscriber.hiddenAutomaticRootIds);
       const enriched = yield* enrichProjectShells(forSubscriber.snapshot.projects);
       return {
         snapshot: {
@@ -2075,6 +2082,12 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         startImmediately: true,
       });
       subagentThreadIds = new Set(yield* threadManagement.listActiveSubagentThreadIds());
+      shellAudience.seedHiddenAutomaticRoots(
+        yield* listBackgroundAutomaticThreadIds(sql).pipe(
+          NodeSqliteClient.readOnly,
+          Effect.orElseSucceed(() => new Set<ThreadId>()),
+        ),
+      );
       let replayed: ReadonlyArray<ShellApplicationEvent> | undefined;
       if (input.afterSequence < highWater) {
         if (resume.kind === "changes") {
@@ -2121,21 +2134,20 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       ),
     );
 
-    // Trimmed snapshots leave out chains that a child waking later needs again.
-    const guarded =
-      input.omitIdleSubagents === true || input.omitOlderSettled === true
-        ? stream.pipe(
-            guardShellChains(
-              loadSnapshot().pipe(
-                Effect.map((loaded) => loaded.snapshot),
-                Effect.provideService(
-                  ProjectEnrichmentService.ProjectEnrichmentService,
-                  projectEnrichment,
-                ),
-              ),
-            ),
-          )
-        : stream;
+    // Filter background automatic threads before guardShellChains so suppressed automatic
+    // subagents never trigger snapshot reloads while escalated children still pull in their parent.
+    const audienceFiltered = shellAudience.transform(stream);
+    const guarded = audienceFiltered.pipe(
+      guardShellChains(
+        loadSnapshot().pipe(
+          Effect.map((loaded) => loaded.snapshot),
+          Effect.provideService(
+            ProjectEnrichmentService.ProjectEnrichmentService,
+            projectEnrichment,
+          ),
+        ),
+      ),
+    );
     const deduped = (
       input.acceptShellDeltas === true ? guarded : skipUnchangedThreadShells(guarded)
     ).pipe(dedupeShellEnrichment);

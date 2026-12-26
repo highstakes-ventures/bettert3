@@ -158,6 +158,63 @@ describe("startup agent activity", () => {
     });
     assert.deepStrictEqual(ids, [THREAD_ID, newCompleted, newFailed]);
   });
+
+  it("skips routine background automatic threads while keeping failed and waiting-child automatic threads", () => {
+    const startedAt = DateTime.toEpochMillis(DateTime.makeUnsafe(NOW));
+    const autoRunning = ThreadId.make("auto-running");
+    const autoCompleted = ThreadId.make("auto-completed");
+    const autoFailed = ThreadId.make("auto-failed");
+    const autoWaiting = ThreadId.make("auto-waiting");
+    const autoWaitingChild = ThreadId.make("auto-waiting-child");
+    const ids = AgentAwarenessRelay.resolveAgentAwarenessRelayActiveThreadIds({
+      environmentId: EnvironmentId.make("relay-env"),
+      startedAt,
+      projects: [{ id: PROJECT_ID, title: "Project" }],
+      threads: [
+        shell({
+          id: autoRunning,
+          createdBy: "system",
+          automationOrigin: "external",
+          status: "running",
+        }),
+        shell({
+          id: autoCompleted,
+          createdBy: "system",
+          automationOrigin: "t3",
+          status: "completed",
+          latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:01.000Z"),
+        }),
+        shell({
+          id: autoFailed,
+          createdBy: "system",
+          automationOrigin: "external",
+          status: "failed",
+          settledOverride: null,
+          latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:02.000Z"),
+        }),
+        shell({
+          id: autoWaiting,
+          createdBy: "system",
+          automationOrigin: "external",
+          status: "waiting",
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("auto-req"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+        waitingChild({
+          id: autoWaitingChild,
+          lineage: {
+            rootThreadId: autoRunning,
+            parentThreadId: autoRunning,
+            relationshipToParent: "subagent",
+          },
+        }),
+      ],
+    });
+    assert.deepStrictEqual(ids, [autoFailed, autoWaiting, autoWaitingChild]);
+  });
 });
 
 const makeTestRelay = Effect.fnUntraced(function* (
@@ -1167,4 +1224,91 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(publications.length, 2);
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
   }),
+);
+
+it.effect(
+  "suppresses routine background automatic relay publishes while delivering approval waits and clearing on de-escalation",
+  () =>
+    Effect.gen(function* () {
+      const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      const autoRunning = shell({
+        createdBy: "system",
+        automationOrigin: "external",
+        status: "running",
+        activityRunStatus: "running",
+      });
+      const autoWaiting = shell({
+        createdBy: "system",
+        automationOrigin: "external",
+        status: "waiting",
+        activityRunStatus: "waiting",
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("auto-approval"),
+          kind: "command",
+          createdAt: DateTime.makeUnsafe(NOW),
+        },
+      });
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        domainEvents: Stream.fromQueue(domainEvents),
+        catchUpThreads: [autoRunning],
+      });
+      yield* Ref.set(currentShell, autoRunning);
+      yield* relay.start();
+      yield* TestClock.adjust("1 second");
+      yield* relay.drain;
+      // Routine running automatic thread produces no relay publish or tombstone.
+      assert.equal(publications.length, 0);
+
+      const now = DateTime.makeUnsafe(NOW);
+      const triggerEvent = (id: string): OrchestrationV2DomainEvent => ({
+        id: EventId.make(id),
+        type: "run.updated",
+        threadId: THREAD_ID,
+        occurredAt: now,
+        payload: {
+          id: RunId.make("run-1"),
+          threadId: THREAD_ID,
+          ordinal: 1,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          modelSelection: shell().modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make("message:auto-run"),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "running",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      });
+
+      yield* Queue.offer(domainEvents, triggerEvent("evt-auto-running"));
+      yield* TestClock.adjust("6 seconds");
+      yield* relay.drain;
+      assert.equal(publications.length, 0);
+
+      // Escalation to waiting approval publishes immediately.
+      yield* Ref.set(currentShell, autoWaiting);
+      yield* Queue.offer(domainEvents, triggerEvent("evt-auto-waiting"));
+      yield* TestClock.adjust("1 second");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        ["waiting_for_approval"],
+      );
+
+      // Returning to routine background running clears the previously published relay row.
+      yield* Ref.set(currentShell, autoRunning);
+      yield* Queue.offer(domainEvents, triggerEvent("evt-auto-back-to-running"));
+      yield* TestClock.adjust("1 second");
+      yield* relay.drain;
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        ["waiting_for_approval", null],
+      );
+    }),
 );
