@@ -1,3 +1,4 @@
+import { mergeAutomaticChatFeeds } from "@t3tools/client-runtime/bettert3/automatic-chats";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { T, useGT, useMessages, msg } from "gt-react";
 import { Link, useParams } from "@tanstack/react-router";
@@ -16,6 +17,7 @@ import {
 import { useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
 import * as DateTime from "effect/DateTime";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { useAutomaticChatsFeed } from "../../bettert3/sidebar/useAutomaticChatsFeed";
 import { cloudChatVisitKey, isUnopenedAutomaticChat } from "../../lib/cloudChatVisits";
 import { cn } from "../../lib/utils";
 import { deriveProjectIdentity } from "../../projectIdentity";
@@ -528,9 +530,16 @@ export function AutomaticChatsSection({
   );
   const visitThread = useAtomCommand(threadEnvironment.visit);
   const localTasks = localQuery.data?.tasks ?? [];
-  const localRows = threads
+  const [visibleCount, setVisibleCount] = useState(AUTOMATIC_INITIAL_COUNT);
+  const automaticFeeds = useAutomaticChatsFeed({ visibleCount });
+  const fallbackLocalRows = threads
     .filter((thread) => thread.archivedAt === null && isAutomaticSidebarThread(thread))
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const automaticFeed =
+    automaticFeeds.length === 0
+      ? null
+      : mergeAutomaticChatFeeds({ feeds: automaticFeeds, fallbackRows: fallbackLocalRows });
+  const localRows = automaticFeed ? automaticFeed.rows : fallbackLocalRows;
   const data = query.data;
   const rows = (query.error ? [] : (data?.chats ?? []))
     .filter((chat) => chat.origin === "automatic")
@@ -554,7 +563,6 @@ export function AutomaticChatsSection({
       ? rows.find((chat) => chat.id === thread.source.runDestination?.existingThreadId)
       : undefined;
 
-  const [visibleCount, setVisibleCount] = useState(AUTOMATIC_INITIAL_COUNT);
   const resetKey = `${environmentId}:${query.data?.accountId ?? ""}`;
   const [previousResetKey, setPreviousResetKey] = useState(resetKey);
   if (previousResetKey !== resetKey) {
@@ -565,11 +573,19 @@ export function AutomaticChatsSection({
     "cloudThreadId" in params && params.cloudEnvironmentId === environmentId
       ? params.cloudThreadId
       : "threadId" in params && params.environmentId === environmentId
-        ? threads.find(
-            (thread) =>
-              thread.environmentId === environmentId &&
-              thread.id === params.threadId &&
-              thread.source.runDestination?.accountId === data?.accountId,
+        ? (
+            localRows.find(
+              (thread) =>
+                thread.environmentId === environmentId &&
+                thread.id === params.threadId &&
+                thread.source.runDestination?.accountId === data?.accountId,
+            ) ??
+            threads.find(
+              (thread) =>
+                thread.environmentId === environmentId &&
+                thread.id === params.threadId &&
+                thread.source.runDestination?.accountId === data?.accountId,
+            )
           )?.source.runDestination?.existingThreadId
         : undefined;
   const visibleRows = cloudOnlyRows.filter(
@@ -587,7 +603,9 @@ export function AutomaticChatsSection({
         params.environmentId === thread.environmentId),
   );
   const hiddenCount =
-    cloudOnlyRows.length - visibleRows.length + localRows.length - visibleLocalRows.length;
+    cloudOnlyRows.length -
+    visibleRows.length +
+    Math.max(0, (automaticFeed?.totalCount ?? localRows.length) - visibleLocalRows.length);
   const localStatuses = localRows.map(
     (thread) =>
       localAutomaticState(
@@ -600,7 +618,10 @@ export function AutomaticChatsSection({
   );
   const running =
     cloudOnlyRows.filter((chat) => chat.status === "active").length +
-    localStatuses.filter((status) => status === "Running").length;
+    Math.max(
+      automaticFeed?.feedRunningCount ?? 0,
+      localStatuses.filter((status) => status === "Running").length,
+    );
   const activityIncomplete =
     !data ||
     query.error ||

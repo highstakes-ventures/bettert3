@@ -91,4 +91,5 @@ export * from "./todo.ts";
 export * from "./factory.ts";
 export * from "./marketing.ts";
 export * from "./bettert3Http.ts";
+export * from "./bettert3AutomaticChats.ts";
 export * from "./bettert3Rpc.ts";

@@ -2,7 +2,11 @@ import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
-import { betterT3MigrationLoader, BETTERT3_MIGRATIONS_TABLE } from "./BetterT3Migrations.ts";
+import {
+  betterT3MigrationLoader,
+  betterT3MigrationManifest,
+  BETTERT3_MIGRATIONS_TABLE,
+} from "./BetterT3Migrations.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { runMigrations } from "./Migrations.ts";
 import Workflows110 from "./Migrations/110_Workflows.ts";
@@ -99,7 +103,7 @@ it.effect.each([0, 3])(
       );
       assert.deepStrictEqual(
         yield* sql`SELECT migration_id FROM ${sql(BETTERT3_MIGRATIONS_TABLE)} ORDER BY migration_id`,
-        [1, 2, 3, 4, 5, 6, 7, 8].map((migration_id) => ({ migration_id })),
+        betterT3MigrationManifest.map(([migration_id]) => ({ migration_id })),
       );
       assert.deepStrictEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),

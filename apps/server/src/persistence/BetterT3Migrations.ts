@@ -9,6 +9,7 @@ import EmailReviewInlineOutput from "./BetterT3Migrations/005_EmailReviewInlineO
 import AutomaticChatExpiryLookup from "./BetterT3Migrations/006_AutomaticChatExpiryLookup.ts";
 import RefinementNamespace from "./BetterT3Migrations/007_RefinementNamespace.ts";
 import DropBetterT3Workflows from "./BetterT3Migrations/008_DropBetterT3Workflows.ts";
+import AutomaticChatLookup from "./BetterT3Migrations/009_AutomaticChatLookup.ts";
 
 export const BETTERT3_MIGRATIONS_TABLE = "bettert3_sql_migrations";
 
@@ -21,6 +22,7 @@ const entries = [
   [6, "AutomaticChatExpiryLookup", AutomaticChatExpiryLookup],
   [7, "RefinementNamespace", RefinementNamespace],
   [8, "DropBetterT3Workflows", DropBetterT3Workflows],
+  [9, "AutomaticChatLookup", AutomaticChatLookup],
 ] as const;
 
 export const betterT3MigrationManifest = entries.map(([id, name]) => [id, name] as const);

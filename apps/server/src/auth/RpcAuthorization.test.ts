@@ -44,6 +44,12 @@ import * as RpcAuthorization from "./RpcAuthorization.ts";
 
 describe("RPC authorization scopes", () => {
   it("requires conversation read access for cloud listing and history", () => {
+    expect(requiredScopeForRpcMethod(BETTERT3_WS_METHODS.automaticChatsList)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    expect(requiredScopeForRpcMethod(BETTERT3_WS_METHODS.automaticChatsSubscribe)).toBe(
+      AuthOrchestrationReadScope,
+    );
     expect(requiredScopeForRpcMethod(BETTERT3_WS_METHODS.cloudChatsList)).toBe(
       AuthOrchestrationReadScope,
     );

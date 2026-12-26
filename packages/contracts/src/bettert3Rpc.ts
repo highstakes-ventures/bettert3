@@ -14,6 +14,13 @@ import {
   ScheduledTaskError,
 } from "./scheduledTask.ts";
 import { RpcScopeAuthorization, WsRpcGroup } from "./rpc.ts";
+import {
+  AutomaticChatsChangeEvent,
+  AutomaticChatsError,
+  AutomaticChatsListInput,
+  AutomaticChatsListResult,
+  AutomaticChatsSubscribeInput,
+} from "./bettert3AutomaticChats.ts";
 import { CloudChatDestinationsResult } from "./cloudChats.ts";
 import {
   CloudChatOpenInput,
@@ -26,12 +33,27 @@ import {
 } from "./cloudChats.ts";
 
 export const BETTERT3_WS_METHODS = {
+  automaticChatsList: "automaticChats.list",
+  automaticChatsSubscribe: "automaticChats.subscribe",
   cloudChatsDestinations: "cloudChats.destinations",
   cloudChatsList: "cloudChats.list",
   cloudChatsRead: "cloudChats.read",
   cloudChatsOpen: "cloudChats.open",
   scheduledTasksList: "scheduledTasks.list",
 } as const;
+
+const WsAutomaticChatsListRpc = Rpc.make(BETTERT3_WS_METHODS.automaticChatsList, {
+  payload: AutomaticChatsListInput,
+  success: AutomaticChatsListResult,
+  error: Schema.Union([AutomaticChatsError, EnvironmentAuthorizationError]),
+});
+
+const WsAutomaticChatsSubscribeRpc = Rpc.make(BETTERT3_WS_METHODS.automaticChatsSubscribe, {
+  payload: AutomaticChatsSubscribeInput,
+  success: AutomaticChatsChangeEvent,
+  error: Schema.Union([AutomaticChatsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
 
 const WsScheduledTasksListRpc = Rpc.make(BETTERT3_WS_METHODS.scheduledTasksList, {
   payload: ScheduledTaskListInput,
@@ -62,6 +84,8 @@ const WsCloudChatsOpenRpc = Rpc.make(BETTERT3_WS_METHODS.cloudChatsOpen, {
 });
 
 export const BetterT3RpcGroup = RpcGroup.make(
+  WsAutomaticChatsListRpc,
+  WsAutomaticChatsSubscribeRpc,
   WsCloudChatsOpenRpc,
   WsCloudChatsDestinationsRpc,
   WsCloudChatsListRpc,
@@ -77,6 +101,8 @@ export const BETTERT3_CLIENT_GUARDED_RPC_SCOPES = {
 
 export const BETTERT3_RPC_REQUIRED_SCOPES = {
   ...BETTERT3_CLIENT_GUARDED_RPC_SCOPES,
+  [BETTERT3_WS_METHODS.automaticChatsList]: AuthOrchestrationReadScope,
+  [BETTERT3_WS_METHODS.automaticChatsSubscribe]: AuthOrchestrationReadScope,
   [BETTERT3_WS_METHODS.cloudChatsDestinations]: AuthOrchestrationReadScope,
   [BETTERT3_WS_METHODS.cloudChatsList]: AuthOrchestrationReadScope,
   [BETTERT3_WS_METHODS.cloudChatsRead]: AuthOrchestrationReadScope,

@@ -935,6 +935,10 @@
     "./composer-editor/markdown-math": {
       "types": "./src/composerEditor/markdownMath.ts",
       "default": "./src/composerEditor/markdownMath.ts"
+    },
+    "./bettert3/automatic-chats": {
+      "types": "./src/bettert3/automaticChats.ts",
+      "default": "./src/bettert3/automaticChats.ts"
     }
   },
   "scripts": {
