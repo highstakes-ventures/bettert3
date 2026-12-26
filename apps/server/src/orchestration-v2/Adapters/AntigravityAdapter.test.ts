@@ -3580,6 +3580,127 @@ describe("AntigravityAdapter mid-turn restart recovery", () => {
     }).pipe(Effect.provide(layerSession)),
   );
 
+  it.effect(
+    "carries needsUserAction onto a detached background command and lets a follow-up turn clear or release it",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-user-action-");
+        const turn2UsageSent = yield* Deferred.make<void>();
+        const turn3UsageSent = yield* Deferred.make<void>();
+        const agy = yield* openRunningCommand(
+          { WaitMsBeforeAsync: 10000 },
+          {
+            profileDirectory: profile.dir,
+            agentVersion: "1.5.29",
+            holdsFirstPrompt: true,
+            skipInitialUsage: true,
+            onFollowUpPrompt: ({ attempt, send }) =>
+              Effect.gen(function* () {
+                if (attempt === 2) {
+                  yield* send(u.msg("Stopped waiting on the login command."));
+                  yield* profile.writePlannerStep(2, { status: 3 });
+                  yield* send(AGY_USAGE);
+                  yield* Deferred.succeed(turn3UsageSent, undefined);
+                  return END_TURN;
+                }
+                yield* send(u.msg("Still waiting on approval."));
+                yield* profile.writePlannerStep(1, { status: 3 });
+                yield* send(AGY_USAGE);
+                yield* Deferred.succeed(turn2UsageSent, undefined);
+                return undefined;
+              }),
+          },
+        );
+        assert.isUndefined(agy.harness.session.holdsTurnForBackgroundWait);
+
+        const turn1 = yield* agy.thread.startTurn("start sso login");
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.type === "assistant_message",
+        );
+        const taskIds = [`${SESSION_ID}/task-110`];
+        assert.deepEqual(
+          (yield* agy.harness.session.awaitBackgroundTasks!({
+            providerThread: agy.thread.currentProviderThread(),
+            taskIds,
+            awaited: true,
+            needsUserAction: true,
+          })).matched,
+          taskIds,
+        );
+        yield* profile.writePlannerStep(0, { status: 3 });
+        yield* agy.send(AGY_USAGE);
+        yield* TestClock.adjust("11 seconds");
+        assert.equal((yield* turn1.awaitTerminal()).status, "completed");
+        assert.deepEqual(
+          agy.harness.eventsOf("provider_thread.updated").at(-1)?.providerThread
+            .pendingBackgroundTasks,
+          [
+            {
+              taskId: agy.command.toolCallId,
+              kind: "command",
+              description: agy.command.title,
+              awaited: true,
+              needsUserAction: true,
+            },
+          ],
+        );
+
+        // Progress updates on the detached command preserve needsUserAction.
+        yield* agy.send({
+          sessionUpdate: "tool_call_update",
+          ...agy.command,
+          status: "in_progress",
+          rawOutput: { output: "still polling device auth" },
+        });
+        const turn2 = yield* agy.thread.startTurn("check status");
+        yield* Deferred.await(turn2UsageSent);
+        // Plain awaited mark on a follow-up turn clears needsUserAction while keeping awaited.
+        assert.deepEqual(
+          (yield* agy.harness.session.awaitBackgroundTasks!({
+            providerThread: agy.thread.currentProviderThread(),
+            taskIds,
+            awaited: true,
+            needsUserAction: false,
+          })).matched,
+          taskIds,
+        );
+        yield* TestClock.adjust("10 seconds");
+        assert.equal((yield* turn2.awaitTerminal()).status, "completed");
+        assert.deepEqual(
+          agy.harness.eventsOf("provider_thread.updated").at(-1)?.providerThread
+            .pendingBackgroundTasks,
+          [
+            {
+              taskId: agy.command.toolCallId,
+              kind: "command",
+              description: agy.command.title,
+              awaited: true,
+            },
+          ],
+        );
+
+        // Unmarking a previously detached command on a later turn drops it from the roster.
+        const turn3 = yield* agy.thread.startTurn("stop waiting");
+        yield* Deferred.await(turn3UsageSent);
+        assert.deepEqual(
+          (yield* agy.harness.session.awaitBackgroundTasks!({
+            providerThread: agy.thread.currentProviderThread(),
+            taskIds,
+            awaited: false,
+          })).matched,
+          taskIds,
+        );
+        yield* TestClock.adjust("10 seconds");
+        assert.equal((yield* turn3.awaitTerminal()).status, "completed");
+        assert.deepEqual(
+          agy.harness.eventsOf("provider_thread.updated").at(-1)?.providerThread
+            .pendingBackgroundTasks,
+          [],
+        );
+      }).pipe(Effect.provide(layerSession)),
+  );
+
   it.effect("keeps an open prompt running when PLANNER_RESPONSE still has pending tool calls", () =>
     Effect.gen(function* () {
       const profile = yield* makeAgyProfile("t3-agy-toolcall-");

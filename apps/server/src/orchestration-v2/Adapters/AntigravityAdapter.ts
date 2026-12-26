@@ -80,6 +80,9 @@ import { AntigravityProviderCapabilities } from "../../provider/acp/AntigravityC
 
 const ANTIGRAVITY_IDLE_TIMEOUT_MS = 30 * 60_000;
 const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
+const ANTIGRAVITY_BACKGROUND_WAIT_INSTRUCTIONS = `<background_wait>
+Running background commands keep this thread in Waiting until they exit. If a background command only ends after the user acts (such as approving a sign-in or device-login link you sent), call \`t3_background_wait\` via \`tool_call\` with \`taskIds: ["<taskId>"]\` and \`needsUserAction: true\` before ending your turn so T3 alerts the user instead of hiding the chat in Waiting. To leave a background command running without waiting for it (such as a dev server), pass \`waiting: false\`.
+</background_wait>`;
 // Updates agy sends only once it works on a prompt, unlike session metadata.
 const ANTIGRAVITY_PROMPT_ACTIVITY: ReadonlySet<string> = new Set([
   "user_message_chunk",
@@ -191,7 +194,7 @@ export function makeAntigravityAcpAdapterFlavor(
             ...input,
             ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
             clientFileReads: true,
-            sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
+            sessionSystemPromptAppend: `${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${ANTIGRAVITY_BACKGROUND_WAIT_INSTRUCTIONS}`,
             eagerMcpServers: ["t3-code"],
           }),
         )

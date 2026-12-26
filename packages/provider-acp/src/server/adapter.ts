@@ -2140,6 +2140,7 @@ interface ActiveAcpTurn {
   >;
   readonly persistentBackgroundTaskIds: Set<string>;
   readonly unawaitedToolCallIds: Set<string>;
+  readonly userActionToolCallIds: Set<string>;
   /** Monitor end notices lack output; wait for hydration or the safety timeout. */
   readonly awaitingBackgroundHydration: Set<string>;
   readonly pendingInjectedReport: Set<string>;
@@ -3549,8 +3550,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           new Map(),
         );
         // Detached outliving commands that were still awaited when the turn settled post-reply,
-        // each with the clock millis of its latest progress.
-        const detachedAwaitedToolIds = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+        // each with the clock millis of its latest progress and whether it waits on user action.
+        const detachedAwaitedToolIds = yield* Ref.make<
+          ReadonlyMap<string, { readonly progressAt: number; readonly needsUserAction: boolean }>
+        >(new Map());
         const isDetachableOpenPromptCommand = (tool: AcpToolCallState) =>
           toolStatus(tool.status) === "running" &&
           flavor.postSettleCommandHold?.isCommand(tool) === true;
@@ -3574,7 +3577,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (awaitedIds.size === 0) return [];
           const tasks: Array<OrchestrationV2PendingBackgroundTask> = [];
           const seen = new Set<string>();
-          const appendIfRunning = (toolCallId: string, tool: AcpToolCallState | undefined) => {
+          const appendIfRunning = (
+            toolCallId: string,
+            tool: AcpToolCallState | undefined,
+            needsUserAction: boolean,
+          ) => {
             if (seen.has(toolCallId) || tool === undefined) return;
             const status = toolStatus(tool.status);
             if (status !== "pending" && status !== "running") return;
@@ -3585,18 +3592,23 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               kind: "command",
               ...(description === undefined ? {} : { description }),
               awaited: true,
+              ...(needsUserAction ? { needsUserAction: true as const } : {}),
             });
           };
           if (activeContext !== undefined && activeContext.nativeThreadId === nativeThreadId) {
-            for (const toolCallId of awaitedIds.keys()) {
-              appendIfRunning(toolCallId, activeContext.tools.get(toolCallId));
+            for (const [toolCallId, entry] of awaitedIds) {
+              appendIfRunning(
+                toolCallId,
+                activeContext.tools.get(toolCallId),
+                entry.needsUserAction,
+              );
             }
           }
           const detached = yield* Ref.get(detachedUnawaitedTools);
-          for (const toolCallId of awaitedIds.keys()) {
+          for (const [toolCallId, entry] of awaitedIds) {
             const owner = detached.get(toolCallId);
             if (owner === undefined || owner.nativeThreadId !== nativeThreadId) continue;
-            appendIfRunning(toolCallId, owner.tools.get(toolCallId));
+            appendIfRunning(toolCallId, owner.tools.get(toolCallId), entry.needsUserAction);
           }
           return tasks;
         });
@@ -6403,6 +6415,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               if (
                 toolStatus(tool.status) === "running" &&
                 !context.unawaitedToolCallIds.has(tool.toolCallId) &&
+                !(
+                  context.userActionToolCallIds.has(tool.toolCallId) &&
+                  isDetachableOpenPromptCommand(tool)
+                ) &&
                 flavor.toolOutlivesPrompt(tool)
               )
                 return true;
@@ -7911,11 +7927,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             updatedTool === undefined ? undefined : toolStatus(updatedTool.status);
           if (updatedStatus === "pending" || updatedStatus === "running") {
             const progressAt = yield* Clock.currentTimeMillis;
-            yield* Ref.update(detachedAwaitedToolIds, (current) =>
-              current.has(update.toolCallId)
-                ? new Map(current).set(update.toolCallId, progressAt)
-                : current,
-            );
+            yield* Ref.update(detachedAwaitedToolIds, (current) => {
+              const existing = current.get(update.toolCallId);
+              return existing === undefined
+                ? current
+                : new Map(current).set(update.toolCallId, { ...existing, progressAt });
+            });
           } else {
             const wasAwaited = (yield* Ref.get(detachedAwaitedToolIds)).has(update.toolCallId);
             if (wasAwaited) {
@@ -11711,6 +11728,31 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               yield* scheduleDeferredFinalize(context);
               return;
             }
+            if (canDetachOpenPromptCommands && context.userActionToolCallIds.size > 0) {
+              const detachableUserAction = [...context.tools.values()].filter(
+                (tool) =>
+                  isDetachableOpenPromptCommand(tool) &&
+                  context.userActionToolCallIds.has(tool.toolCallId) &&
+                  !context.unawaitedToolCallIds.has(tool.toolCallId),
+              );
+              if (detachableUserAction.length > 0) {
+                const awaitedAt = yield* Clock.currentTimeMillis;
+                const newlyAwaited = detachableUserAction.map((tool) => tool.toolCallId);
+                for (const toolCallId of newlyAwaited) {
+                  context.unawaitedToolCallIds.add(toolCallId);
+                }
+                yield* Ref.update(detachedAwaitedToolIds, (current) => {
+                  const next = new Map(current);
+                  for (const toolCallId of newlyAwaited) {
+                    next.set(toolCallId, { progressAt: awaitedAt, needsUserAction: true });
+                  }
+                  return next;
+                });
+                yield* releaseSilentDetachedAwaitedCommands(newlyAwaited).pipe(
+                  Effect.forkIn(sessionScope),
+                );
+              }
+            }
             const status = context.promptSettledStatus ?? "completed";
             yield* finalizeTurn(context, status);
           }).pipe(Effect.forkIn(sessionScope), Effect.asVoid);
@@ -11734,8 +11776,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           while (true) {
             const awaited = yield* Ref.get(detachedAwaitedToolIds);
             const watched = toolCallIds.flatMap((toolCallId) => {
-              const progressAt = awaited.get(toolCallId);
-              return progressAt === undefined ? [] : [{ toolCallId, progressAt }];
+              const entry = awaited.get(toolCallId);
+              return entry === undefined ? [] : [{ toolCallId, progressAt: entry.progressAt }];
             });
             if (watched.length === 0) return;
             const now = yield* Clock.currentTimeMillis;
@@ -11894,7 +11936,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       const awaitedAt = yield* Clock.currentTimeMillis;
                       yield* Ref.update(detachedAwaitedToolIds, (current) => {
                         const next = new Map(current);
-                        for (const toolCallId of newlyAwaited) next.set(toolCallId, awaitedAt);
+                        for (const toolCallId of newlyAwaited) {
+                          next.set(toolCallId, {
+                            progressAt: awaitedAt,
+                            needsUserAction: context.userActionToolCallIds.has(toolCallId),
+                          });
+                        }
                         return next;
                       });
                       yield* releaseSilentDetachedAwaitedCommands(newlyAwaited).pipe(
@@ -13004,6 +13051,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               backgroundCommands: new Map(),
               persistentBackgroundTaskIds: new Set(),
               unawaitedToolCallIds: new Set(),
+              userActionToolCallIds: new Set(),
               awaitingBackgroundHydration: new Set(),
               pendingInjectedReport: new Set(),
               earlyInjectedReportObserved: false,
@@ -14071,11 +14119,14 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           ...(flavor.toolOutlivesPrompt === undefined
             ? {}
             : {
-                holdsTurnForBackgroundWait: true as const,
+                ...(canDetachOpenPromptCommands
+                  ? {}
+                  : { holdsTurnForBackgroundWait: true as const }),
                 awaitBackgroundTasks: Effect.fn("AcpAdapter.awaitBackgroundTasks")(function* ({
                   providerThread,
                   taskIds,
                   awaited,
+                  needsUserAction,
                 }) {
                   const outlives = flavor.toolOutlivesPrompt;
                   const context = yield* Ref.get(activeTurn);
@@ -14091,22 +14142,87 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   const runningOutliving = [...context.tools.values()].filter(
                     (tool) => toolStatus(tool.status) === "running" && outlives(tool),
                   );
+                  const detachedOwners = yield* Ref.get(detachedUnawaitedTools);
+                  const runningDetachedOutliving: Array<AcpToolCallState> = [];
+                  for (const [toolCallId, owner] of detachedOwners) {
+                    if (
+                      owner.nativeThreadId !== context.nativeThreadId ||
+                      context.tools.has(toolCallId)
+                    ) {
+                      continue;
+                    }
+                    const tool = owner.tools.get(toolCallId);
+                    if (
+                      tool !== undefined &&
+                      toolStatus(tool.status) === "running" &&
+                      outlives(tool)
+                    ) {
+                      runningDetachedOutliving.push(tool);
+                    }
+                  }
                   if (awaited) {
-                    if (runningOutliving.length === 0) return { matched: [] };
+                    if (runningOutliving.length === 0 && runningDetachedOutliving.length === 0) {
+                      return { matched: [] };
+                    }
+                    const markUserAction = canDetachOpenPromptCommands && needsUserAction === true;
                     for (const tool of runningOutliving) {
                       context.unawaitedToolCallIds.delete(tool.toolCallId);
+                      if (markUserAction) {
+                        context.userActionToolCallIds.add(tool.toolCallId);
+                      } else {
+                        context.userActionToolCallIds.delete(tool.toolCallId);
+                      }
+                    }
+                    if (runningDetachedOutliving.length > 0) {
+                      const now = yield* Clock.currentTimeMillis;
+                      const newlyAwaited: Array<string> = [];
+                      yield* Ref.update(detachedAwaitedToolIds, (current) => {
+                        const next = new Map(current);
+                        for (const tool of runningDetachedOutliving) {
+                          const existing = next.get(tool.toolCallId);
+                          if (existing === undefined) newlyAwaited.push(tool.toolCallId);
+                          next.set(tool.toolCallId, {
+                            progressAt: existing?.progressAt ?? now,
+                            needsUserAction: markUserAction,
+                          });
+                        }
+                        return next;
+                      });
+                      if (newlyAwaited.length > 0) {
+                        yield* releaseSilentDetachedAwaitedCommands(newlyAwaited).pipe(
+                          Effect.forkIn(sessionScope),
+                        );
+                      }
+                    }
+                    if (markUserAction) {
+                      yield* rearmDeferredFinalize(context);
+                      yield* scheduleUnsettledReplyVerification(context);
                     }
                     return { matched: [...new Set(taskIds)] };
                   }
                   const held = runningOutliving.filter(
                     (tool) => !context.unawaitedToolCallIds.has(tool.toolCallId),
                   );
-                  if (held.length === 0) return { matched: [] };
+                  const currentAwaited = yield* Ref.get(detachedAwaitedToolIds);
+                  const heldDetached = runningDetachedOutliving.filter((tool) =>
+                    currentAwaited.has(tool.toolCallId),
+                  );
+                  if (held.length === 0 && heldDetached.length === 0) return { matched: [] };
                   for (const tool of held) {
                     context.unawaitedToolCallIds.add(tool.toolCallId);
+                    context.userActionToolCallIds.delete(tool.toolCallId);
                   }
-                  yield* rearmDeferredFinalize(context);
-                  yield* scheduleUnsettledReplyVerification(context);
+                  if (heldDetached.length > 0) {
+                    yield* Ref.update(detachedAwaitedToolIds, (current) => {
+                      const next = new Map(current);
+                      for (const tool of heldDetached) next.delete(tool.toolCallId);
+                      return next;
+                    });
+                  }
+                  if (held.length > 0) {
+                    yield* rearmDeferredFinalize(context);
+                    yield* scheduleUnsettledReplyVerification(context);
+                  }
                   return { matched: [...new Set(taskIds)] };
                 }),
               }),
