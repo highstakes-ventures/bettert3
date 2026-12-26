@@ -5,7 +5,7 @@ import {
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveProjectScripts, settleProjectScript } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { isAutomaticThread } from "@t3tools/shared/threadAttention";
+import { isBackgroundAutomaticThread } from "@t3tools/shared/threadAttention";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   CommandId,
@@ -267,7 +267,7 @@ export function isAutomaticThreadReadyToSettle(
   nowMs: number,
 ): boolean {
   if (!isAutoSettlementCandidate(thread, nowMs)) return false;
-  if (!isAutomaticThread(thread)) return false;
+  if (!isBackgroundAutomaticThread(thread)) return false;
   if (isSnoozed(thread, nowMs)) return false;
   if (thread.latestRunId === null || thread.status === "idle") return false;
   const activityAtMs = threadActivityAtMs(thread);
@@ -460,13 +460,17 @@ export const make = Effect.gen(function* () {
         isAutoSettlementCandidate(thread, nowMs),
     );
 
+    // Share one lazy schedule-list lookup across concurrent fast-path settlements so Mation is not queried per thread.
+    const listFastPathScheduledTasks = yield* Effect.cached(
+      scheduledTasks.list().pipe(Effect.map(({ tasks }) => tasks)),
+    );
     // Runs per candidate thread, thousands per sweep on busy servers; the sweep owns the span.
     const settleThread = Effect.fnUntraced(
       function* (thread: (typeof candidates)[number], pullRequest: SettlementPullRequest | null) {
         if (settlesWithoutTimer(thread)) {
           if (isSnoozed(thread, nowMs)) return null;
           if (!settlesImmediately(thread)) {
-            const { tasks } = yield* scheduledTasks.list();
+            const tasks = yield* listFastPathScheduledTasks;
             if (tasks.some((task) => scheduledTaskKeepsThreadWaiting(task, thread.id))) {
               return null;
             }

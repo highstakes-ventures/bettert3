@@ -1,7 +1,12 @@
 import { RuntimeRequestId, ScheduledTaskId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
-import { isAutomaticThread, threadNeedsUserAttention } from "./threadAttention.ts";
+import {
+  hasAutomaticOrigin,
+  isAutomaticThread,
+  isBackgroundAutomaticThread,
+  threadNeedsUserAttention,
+} from "./threadAttention.ts";
 
 describe("automatic chat attention", () => {
   const independent = { automationOrigin: "external" as const };
@@ -80,7 +85,9 @@ describe("automatic chat attention", () => {
   });
   it("surfaces failed automatic chats until settled or recovered", () => {
     const failed = { ...independent, status: "failed" as const, settledOverride: null };
+    expect(hasAutomaticOrigin(failed)).toBe(true);
     expect(threadNeedsUserAttention(failed)).toBe(true);
+    expect(isBackgroundAutomaticThread(failed)).toBe(false);
     expect(isAutomaticThread(failed)).toBe(false);
     expect(failed.automationOrigin).toBe("external");
 

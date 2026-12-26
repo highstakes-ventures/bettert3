@@ -8,7 +8,6 @@ import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import * as Predicate from "effect/Predicate";
 import {
-  isDelegatedAppThread,
   ProviderDriverKind,
   type ChatAttachment,
   type ModelSelection,
@@ -52,6 +51,7 @@ import {
   makeLatestPromptSampler,
   offerablePromptSuggestion,
   PROMPT_SUGGESTION_INSTRUCTION,
+  shouldPredictHumanFollowUp,
 } from "@t3tools/provider-core/server/promptSuggestion";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
@@ -2356,7 +2356,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             !interrupted &&
             sessionFile != null &&
             !(message.createdBy === "agent" && message.creationSource === "provider") &&
-            !isDelegatedAppThread(turn.turnInput.appThread) &&
+            shouldPredictHumanFollowUp(turn.turnInput.appThread) &&
             !message.text.trim().startsWith("/")
           ) {
             yield* runPromptSampler(

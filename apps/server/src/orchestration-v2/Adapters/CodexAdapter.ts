@@ -19,6 +19,7 @@ import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts"
 import {
   offerablePromptSuggestion,
   PROMPT_SUGGESTION_INSTRUCTION,
+  shouldPredictHumanFollowUp,
 } from "@t3tools/provider-core/server/promptSuggestion";
 import {
   mcpToolPresentation,
@@ -3052,7 +3053,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             nativeTurnId: string,
           ) {
             if (
-              isDelegatedAppThread(context.input.appThread) ||
+              !shouldPredictHumanFollowUp(context.input.appThread) ||
               !(yield* promptSuggestionsEnabled)
             ) {
               return;

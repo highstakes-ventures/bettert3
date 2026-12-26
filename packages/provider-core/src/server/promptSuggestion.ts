@@ -1,6 +1,7 @@
 import { isDelegatedAppThread } from "@t3tools/contracts";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { causeErrorTag } from "@t3tools/shared/observability";
+import { hasAutomaticOrigin } from "@t3tools/shared/threadAttention";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type * as Scope from "effect/Scope";
@@ -31,20 +32,26 @@ export function repeatsAttachmentPrompt(
   );
 }
 
+export function shouldPredictHumanFollowUp(
+  thread: Parameters<typeof isDelegatedAppThread>[0] & Parameters<typeof hasAutomaticOrigin>[0],
+): boolean {
+  return !isDelegatedAppThread(thread) && !hasAutomaticOrigin(thread);
+}
+
 /** The trimmed suggestion to offer after `turn`, or null when it is not worth offering. */
 export function offerablePromptSuggestion(
   turn: Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"> & {
-    readonly appThread: Parameters<typeof isDelegatedAppThread>[0];
+    readonly appThread: Parameters<typeof shouldPredictHumanFollowUp>[0];
   },
   suggestion: string,
 ): string | null {
   const text = suggestion.trim();
-  // Delegated threads have no one typing. Delegated completion wakes and PR watch updates
+  // Delegated and automatic threads have no one typing. Delegated completion wakes and PR watch updates
   // arrive as user input, so a prediction can imitate one even after a human turn.
   // Models asked to "reply with nothing" sometimes send a lone dash or ellipsis instead.
   if (
     !/[\p{L}\p{N}]/u.test(text) ||
-    isDelegatedAppThread(turn.appThread) ||
+    !shouldPredictHumanFollowUp(turn.appThread) ||
     text.startsWith("Delegated task") ||
     /^Update on pull request #\d+(?: \(|[,:])/i.test(text) ||
     repeatsAttachmentPrompt(turn, text)
