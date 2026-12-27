@@ -268,6 +268,21 @@ export function isAutoSettlementCandidate(
 
 export const isSnoozed = ProjectionStore.isSnoozed;
 
+function hasUnfinishedPullRequest(
+  thread: Pick<
+    ProjectionStore.ProjectionSettlementCandidate,
+    "pullRequests" | "linkedPullRequest" | "branchPullRequest"
+  >,
+): boolean {
+  const visible = visibleThreadPullRequests(thread.pullRequests ?? []);
+  if (visible.length > 0) {
+    return settlementPullRequestLinks(visible).some(
+      (link) => link.snapshot === null || link.snapshot.state === "open",
+    );
+  }
+  return thread.linkedPullRequest != null || thread.branchPullRequest != null;
+}
+
 export function isAutomaticThreadReadyToSettle(
   thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">,
   nowMs: number,
@@ -277,6 +292,7 @@ export function isAutomaticThreadReadyToSettle(
   if (!isBackgroundAutomaticThread(thread)) return false;
   if (isSnoozed(thread, nowMs)) return false;
   if (thread.latestRunId === null || thread.status === "idle") return false;
+  if (hasUnfinishedPullRequest(thread)) return false;
   if (isManagedLifecycleHeld(lifecycle, nowMs)) return false;
   if (shouldSettleImmediatelyByLifecycle(lifecycle)) return true;
   const activityAtMs = threadActivityAtMs(thread);

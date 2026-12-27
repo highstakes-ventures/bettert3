@@ -252,6 +252,41 @@ describe("isAutoSettlementCandidate", () => {
         settleOnFinish: true,
       }),
     ).toBe(true);
+
+    // Automatic chats with open, unsynced, or legacy linked PRs must not settle before merge/close.
+    const openPr = persistedLink("open", at(-60 * 60 * 1_000));
+    const mergedPr = persistedLink("merged", at(-60 * 60 * 1_000));
+    const unsyncedPr = persistedLink(null, at(-60 * 60 * 1_000));
+    for (const heldPrThread of [
+      { ...automatic, pullRequests: [openPr] },
+      { ...automatic, pullRequests: [mergedPr, openPr] },
+      { ...automatic, pullRequests: [unsyncedPr] },
+      {
+        ...automatic,
+        linkedPullRequest: {
+          projectId: automatic.projectId,
+          repository: "acme/repo",
+          number: 42,
+          url: "https://example.test/acme/repo/pull/42",
+        },
+      },
+    ]) {
+      expect(
+        ThreadSettlementService.isAutomaticThreadReadyToSettle(heldPrThread, NOW_MS, {
+          mode: "settle-on-complete",
+          leaseUntilMs: null,
+          finishedAtMs: null,
+          settleOnFinish: true,
+        }),
+      ).toBe(false);
+    }
+    // Once all linked PRs are merged/closed, the automatic chat is ready to settle.
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(
+        { ...automatic, pullRequests: [mergedPr] },
+        NOW_MS,
+      ),
+    ).toBe(true);
   });
 
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {
