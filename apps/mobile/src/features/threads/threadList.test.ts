@@ -1260,90 +1260,7 @@ describe("Working section beta", () => {
   const ids = (layout: ReturnType<typeof buildThreadListItems>) =>
     layout.items.map((item) => item.thread.id);
 
-  it("places timed chats above Working, preserves parked chats, and returns chats when their timers stop", () => {
-    const timed = makeThread({ id: ThreadId.make("timed"), title: "timed" });
-    const pinned = makeThread({ ...timed, id: ThreadId.make("pinned"), pinnedAt: NOW });
-    const settled = makeThread({
-      ...timed,
-      id: ThreadId.make("settled"),
-      settledOverride: "settled",
-      settledAt: NOW,
-    });
-    const snoozed = makeThread({
-      ...timed,
-      id: ThreadId.make("snoozed"),
-      snoozedAt: NOW,
-      snoozedUntil: "2026-06-03T00:00:00.000Z",
-    });
-    const timerThreadKeys = new Set(
-      [timed, pinned, settled, snoozed].map((thread) => `${thread.environmentId}:${thread.id}`),
-    );
-    const input = { threads: [...threads, timed, pinned, settled, snoozed], timerThreadKeys };
-    const collapsed = build(input);
-    expect(collapsed.timerCount).toBe(1);
-    expect(ids(collapsed)).not.toContain("timed");
-    expect(ids(collapsed)).toContain("pinned");
-    expect(collapsed.snoozedCount).toBe(1);
-    expect(collapsed.settledCount).toBe(1);
-    expect(ids(build({ ...input, selectedThreadKey: `${environmentId}:timed` }))).toContain(
-      "timed",
-    );
-
-    const expanded = build({ ...input, timerShelfExpanded: true, workingShelfExpanded: true });
-    const items = buildThreadListRowItems({
-      items: expanded.items,
-      pendingTasks: [],
-      timerCount: expanded.timerCount,
-      timerShelfExpanded: true,
-      timerShelfHeaderIndex: expanded.timerShelfHeaderIndex,
-      workingCount: expanded.workingCount,
-      workingShelfExpanded: true,
-      workingShelfHeaderIndex: expanded.workingShelfHeaderIndex,
-      snoozedCount: expanded.snoozedCount,
-      snoozedShelfHeaderIndex: expanded.snoozedShelfHeaderIndex,
-      settledCount: expanded.settledCount,
-      settledShelfHeaderIndex: expanded.settledShelfHeaderIndex,
-    });
-    const timerIndex = items.findIndex((item) => item.type === "v2-timer-shelf");
-    expect(items[timerIndex + 1]).toMatchObject({
-      type: "list-thread",
-      item: { thread: { id: "timed" } },
-    });
-    expect(items[timerIndex + 2]?.type).toBe("list-working-shelf");
-    expect(build({ ...input, timerThreadKeys: new Set() }).timerCount).toBe(0);
-    expect(build({ ...input, timerThreadKeys: new Set() }).workingCount).toBe(1);
-    expect(build({ ...input, workingShelfEnabled: false }).timerCount).toBe(1);
-  });
-
-  it("keeps a scheduled chat out of Timer while it works, then returns it when work ends", () => {
-    const timed = makeThread({ id: ThreadId.make("timed"), title: "timed", runtime: running });
-    const input = {
-      threads: [timed],
-      timerThreadKeys: new Set([`${environmentId}:timed`]),
-      timerShelfExpanded: true,
-      workingShelfExpanded: true,
-    };
-    const busy = build(input);
-    expect(busy.timerCount).toBe(0);
-    expect(busy.workingCount).toBe(1);
-    expect(ids(busy)).toEqual(["timed"]);
-    const betaOff = build({ ...input, workingShelfEnabled: false });
-    expect(betaOff.timerCount).toBe(0);
-    expect(betaOff.workingCount).toBe(0);
-    expect(ids(betaOff)).toEqual(["timed"]);
-    const waiting = build({
-      ...input,
-      threads: [{ ...timed, runtime: { ...running, status: "idle" } }],
-    });
-    expect(waiting.timerCount).toBe(1);
-    expect(waiting.workingCount).toBe(0);
-    const stopped = build({ ...input, threads: [{ ...timed, runtime: null }] });
-    expect(stopped.timerCount).toBe(1);
-    expect(stopped.workingCount).toBe(0);
-    expect(ids(stopped)).toEqual(["timed"]);
-  });
-
-  it("moves background and thread waits into Waiting and back to Working when activity resumes", () => {
+  it("keeps background and thread waits in Working", () => {
     const active = makeThread({ id: ThreadId.make("active"), title: "active", runtime: running });
     for (const waiting of [
       { ...active, runtime: { ...running, status: "idle" as const } },
@@ -1351,41 +1268,11 @@ describe("Working section beta", () => {
     ]) {
       const layout = build({
         threads: [waiting],
-        timerShelfExpanded: true,
         workingShelfExpanded: true,
       });
-      expect(layout.timerCount).toBe(1);
-      expect(layout.workingCount).toBe(0);
+      expect(layout.workingCount).toBe(1);
       expect(ids(layout)).toEqual(["active"]);
-      expect(build({ threads: [waiting], workingShelfEnabled: false }).timerCount).toBe(1);
-    }
-    const resumed = build({
-      threads: [active],
-      timerShelfExpanded: true,
-      workingShelfExpanded: true,
-    });
-    expect(resumed.timerCount).toBe(0);
-    expect(resumed.workingCount).toBe(1);
-  });
-
-  it("keeps timed chats with questions, approvals, plans or errors in the inbox", () => {
-    const timed = makeThread({ id: ThreadId.make("timed-attention"), title: "timed-attention" });
-    for (const attention of [
-      { ...timed, runtime: { ...running, status: "idle" as const }, hasPendingApprovals: true },
-      { ...timed, hasPendingUserInput: true },
-      { ...timed, pendingSubagentRequest: "user_input" as const },
-      { ...timed, interactionMode: "plan" as const, hasActionableProposedPlan: true },
-      { ...timed, runtime: { ...running, status: "failed" as const } },
-    ]) {
-      const layout = build({
-        threads: [attention],
-        timerThreadKeys: new Set([`${environmentId}:timed-attention`]),
-        timerShelfExpanded: true,
-        workingShelfExpanded: true,
-      });
-      expect(layout.timerCount).toBe(0);
-      expect(layout.workingCount).toBe(0);
-      expect(ids(layout)).toEqual(["timed-attention"]);
+      expect(build({ threads: [waiting], workingShelfEnabled: false }).workingCount).toBe(0);
     }
   });
 
@@ -1433,10 +1320,9 @@ describe("Working section beta", () => {
     };
     const whileWaiting = build({
       threads: [older, waitingChild, newer, remote, origin],
-      timerShelfExpanded: true,
+      workingShelfExpanded: true,
     });
-    expect(whileWaiting.timerCount).toBe(1);
-    expect(whileWaiting.workingCount).toBe(0);
+    expect(whileWaiting.workingCount).toBe(1);
     expect(ids(whileWaiting)).toEqual(["remote", "origin", "newer", "older", "child"]);
     expect(whileWaiting.items.at(-1)?.outline?.heading).toBe("Group  ·  1");
 
@@ -1508,7 +1394,6 @@ describe("Working section beta", () => {
       workingShelfExpanded: false,
     });
     expect(layout.workingCount).toBe(1);
-    expect(layout.timerCount).toBe(0);
     expect(ids(layout)).toEqual([
       "pinned-working",
       "finished-late",

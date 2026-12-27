@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import type {
@@ -20,9 +19,6 @@ import { ConvertChatToTodoButton } from "~/components/chat/ConvertChatToTodoButt
 import { ThreadAutomationsIndicator } from "~/components/chat/ThreadAutomationsPanel";
 import { MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
-import { todoThreadKeysAtom } from "~/state/todos";
 
 export function ThreadShortcutHints(props: {
   jumpLabel?: string | null;
@@ -106,26 +102,11 @@ export function SnoozeMenuButton(props: {
   );
 }
 
-export function useSidebarThreadRowStatus(
+export function resolveSidebarThreadRowStatus(
   thread: EnvironmentThreadShell,
-  threadKey: string,
   lastVisitedAt: string | undefined,
-  preview: boolean | undefined,
 ) {
-  const scheduledTasksQuery = useEnvironmentQuery(
-    preview
-      ? null
-      : serverEnvironment.scheduledTasksLive({
-          environmentId: thread.environmentId,
-          input: {},
-        }),
-  );
-  const todoThreadKeys = useAtomValue(todoThreadKeysAtom);
-  const linkedTodo = todoThreadKeys.has(threadKey);
-  const resolvedStatus = resolveSidebarRowStatus(
-    { ...thread, lastVisitedAt },
-    scheduledTasksQuery.data?.tasks,
-  );
+  const resolvedStatus = resolveSidebarRowStatus({ ...thread, lastVisitedAt });
   const connectivityStatus = resolveThreadListRowStatus({
     ...thread,
     lastVisitedAt,
@@ -134,9 +115,7 @@ export function useSidebarThreadRowStatus(
     connectivityStatus === "reconnecting" ||
     connectivityStatus === "offline"
     ? connectivityStatus
-    : linkedTodo && resolvedStatus === "ready"
-      ? "waiting"
-      : resolvedStatus;
+    : resolvedStatus;
 }
 
 export function SidebarDecoratedThreadTitle(props: {

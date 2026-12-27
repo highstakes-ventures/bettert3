@@ -1,18 +1,12 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import {
   isThreadWorking,
-  resolveInboxThreadSection,
-  sortWorkingThreadsBySend,
   type createInboxReturnTracker,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
-import {
-  threadListPlacement,
-  threadListVisibility,
-} from "@t3tools/client-runtime/state/thread-list-policy";
+import { threadListVisibility } from "@t3tools/client-runtime/state/thread-list-policy";
 import type { EnvironmentId, ThreadGroup } from "@t3tools/contracts";
 
 import {
@@ -35,7 +29,6 @@ interface BetterT3SidebarOptimisticDrop {
 }
 
 interface BetterT3SidebarThreadPartitionInput {
-  readonly timerThreadKeys: ReadonlySet<string>;
   readonly todoThreadKeys: ReadonlySet<string>;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly threads: readonly EnvironmentThreadShell[];
@@ -60,15 +53,6 @@ export function createBetterT3SidebarPartitioner(
     const now = new Date().toISOString();
     const observation = inboxReturns.observe(input.workingShelfEnabled ? input.threads : null);
     const optimisticDrop = input.optimisticDrop;
-    const inboxSection = (
-      thread: EnvironmentThreadShell,
-      working = observation.isWorking(thread),
-    ) =>
-      resolveInboxThreadSection(thread, {
-        hasTimer: threadListPlacement(thread, input).hasTimer,
-        workingShelfEnabled: input.workingShelfEnabled,
-        isWorking: working,
-      });
     const partition = partitionThreadList({
       threads: input.threads,
       now,
@@ -80,13 +64,10 @@ export function createBetterT3SidebarPartitioner(
         }),
       workingShelfEnabled: input.workingShelfEnabled,
       sortActiveBySend: input.sortActiveBySend,
-      isWorking: (thread) => inboxSection(thread) === "working",
+      isWorking: observation.isWorking,
       inboxReturnAt: observation.returnedAt,
       overrideThread: (thread, threadKey) => {
         if (optimisticDrop?.key !== threadKey) {
-          if (input.todoThreadKeys.has(threadKey)) {
-            return { section: inboxSection(thread) === "working" ? "working" : "active", thread };
-          }
           if (!optimisticDrop) return null;
           const orderKey = optimisticDrop.assignedKeys.get(threadKey);
           return optimisticDrop.section === "pinned" &&
@@ -116,7 +97,7 @@ export function createBetterT3SidebarPartitioner(
             ? "pinned"
             : optimisticDrop.section === "settled"
               ? "settled"
-              : inboxSection(grouped, isThreadWorking(projected)) === "working"
+              : input.workingShelfEnabled && isThreadWorking(projected)
                 ? "working"
                 : "active";
         return {
@@ -127,12 +108,6 @@ export function createBetterT3SidebarPartitioner(
         };
       },
     });
-    const timerThreads: EnvironmentThreadShell[] = [];
-    const activeThreads: EnvironmentThreadShell[] = [];
-    for (const thread of partition.activeThreads) {
-      if (inboxSection(thread) === "timer") timerThreads.push(thread);
-      else activeThreads.push(thread);
-    }
     const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
       threads: partition.visibleThreads,
       serverConfigs: input.serverConfigs,
@@ -150,13 +125,12 @@ export function createBetterT3SidebarPartitioner(
             }),
       activeThreads:
         optimisticDrop?.section !== "active" || optimisticDrop.order === null
-          ? activeThreads
+          ? partition.activeThreads
           : orderItemsByPreferredIds({
-              items: activeThreads,
+              items: partition.activeThreads,
               preferredIds: optimisticDrop.order,
               getId: threadShellKey,
             }),
-      timerThreads: adjacentGroupMembers(sortWorkingThreadsBySend(timerThreads)),
       draggableThreadKeys,
       snoozeNow: now,
       inboxReturnAt: observation.returnedAt,

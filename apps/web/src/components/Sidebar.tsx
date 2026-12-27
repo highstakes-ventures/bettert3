@@ -3,7 +3,6 @@ import {
   SidebarHoverBoundary,
   SidebarKeyboardSnoozeMenu,
   SidebarListFooterExtensions,
-  SidebarTimerShelfHeader,
   useSidebarBetterT3State,
   useSidebarKeyboardSnooze,
   type SidebarBetterT3ThreadsInput,
@@ -541,7 +540,7 @@ function useSidebarThreads(input: {
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
   );
-  const { settledShelfExpanded, snoozedShelfExpanded, workingShelfExpanded, timerShelfExpanded } =
+  const { settledShelfExpanded, snoozedShelfExpanded, workingShelfExpanded } =
     input.betterT3.shelves;
   // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
   const snoozeWakeClock = useSnoozeWakeClock(threads);
@@ -574,14 +573,8 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const {
-    pinnedThreads,
-    activeThreads,
-    timerThreads,
-    workingThreads,
-    snoozedThreads,
-    settledThreads,
-  } = partition;
+  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
+    partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -615,9 +608,6 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
-  const visibleTimerThreads = timerShelfExpanded
-    ? timerThreads
-    : routeThreadOnly(timerThreads, routeRowThreadKey);
   const projectFolders =
     folderGroups === null
       ? null
@@ -650,7 +640,6 @@ function useSidebarThreads(input: {
     ...(projectFolders === null
       ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
-    ...visibleTimerThreads,
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
@@ -659,7 +648,6 @@ function useSidebarThreads(input: {
   for (const [list, section] of [
     [pinnedThreads, "pinned"],
     [activeThreads, "active"],
-    [timerThreads, "timer"],
     [workingThreads, "working"],
     [snoozedThreads, "snoozed"],
     [settledThreads, "settled"],
@@ -676,7 +664,6 @@ function useSidebarThreads(input: {
         : [
             ...pinnedThreads,
             ...activeThreads,
-            ...timerThreads,
             ...workingThreads,
             ...snoozedThreads,
             ...settledThreads,
@@ -697,7 +684,6 @@ function useSidebarThreads(input: {
     toggleSnoozedShelf: input.betterT3.shelves.toggleSnoozedShelf,
     workingShelfExpanded,
     toggleWorkingShelf: input.betterT3.shelves.toggleWorkingShelf,
-    visibleTimerThreads,
     projectFolders,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
@@ -1344,7 +1330,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
-    timerThreads,
     workingThreads,
     snoozedThreads,
     settledThreads,
@@ -1364,7 +1349,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSnoozedShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
-    visibleTimerThreads,
     projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
@@ -1405,7 +1389,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       sections: [
         ["pinned", pinnedThreads],
         ["active", projectFolders === null ? activeThreads : []],
-        ["timer", betterT3.shelves.timerShelfExpanded ? visibleTimerThreads : []],
         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
         ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
         ["settled", settledShelfExpanded ? renderedSettledThreads : []],
@@ -2347,11 +2330,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
-    pinnedThreads.length +
-      activeThreads.length +
-      timerThreads.length +
-      workingThreads.length +
-      snoozedThreads.length ===
+    pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
   const showEmptyState = useComposerDraftStore(
@@ -2403,7 +2382,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       !hasProjectFolders &&
       pinnedThreads.length +
         activeThreads.length +
-        timerThreads.length +
         workingThreads.length +
         snoozedThreads.length +
         settledCount ===
@@ -2418,10 +2396,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeRows = rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
-    if (timerThreads.length > 0) {
-      items.push({ kind: "marker", marker: "timer-header" });
-      items.push(...rowsOf(visibleTimerThreads, "timer"));
-    }
     if (workingThreads.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
@@ -2485,7 +2459,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Cache on both fields so layout-key changes trigger the effect even when animate is unchanged.
   const listMotionPass = { layoutKey: listMotionLayoutKey, animate: listMotionAnimate };
   const shelfLayoutKey = [
-    betterT3.shelves.timerShelfExpanded,
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
@@ -3978,10 +3951,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
                       const isCard =
-                        section === "active" ||
-                        section === "pinned" ||
-                        section === "working" ||
-                        section === "timer";
+                        section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
                       const rowVariant = outline
                         ? "outline"
@@ -4023,10 +3993,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           navigationParent={
                             outline?.id ??
                             folderRow ??
-                            (section === "working" ||
-                            section === "timer" ||
-                            section === "snoozed" ||
-                            section === "settled"
+                            (section === "working" || section === "snoozed" || section === "settled"
                               ? `shelf:${section}`
                               : undefined)
                           }
@@ -4315,21 +4282,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           break;
-                        case "timer-header":
-                          items.push(
-                            <SidebarTimerShelfHeader
-                              key="timer-shelf-header"
-                              count={timerThreads.length}
-                              shelves={betterT3.shelves}
-                            />,
-                          );
-                          break;
                         case "working-header":
                           items.push(
                             <SidebarSectionHeader
                               key="working-shelf-header"
                               marker="working-header"
-                              className={cn(timerThreads.length === 0 && "mt-auto")}
+                              className="mt-auto"
                               label={gt({ context: "sidebar section" })`Working`}
                               count={workingThreads.length}
                               toggle={{
@@ -4344,9 +4302,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(
-                                timerThreads.length + workingThreads.length === 0 && "mt-auto",
-                              )}
+                              className={cn(workingThreads.length === 0 && "mt-auto")}
                               label={gt({ context: "sidebar section" })`Snoozed`}
                               count={snoozedThreads.length}
                               toggle={{
@@ -4362,10 +4318,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(
-                                timerThreads.length +
-                                  workingThreads.length +
-                                  snoozedThreads.length ===
-                                  0 && "mt-auto",
+                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}

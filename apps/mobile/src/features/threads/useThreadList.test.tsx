@@ -45,8 +45,6 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
   const environmentIds = new Set([environmentId, otherEnvironmentId]);
   const input: Parameters<typeof useThreadList>[0] = {
     threads,
-    timerThreadKeys: new Set(),
-    timerShelfExpanded: false,
     pendingTasks: [],
     environmentId: null,
     projectRefs: null,

@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createTimerThreadKeysAtom } from "@t3tools/client-runtime/state/thread-inbox";
 import type {
   EnvironmentConnectionPresentation,
   EnvironmentPresentation,
@@ -78,12 +77,6 @@ export const environmentHostPressureAtom = Atom.make((get) => {
 export const environmentSummaries = createEnvironmentSummaryAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   presentationAtom: environmentPresentations.presentationAtom,
-});
-
-export const timerThreadKeysAtom = createTimerThreadKeysAtom({
-  environmentIdsAtom: environmentSummaries.environmentIdsAtom,
-  getTasksAtom: (environmentId) =>
-    serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
 });
 
 const EMPTY_ENVIRONMENT_PRESENTATION_ATOM = Atom.make<EnvironmentPresentation | null>(null).pipe(

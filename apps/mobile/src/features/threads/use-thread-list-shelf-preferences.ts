@@ -29,17 +29,6 @@ export function useThreadListShelfPreferences() {
   const toggledGroups = loaded ? preferencesResult.value.threadListToggledGroups : null;
   const toggledGroupKeys = useMemo(() => new Set(toggledGroups ?? []), [toggledGroups]);
 
-  const timerShelfExpanded =
-    loaded && preferencesResult.value.threadListTimerShelfExpanded === true;
-  const toggleTimerShelf = () => {
-    if (!loaded) return;
-    savePreferences({
-      transform: (current) => ({
-        threadListTimerShelfExpanded: current.threadListTimerShelfExpanded !== true,
-      }),
-    });
-  };
-
   // A transform reads the optimistic value, so two presses before the next
   // render still toggle twice instead of writing the same value.
   const toggleSnoozedShelf = () => {
@@ -92,8 +81,6 @@ export function useThreadListShelfPreferences() {
 
   return {
     loaded,
-    timerShelfExpanded,
-    toggleTimerShelf,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,

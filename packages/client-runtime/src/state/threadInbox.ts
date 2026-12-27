@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/global-timers -- Shelf placement timers run in web and native clients, outside an Effect runtime.
-import { resolveBetterT3InboxThreadSection } from "../bettert3/threadInbox.ts";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import {
   activeOrderKeyAt,
@@ -8,8 +7,6 @@ import {
   toSortableTimestamp,
 } from "./threadSort.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-
-export { createTimerThreadKeysAtom } from "../bettert3/threadInbox.ts";
 
 // Working section beta, shared so web and mobile fold and order the inbox the
 // same way. Off by default; each client owns its own toggle.
@@ -40,22 +37,11 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
     run.status !== "running" &&
     run.status !== "waiting" &&
     thread.runtime?.activeRunId !== run.runId;
-  return !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan && runSettled);
-}
-
-/** The existing timer shelf is labelled Waiting; retain its key for saved expansion state. */
-export function resolveInboxThreadSection(
-  thread: WorkingThreadInput & { readonly blockedOnThreadWait?: boolean | undefined },
-  options: {
-    readonly hasTimer: boolean;
-    readonly workingShelfEnabled: boolean;
-    readonly isWorking?: boolean;
-  },
-): "active" | "timer" | "working" {
-  return resolveBetterT3InboxThreadSection(thread, {
-    ...options,
-    isWorking: options.isWorking ?? isThreadWorking(thread),
-  });
+  return !(
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan &&
+    (thread.runtime?.status === "idle" || runSettled)
+  );
 }
 
 /**

@@ -1,4 +1,3 @@
-import { createTimerThreadKeysAtom } from "@t3tools/client-runtime/state/thread-inbox";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentConnectionPresentation,
@@ -48,12 +47,6 @@ export function useEnvironmentPresentation(environmentId: EnvironmentId | null) 
     presentation,
   };
 }
-
-export const timerThreadKeysAtom = createTimerThreadKeysAtom({
-  environmentIdsAtom: Atom.make((get) => [...get(environmentServerConfigsAtom).keys()]),
-  getTasksAtom: (environmentId) =>
-    serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
-});
 
 const EMPTY_ENVIRONMENT_CONNECTION_ATOM = Atom.make<EnvironmentConnectionPresentation | null>(
   null,

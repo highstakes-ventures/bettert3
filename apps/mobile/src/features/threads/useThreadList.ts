@@ -165,8 +165,6 @@ function observeInbox(
  * its own memo boundary to preserve the list's identity during unrelated navigation renders.
  */
 export function useThreadList(input: {
-  readonly timerThreadKeys?: ReadonlySet<string>;
-  readonly timerShelfExpanded?: boolean;
   readonly threads: LayoutInput["threads"];
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly environmentId: EnvironmentId | null;
@@ -309,8 +307,6 @@ export function useThreadList(input: {
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
-        timerThreadKeys: input.timerThreadKeys,
-        timerShelfExpanded: input.timerShelfExpanded,
         workingShelfExpanded: input.workingShelfExpanded,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
@@ -344,8 +340,6 @@ export function useThreadList(input: {
       input.queuedThreadKeys,
       input.settledLimit,
       layoutTime,
-      input.timerThreadKeys,
-      input.timerShelfExpanded,
       workingShelfEnabled,
       input.workingShelfExpanded,
       projectFolders,
@@ -396,9 +390,6 @@ export function useThreadList(input: {
     );
     return buildThreadListRowItems({
       items: layout.items,
-      timerCount: layout.timerCount,
-      timerShelfExpanded: input.timerShelfExpanded,
-      timerShelfHeaderIndex: layout.timerShelfHeaderIndex,
       pendingTasks,
       projectFolders: layout.projectFolders,
       workingCount: layout.workingCount,
@@ -422,7 +413,6 @@ export function useThreadList(input: {
       resolve: messages,
     });
   }, [
-    input.timerShelfExpanded,
     layout,
     pendingTasks,
     input.workingShelfExpanded,

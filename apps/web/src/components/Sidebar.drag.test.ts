@@ -43,9 +43,7 @@ function layout(
       item.kind === "group" || (item.kind === "thread" && item.group !== undefined)
         ? 36 * scale
         : item.kind === "thread"
-          ? (item.section === "pinned" || item.section === "active" || item.section === "timer"
-              ? cardHeight
-              : 36) * scale
+          ? (item.section === "pinned" || item.section === "active" ? cardHeight : 36) * scale
           : boundary
             ? 24 * scale
             : (item.marker.endsWith("placeholder") ? 0 : 32) * scale;
@@ -407,15 +405,13 @@ describe("sidebar drag projection", () => {
     expect(result.get(sidebarMarkerId("settled-placeholder"))).toEqual({ ...stationary, y: -83 });
   });
 
-  it("keeps the Timer and Working shelves stationary during an active drop", () => {
+  it("keeps the Working shelf stationary during an active drop", () => {
     const items = [
       pinnedHeader,
       thread("p", "pinned"),
       divider,
       thread("a1", "active"),
       thread("a2", "active"),
-      marker("timer-header"),
-      thread("t", "timer"),
       marker("working-header"),
       thread("w", "working"),
       settledHeader,
@@ -427,8 +423,6 @@ describe("sidebar drag projection", () => {
     expect(overSecond.get("a2")?.y).toBe(-83);
     expect(overSecond.get(sidebarMarkerId("working-header"))).toEqual(stationary);
     expect(overSecond.get("w")).toEqual(stationary);
-    expect(overSecond.get(sidebarMarkerId("timer-header"))).toEqual(stationary);
-    expect(overSecond.get("t")).toEqual(stationary);
   });
 
   it("updates the projection when the target or measured geometry changes", () => {

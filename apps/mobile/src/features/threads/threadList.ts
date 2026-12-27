@@ -77,16 +77,7 @@ import {
   reconcilePendingThreadOrder,
   type PendingThreadOrder,
 } from "./threadOrder";
-import {
-  betterT3ThreadListV2ItemsAreEqual,
-  buildBetterT3TimerItems,
-  buildBetterT3TimerShelfListItems,
-  filterBetterT3VisibleThreads,
-  isBetterT3ThreadListV2ListItem,
-  partitionBetterT3TimerThreads,
-  type BetterT3ThreadListV2LayoutFields,
-  type BetterT3ThreadListV2ListItem,
-} from "../../bettert3/threadListExtensions";
+import { filterBetterT3VisibleThreads } from "../../bettert3/threadListExtensions";
 
 export const threadListInboxReturns = createInboxReturnTracker();
 
@@ -348,7 +339,7 @@ export interface ThreadListItem {
   readonly isLast: boolean;
 }
 
-export interface ThreadListLayout extends BetterT3ThreadListV2LayoutFields {
+export interface ThreadListLayout {
   readonly items: ThreadListItem[];
   readonly projectFolders?: ReadonlyArray<ThreadListProjectFolder> | null;
   readonly hiddenSettledCount: number;
@@ -417,7 +408,6 @@ export interface ThreadListSettledShelfListItem {
 }
 
 export type ThreadListRowItem =
-  | BetterT3ThreadListV2ListItem
   | ThreadListThreadRow
   | ThreadListGroupListItem
   | ThreadListPendingListItem
@@ -429,7 +419,6 @@ export type ThreadListRowItem =
 
 export function isThreadListRowItem(value: { readonly type: string }): value is ThreadListRowItem {
   return (
-    isBetterT3ThreadListV2ListItem(value) ||
     value.type === "list-thread" ||
     value.type === "list-group" ||
     value.type === "list-pending" ||
@@ -446,9 +435,6 @@ export function threadListRowsAreEqual(
   previous: ThreadListRowItem,
   item: ThreadListRowItem,
 ): boolean {
-  if (isBetterT3ThreadListV2ListItem(item)) {
-    return betterT3ThreadListV2ItemsAreEqual(previous, item);
-  }
   switch (item.type) {
     case "list-thread":
       return (
@@ -536,9 +522,6 @@ function resolveThreadListItemTimeLabel(
 }
 
 export function buildThreadListRowItems(input: {
-  readonly timerCount?: number;
-  readonly timerShelfExpanded?: boolean;
-  readonly timerShelfHeaderIndex?: number | null;
   readonly items: ReadonlyArray<ThreadListItem>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly projectFolders?: ThreadListLayout["projectFolders"];
@@ -625,8 +608,7 @@ export function buildThreadListRowItems(input: {
   const settledShelfHeaderIndex = input.settledShelfHeaderIndex ?? null;
   const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
   const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
-  const timerEnd = workingShelfHeaderIndex ?? workingEnd;
-  const activeEnd = input.timerShelfHeaderIndex ?? timerEnd;
+  const activeEnd = workingShelfHeaderIndex ?? workingEnd;
   const shelfDisabled = input.shelfPreferencesLoading === true;
   const toGroupItem = (heading: ThreadListGroupHeading): ThreadListGroupListItem => ({
     type: "list-group",
@@ -652,11 +634,6 @@ export function buildThreadListRowItems(input: {
           ),
         ]
       : section(0, activeEnd, ["pinned", "active"])),
-    ...buildBetterT3TimerShelfListItems(threadItems, {
-      ...input,
-      timerEnd,
-      disabled: shelfDisabled,
-    }),
   ];
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
@@ -702,8 +679,6 @@ export function buildThreadListRowItems(input: {
 const sortSettledThreadsReusingLast = createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
 
 export function buildThreadListItems(input: {
-  readonly timerThreadKeys?: ReadonlySet<string>;
-  readonly timerShelfExpanded?: boolean;
   readonly pendingOrder?: PendingThreadOrder | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly environmentId: EnvironmentId | null;
@@ -808,8 +783,6 @@ export function buildThreadListItems(input: {
         isLast: index === results.length - 1,
       })),
       hiddenSettledCount: 0,
-      timerCount: 0,
-      timerShelfHeaderIndex: null,
       listedSettledThreads: [],
       workingCount: 0,
       workingShelfHeaderIndex: null,
@@ -826,21 +799,12 @@ export function buildThreadListItems(input: {
     applyPendingThreadOrder(partition.pinnedThreads, "pinned", pending),
   );
   const selectedThreadKey = input.selectedThreadKey ?? null;
-  const timerPartition = partitionBetterT3TimerThreads({
-    ...input,
-    activeThreads: partition.activeThreads,
-    workingThreads: partition.workingThreads,
-    workingShelfEnabled,
-    selectedThreadKey,
-  });
   const orderedActive =
     projectFolders !== null || workingShelfEnabled
-      ? timerPartition.activeThreads
-      : adjacentGroupMembers(
-          applyPendingThreadOrder(timerPartition.activeThreads, "active", pending),
-        );
+      ? partition.activeThreads
+      : adjacentGroupMembers(applyPendingThreadOrder(partition.activeThreads, "active", pending));
   const shelves = deriveThreadListShelves({
-    workingThreads: timerPartition.workingThreads,
+    workingThreads: partition.workingThreads,
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     workingShelfExpanded: input.workingShelfExpanded === true,
@@ -909,18 +873,12 @@ export function buildThreadListItems(input: {
   } else {
     push("active", orderedActive, { variant: "card", snoozed: false, pinned: false });
   }
-  const timerShelfHeaderIndex = timerPartition.timerCount > 0 ? items.length : null;
-  items.push(
-    ...buildBetterT3TimerItems(timerPartition.visibleTimerThreads, (thread) =>
-      resolveThreadListWokeAt(thread, { now }),
-    ),
-  );
   const workingShelfHeaderIndex = shelves.workingCount > 0 ? items.length : null;
   push(
     "working",
     shelves.visibleWorkingThreads,
     { variant: "card", snoozed: false, pinned: false },
-    input.workingShelfExpanded ? timerPartition.workingThreads : null,
+    input.workingShelfExpanded ? partition.workingThreads : null,
   );
   const snoozedShelfHeaderIndex = shelves.snoozedCount > 0 ? items.length : null;
   push(
@@ -942,8 +900,6 @@ export function buildThreadListItems(input: {
   }
   return {
     items,
-    timerCount: timerPartition.timerCount,
-    timerShelfHeaderIndex,
     projectFolders: builtFolders?.folders ?? null,
     hiddenSettledCount: shelves.hiddenSettledCount,
     listedSettledThreads: shelves.listedSettledThreads,

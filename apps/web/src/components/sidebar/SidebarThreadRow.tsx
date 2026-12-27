@@ -4,7 +4,7 @@ import {
   SidebarThreadExecutionLocationRow,
   SnoozeMenuButton as BetterT3SnoozeMenuButton,
   ThreadShortcutHints,
-  useSidebarThreadRowStatus,
+  resolveSidebarThreadRowStatus,
 } from "~/bettert3/sidebar/SidebarThreadRowExtensions";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
@@ -1121,7 +1121,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const betterT3Status = useSidebarThreadRowStatus(thread, threadKey, lastVisitedAt, props.preview);
+  const betterT3Status = resolveSidebarThreadRowStatus(thread, lastVisitedAt);
   const baseStatus = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
     thread,

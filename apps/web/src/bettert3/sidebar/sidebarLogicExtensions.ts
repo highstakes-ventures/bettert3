@@ -1,10 +1,6 @@
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  isListedThreadLineage,
-  scheduledTaskKeepsThreadWaiting,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+import { isListedThreadLineage } from "@t3tools/contracts";
 import { isAutomaticThread } from "@t3tools/shared/threadAttention";
 import type { SidebarThreadSummary } from "~/types";
 
@@ -82,15 +78,7 @@ type SidebarThreadStatusInput = Pick<
   | "blockedOnThreadWait"
 >;
 
-export function resolveSidebarThreadStatus(
-  thread: SidebarThreadStatusInput,
-  scheduledTasks: ReadonlyArray<
-    Pick<
-      ScheduledTask,
-      "threadId" | "enabled" | "schedule" | "nextRunAt" | "pendingDispatchThreadIds"
-    >
-  > = [],
-): SidebarThreadStatus {
+export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return "approval";
   }
@@ -119,18 +107,14 @@ export function resolveSidebarThreadStatus(
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  if (scheduledTasks.some((task) => scheduledTaskKeepsThreadWaiting(task, thread.id))) {
-    return "waiting";
-  }
   return "ready";
 }
 
 /** Sidebar row status: a failure the user has already opened settles to ready, like Done. */
 export function resolveSidebarRowStatus(
   thread: ThreadStatusInput & SidebarThreadStatusInput,
-  scheduledTasks: Parameters<typeof resolveSidebarThreadStatus>[1] = [],
 ): SidebarThreadStatus {
-  const status = resolveSidebarThreadStatus(thread, scheduledTasks);
+  const status = resolveSidebarThreadStatus(thread);
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
   return hasUnseenRunFailure(thread) ? status : "ready";

@@ -16,7 +16,7 @@ function Probe({
   return null;
 }
 describe("sidebar shelf navigation", () => {
-  it.each(["working", "timer", "snoozed", "settled", "automatic"] as const)(
+  it.each(["working", "snoozed", "settled", "automatic"] as const)(
     "collapses %s after opening a chat and leaving, but not before",
     async (shelf) => {
       using context = setup();
@@ -137,9 +137,9 @@ describe("sidebar shelf navigation", () => {
       }),
     );
     await act(() => context.shelves.onThreadOpen());
-    await act(() => context.shelves.toggleShelf("timer"));
+    await act(() => context.shelves.toggleShelf("working"));
     await act(() => context.shelves.onMouseLeave({ buttons: 0 }));
-    expect(context.shelves.expandedShelf).toBe("timer");
+    expect(context.shelves.expandedShelf).toBe("working");
   });
 });
 

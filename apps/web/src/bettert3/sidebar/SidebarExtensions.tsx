@@ -10,7 +10,6 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { useGT } from "gt-react";
 import { useEffect, useState, type MouseEventHandler, type ReactNode, type RefObject } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
@@ -19,12 +18,10 @@ import { useSidebarShelves } from "~/components/Sidebar.shelves";
 import type { SnoozePreset } from "~/components/Sidebar.snooze";
 import { SnoozeMenu } from "~/components/SnoozeMenu";
 import { AutomaticChatsSection } from "~/components/sidebar/AutomaticChatsSection";
-import { SidebarSectionHeader } from "~/components/sidebar/SidebarListMarkers";
 import { TooltipProvider } from "~/components/ui/tooltip";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
-import { timerThreadKeysAtom } from "~/state/presentation";
 import { useEnvironmentScope } from "~/state/session";
 import { todoThreadKeysAtom } from "~/state/todos";
 
@@ -46,7 +43,6 @@ export function SidebarHoverBoundary({
 
 export interface SidebarBetterT3ThreadsInput {
   readonly partition: {
-    readonly timerThreadKeys: ReadonlySet<string>;
     readonly todoThreadKeys: ReadonlySet<string>;
     readonly primaryEnvironmentId: EnvironmentId | null;
   };
@@ -54,11 +50,9 @@ export interface SidebarBetterT3ThreadsInput {
     readonly settledShelfExpanded: boolean;
     readonly snoozedShelfExpanded: boolean;
     readonly workingShelfExpanded: boolean;
-    readonly timerShelfExpanded: boolean;
     readonly toggleSettledShelf: () => void;
     readonly toggleSnoozedShelf: () => void;
     readonly toggleWorkingShelf: () => void;
-    readonly toggleTimerShelf: () => void;
   };
 }
 
@@ -66,7 +60,6 @@ export function useSidebarBetterT3State(input: {
   isMobile: boolean;
   primaryEnvironmentId: EnvironmentId | null;
 }) {
-  const timerThreadKeys = useAtomValue(timerThreadKeysAtom);
   const todoThreadKeys = useAtomValue(todoThreadKeysAtom);
   const { expandedShelf, toggleShelf, onThreadOpen, onMouseLeave } = useSidebarShelves(
     input.isMobile,
@@ -75,15 +68,12 @@ export function useSidebarBetterT3State(input: {
     settledShelfExpanded: expandedShelf === "settled",
     snoozedShelfExpanded: expandedShelf === "snoozed",
     workingShelfExpanded: expandedShelf === "working",
-    timerShelfExpanded: expandedShelf === "timer",
     toggleSettledShelf: () => toggleShelf("settled"),
     toggleSnoozedShelf: () => toggleShelf("snoozed"),
     toggleWorkingShelf: () => toggleShelf("working"),
-    toggleTimerShelf: () => toggleShelf("timer"),
   };
   const threadsInput: SidebarBetterT3ThreadsInput = {
     partition: {
-      timerThreadKeys,
       todoThreadKeys,
       primaryEnvironmentId: input.primaryEnvironmentId,
     },
@@ -205,29 +195,6 @@ export function SidebarKeyboardSnoozeMenu(props: {
   anchor: RefObject<HTMLElement | null>;
 }) {
   return <SnoozeMenu {...props} />;
-}
-
-export function SidebarTimerShelfHeader({
-  count,
-  shelves,
-}: {
-  count: number;
-  shelves: SidebarBetterT3ThreadsInput["shelves"];
-}) {
-  const gt = useGT();
-  const expanded = shelves.timerShelfExpanded;
-  return (
-    <SidebarSectionHeader
-      marker="timer-header"
-      count={count}
-      className="mt-auto"
-      label={expanded ? gt`Waiting` : gt`Waiting (${{ count }})`}
-      toggle={{
-        expanded,
-        onToggle: shelves.toggleTimerShelf,
-      }}
-    />
-  );
 }
 
 export function SidebarListFooterExtensions({

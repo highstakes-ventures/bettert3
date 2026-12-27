@@ -16,15 +16,3 @@ export function threadListVisibility(
   if (isAutomaticThread(thread.source ?? {})) return "hide";
   return "default";
 }
-
-export function threadListPlacement(
-  thread: Pick<ListThread, "environmentId" | "id">,
-  context: {
-    readonly timerThreadKeys?: ReadonlySet<string> | undefined;
-    readonly todoThreadKeys?: ReadonlySet<string> | undefined;
-  },
-) {
-  const key = `${thread.environmentId}:${thread.id}`;
-  const hasOpenTodo = context.todoThreadKeys?.has(key) === true;
-  return { hasOpenTodo, hasTimer: hasOpenTodo || context.timerThreadKeys?.has(key) === true };
-}

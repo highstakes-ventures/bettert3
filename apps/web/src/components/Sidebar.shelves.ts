@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 
 const ExpandedSidebarShelf = Schema.NullOr(
-  Schema.Literals(["timer", "working", "snoozed", "settled", "automatic"]),
+  Schema.Literals(["working", "snoozed", "settled", "automatic"]),
 );
 type SidebarShelf = Exclude<typeof ExpandedSidebarShelf.Type, null>;
 

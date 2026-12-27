@@ -165,7 +165,6 @@ import {
   type SidebarRowLayout,
   type SidebarRowToken,
 } from "@t3tools/client-runtime/thread-row-layout";
-export { ThreadListV2TimerShelfHeader } from "../../bettert3/ThreadListSectionControls";
 
 interface StatusLabel {
   // Null when the icon and timer carry the status on their own.

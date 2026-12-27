@@ -3,7 +3,11 @@ import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status
 import { T, useGT, useMessages, msg } from "gt-react";
 import { Link, useParams } from "@tanstack/react-router";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { CloudChatSummary, ScheduledTask } from "@t3tools/contracts";
+import {
+  scheduledTaskKeepsThreadWaiting,
+  type CloudChatSummary,
+  type ScheduledTask,
+} from "@t3tools/contracts";
 import {
   CheckCheckIcon,
   CircleHelpIcon,
@@ -290,7 +294,8 @@ function localAutomaticState(
   cloudChat: CloudChatSummary | undefined,
 ) {
   const source = thread.source;
-  const threadStatus = resolveSidebarThreadStatus(thread, tasks);
+  const threadStatus = resolveSidebarThreadStatus(thread);
+  const hasPendingSchedule = tasks.some((task) => scheduledTaskKeepsThreadWaiting(task, thread.id));
   const hasNativeRun =
     source.latestRunId != null ||
     source.latestRunStartedAt != null ||
@@ -311,8 +316,9 @@ function localAutomaticState(
           failed: "Failed",
           limited: "Usage limit",
           waiting: "Waiting",
-          ready:
-            bound && !tasks.some((task) => task.threadId === thread.id && task.enabled)
+          ready: hasPendingSchedule
+            ? "Waiting"
+            : bound && !tasks.some((task) => task.threadId === thread.id && task.enabled)
               ? "Paused"
               : "Completed",
         }[threadStatus];

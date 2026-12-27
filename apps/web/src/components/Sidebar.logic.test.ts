@@ -81,7 +81,6 @@ function sidebarPartition(
     scopedProjectKeys,
     todoThreadKeys,
     primaryEnvironmentId: localEnvironmentId,
-    timerThreadKeys: new Set(),
     delegatedUnderParent: new Set(),
     serverConfigs: new Map(),
     connectedEnvironmentIds: [],
@@ -256,70 +255,6 @@ describe("resolveSidebarThreadStatus", () => {
     hasPendingUserInput: false,
     runtime: null,
   };
-
-  it("waits between scheduled runs even when the last completion is unread", () => {
-    const thread = { ...idle, runtime: { ...runtime, status: "completed" as const } };
-    const task = {
-      threadId: thread.id,
-      enabled: true,
-      schedule: { type: "once" as const, at: "2026-10-31T14:04:08.930Z" },
-      nextRunAt: "2026-10-31T14:04:08.930Z",
-      lastRunStatus: "never" as const,
-    };
-    const status = resolveSidebarThreadStatus(thread, [task]);
-
-    expect(status).toBe("waiting");
-    expect(
-      shouldRecedeSidebarThread({
-        status,
-        isUnread: true,
-        isWoke: true,
-        isActive: false,
-        isSelected: false,
-      }),
-    ).toBe(true);
-    expect(resolveSidebarThreadStatus({ ...thread, runtime }, [task])).toBe("working");
-    expect(resolveSidebarThreadStatus(thread, [{ ...task, enabled: false }])).toBe("ready");
-    expect(
-      resolveSidebarThreadStatus(thread, [
-        { ...task, nextRunAt: null, pendingDispatchThreadIds: [thread.id] },
-      ]),
-    ).toBe("waiting");
-    expect(
-      resolveSidebarThreadStatus(thread, [
-        { ...task, nextRunAt: null, pendingDispatchThreadIds: [] },
-      ]),
-    ).toBe("ready");
-    expect(
-      resolveSidebarThreadStatus(thread, [{ ...task, threadId: ThreadId.make("other-thread") }]),
-    ).toBe("ready");
-    expect(resolveSidebarThreadStatus(thread, [])).toBe("ready");
-  });
-
-  it("does not let a schedule hide pending input or a failed run", () => {
-    const tasks = [
-      {
-        threadId: idle.id,
-        enabled: true,
-        schedule: { type: "interval" as const, everyMs: 60_000 },
-        nextRunAt: "2026-10-31T14:04:08.930Z",
-        lastRunStatus: "never" as const,
-      },
-    ];
-    expect(resolveSidebarThreadStatus({ ...idle, hasPendingApprovals: true }, tasks)).toBe(
-      "approval",
-    );
-    expect(resolveSidebarThreadStatus({ ...idle, hasPendingUserInput: true }, tasks)).toBe("input");
-    expect(
-      resolveSidebarThreadStatus(
-        { ...idle, runtime: { ...runtime, status: "failed", lastErrorClass: "usage_limit" } },
-        tasks,
-      ),
-    ).toBe("limited");
-    expect(
-      resolveSidebarThreadStatus({ ...idle, runtime: { ...runtime, status: "failed" } }, tasks),
-    ).toBe("failed");
-  });
 
   it("prioritizes awaiting input over a running runtime, below approval", () => {
     expect(
@@ -1027,8 +962,6 @@ describe("Working shelf (beta)", () => {
       marker("pinned-divider"),
       row("a1", "active"),
       row("a2", "active"),
-      marker("timer-header"),
-      row("t1", "timer"),
       marker("working-header"),
       row("w1", "working"),
       marker("settled-header"),
@@ -1037,14 +970,12 @@ describe("Working shelf (beta)", () => {
 
     it("never drops into the Working shelf, and keeps it out of the inbox order", () => {
       expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();
-      expect(resolveSidebarDropTarget(items, "a1", "t1")).toBeNull();
       expect(resolveSidebarDropTarget(items, "p1", "a2")).toMatchObject({
         section: "active",
         pinnedOrder: [],
         activeOrder: ["a1", "a2", "p1"],
       });
       expect(resolveSidebarDropVerb("active", "working")).toBeNull();
-      expect(resolveSidebarDropVerb("active", "timer")).toBeNull();
     });
 
     describe("thread groups", () => {
@@ -1443,19 +1374,6 @@ describe("Working shelf (beta)", () => {
       });
     });
   });
-});
-
-it("a linked open todo moves parked chats into Waiting without changing their chat state", () => {
-  const thread = makeThreadFixture({
-    environmentId: localEnvironmentId,
-    runtime: null,
-    pinnedAt: "2026-11-01T10:00:00Z",
-  });
-  const todos = new Set([`${thread.environmentId}:${thread.id}`]);
-  expect(sidebarPartition([thread], null, todos).timerThreads).toEqual([thread]);
-  const approval = { ...thread, hasPendingApprovals: true };
-  expect(sidebarPartition([approval], null, todos).activeThreads).toEqual([approval]);
-  expect(sidebarPartition([thread]).pinnedThreads).toEqual([thread]);
 });
 
 it("linked todos reveal hidden saved chats only while those todos remain open", () => {

@@ -25265,29 +25265,6 @@
       }
     ]
   ],
-  "0668127573310264": "Waiting",
-  "f060f97f8a45de7d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          [
-            "count"
-          ],
-          " waiting thread"
-        ],
-        "other": [
-          [
-            "count"
-          ],
-          " waiting threads"
-        ]
-      }
-    ]
-  ],
-  "4d08aaf8bd897ff4": "Collapses the waiting threads.",
-  "d5b7c7300bde3c23": "Expands the waiting threads.",
   "1d6ba7a887a47f1f": "Visa utlösaren i Mation eller be din agent att ändra den.",
   "d9dd076ae023055d": "Scheman hanteras i Mation. Den här miljöns lokala schemaredigerare är inaktiverad."
 }

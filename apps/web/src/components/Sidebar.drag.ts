@@ -9,8 +9,6 @@ import {
   type SidebarSection,
 } from "./Sidebar.logic";
 
-import { appendSidebarTimerShelf } from "../bettert3/sidebar/sidebarDragExtensions";
-
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };
 // A row re-renders when its transform is a new object. Most rows keep their offset when the drop
@@ -28,8 +26,7 @@ type Row = Exclude<SidebarListItem, { kind: "marker" }>;
 type Layout = Parameters<SortingStrategy>[0];
 const isShelfHeader = (item: SidebarListItem | undefined) =>
   item?.kind === "marker" &&
-  (item.marker === "timer-header" ||
-    item.marker === "working-header" ||
+  (item.marker === "working-header" ||
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
@@ -214,7 +211,6 @@ export function createSidebarSortingStrategy(input: {
     const groups: Record<SidebarSection, Row[]> = {
       pinned: [],
       active: [],
-      timer: [],
       working: [],
       snoozed: [],
       settled: [],
@@ -233,12 +229,7 @@ export function createSidebarSortingStrategy(input: {
       if (item.kind === "thread" && item.hidden) continue;
       // Rows under a group heading have their own height.
       if (item.kind === "thread" && item.group === undefined) {
-        if (
-          item.section === "pinned" ||
-          item.section === "active" ||
-          item.section === "timer" ||
-          item.section === "working"
-        )
+        if (item.section === "pinned" || item.section === "active" || item.section === "working")
           cardHeight ??= rects[index]?.height;
         else slimHeight ??= rects[index]?.height;
       }
@@ -305,7 +296,6 @@ export function createSidebarSortingStrategy(input: {
     projected.push(...groups.pinned);
     marker("pinned-divider");
     section("active");
-    appendSidebarTimerShelf(items, groups.timer, projected);
     if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
       marker("working-header");
       projected.push(...groups.working);
@@ -326,10 +316,7 @@ export function createSidebarSortingStrategy(input: {
       const fallback =
         item.kind === "thread" &&
         item.group === undefined &&
-        (item.section === "pinned" ||
-          item.section === "active" ||
-          item.section === "timer" ||
-          item.section === "working")
+        (item.section === "pinned" || item.section === "active" || item.section === "working")
           ? cardHeight
           : slimHeight;
       const moved =

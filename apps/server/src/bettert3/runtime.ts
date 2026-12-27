@@ -24,8 +24,10 @@ import type * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as CodexCloudChats from "../provider/CodexCloudChats.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ScheduledTaskSnooze from "./scheduledTaskSnooze.ts";
 import type * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as TodoService from "../todo/TodoService.ts";
+import * as TodoSnooze from "./todoSnooze.ts";
 
 export const layerCodexCloudChats = CodexCloudChats.layer;
 
@@ -120,14 +122,21 @@ export const makeBetterT3Services = <
   const layerMationProvided = AutomationExecutionService.layer.pipe(
     Layer.provide(layerExecutionRequestsProvided),
   );
-  const layerScheduledTaskProvided = layerScheduledTaskOwner.pipe(
+  const layerScheduledTaskProvided = ScheduledTaskSnooze.layerWithScheduledTaskSnooze.pipe(
     Layer.provide(
       Layer.mergeAll(
-        deps.layerThreadLaunch,
+        layerScheduledTaskOwner.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              deps.layerThreadLaunch,
+              deps.layerThreadManagement,
+              deps.layerManagedProjectFolders,
+              deps.layerSecretRequests,
+              layerMationProvided,
+            ),
+          ),
+        ),
         deps.layerThreadManagement,
-        deps.layerManagedProjectFolders,
-        deps.layerSecretRequests,
-        layerMationProvided,
       ),
     ),
   );
@@ -138,7 +147,18 @@ export const makeBetterT3Services = <
       ),
     ),
   );
-  const layerPaiProvided = PaiService.layer.pipe(Layer.provide(layerMationProvided));
+  const layerTodoProvided = TodoSnooze.layerWithTodoSnooze.pipe(
+    Layer.provide(Layer.mergeAll(TodoService.layer, deps.layerThreadManagement)),
+  );
+  const layerPaiProvided = TodoSnooze.layerWithPaiTodoReturnSnooze.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        PaiService.layer.pipe(Layer.provide(layerMationProvided)),
+        layerTodoProvided,
+        deps.layerThreadManagement,
+      ),
+    ),
+  );
   const layerChatExpiryReservationsProvided = ChatExpiryReservations.layer.pipe(
     Layer.provide(layerMationProvided),
   );
@@ -149,7 +169,7 @@ export const makeBetterT3Services = <
     layerMationProvided,
     layerChatExpiryReservationsProvided,
     layerMarketingProvided,
-    TodoService.layer,
+    layerTodoProvided,
     FactoryService.layer,
     layerPaiProvided,
   );
