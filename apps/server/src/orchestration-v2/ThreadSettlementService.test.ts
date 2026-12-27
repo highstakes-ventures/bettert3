@@ -199,6 +199,59 @@ describe("isAutoSettlementCandidate", () => {
     ]) {
       expect(ThreadSettlementService.isAutomaticThreadReadyToSettle(kept, NOW_MS)).toBe(false);
     }
+
+    // Explicit lifecycle: settle-on-complete settles immediately without waiting for the 5-min grace.
+    const justCompleted = { ...automatic, latestRunCompletedAt: at(-1_000) };
+    expect(ThreadSettlementService.isAutomaticThreadReadyToSettle(justCompleted, NOW_MS)).toBe(
+      false,
+    );
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(justCompleted, NOW_MS, {
+        mode: "settle-on-complete",
+        leaseUntilMs: null,
+        finishedAtMs: null,
+        settleOnFinish: true,
+      }),
+    ).toBe(true);
+
+    // Explicit lifecycle: an active managed lease holds settlement even past the 5-min idle grace.
+    const longIdle = { ...automatic, latestRunCompletedAt: at(-60 * 60 * 1_000) };
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(longIdle, NOW_MS, {
+        mode: "managed",
+        leaseUntilMs: NOW_MS + 60_000,
+        finishedAtMs: null,
+        settleOnFinish: true,
+      }),
+    ).toBe(false);
+
+    // Once finished with settleOnFinish, it settles immediately even if just completed.
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(justCompleted, NOW_MS, {
+        mode: "managed",
+        leaseUntilMs: NOW_MS + 60_000,
+        finishedAtMs: NOW_MS - 500,
+        settleOnFinish: true,
+      }),
+    ).toBe(true);
+
+    // An expired managed lease falls back to the 5-minute idle grace.
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(justCompleted, NOW_MS, {
+        mode: "managed",
+        leaseUntilMs: NOW_MS - 1_000,
+        finishedAtMs: null,
+        settleOnFinish: true,
+      }),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isAutomaticThreadReadyToSettle(automatic, NOW_MS, {
+        mode: "managed",
+        leaseUntilMs: NOW_MS - 1_000,
+        finishedAtMs: null,
+        settleOnFinish: true,
+      }),
+    ).toBe(true);
   });
 
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {

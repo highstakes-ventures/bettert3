@@ -16,10 +16,45 @@ import {
 } from "./orchestrationV2.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 
+export const ExecutionLifecycle = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal("idle") }),
+  Schema.Struct({ mode: Schema.Literal("settle-on-complete") }),
+  Schema.Struct({
+    mode: Schema.Literal("managed"),
+    leaseUntil: IsoDateTime,
+  }),
+]);
+export type ExecutionLifecycle = typeof ExecutionLifecycle.Type;
+
+export const ExecutionLifecycleRenewInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: ThreadId,
+  leaseUntil: IsoDateTime,
+});
+export type ExecutionLifecycleRenewInput = typeof ExecutionLifecycleRenewInput.Type;
+
+export const ExecutionLifecycleFinishInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: ThreadId,
+  settle: Schema.optional(Schema.Boolean),
+});
+export type ExecutionLifecycleFinishInput = typeof ExecutionLifecycleFinishInput.Type;
+
+export const ExecutionLifecycleState = Schema.Struct({
+  commandId: CommandId,
+  threadId: ThreadId,
+  mode: Schema.Literals(["idle", "settle-on-complete", "managed"]),
+  leaseUntil: Schema.NullOr(IsoDateTime),
+  finishedAt: Schema.NullOr(IsoDateTime),
+  settleOnFinish: Schema.Boolean,
+  stale: Schema.optional(Schema.Boolean),
+});
+export type ExecutionLifecycleState = typeof ExecutionLifecycleState.Type;
+
 export const ExecutionTarget = Schema.Struct({
   projectId: ProjectId,
   threadId: Schema.NullOr(ThreadId),
-  workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -38,6 +73,7 @@ export const ExecutionRequestInput = Schema.Struct({
   messageId: MessageId,
   foreground: Schema.optional(Schema.Boolean),
   externalAttention: Schema.optional(Schema.Boolean),
+  lifecycle: Schema.optional(ExecutionLifecycle),
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
   target: ExecutionTarget,
@@ -66,6 +102,7 @@ export const ExecutionResult = Schema.Struct({
 export type ExecutionResult = typeof ExecutionResult.Type;
 export const ExecutionCapabilities = Schema.Struct({
   environmentId: EnvironmentId,
+  executionLifecycle: Schema.optional(Schema.Boolean),
   projects: Schema.Array(
     Schema.Struct({
       id: ProjectId,

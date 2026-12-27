@@ -4,6 +4,9 @@ import {
   type RunId,
   type ThreadId,
   type ExecutionCapabilities,
+  type ExecutionLifecycleFinishInput,
+  type ExecutionLifecycleRenewInput,
+  type ExecutionLifecycleState,
   type ExecutionLookup,
   type ExecutionRequestInput,
   type ExecutionResult,
@@ -16,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as EventStore from "./EventStore.ts";
+import { ExecutionLifecyclePolicy } from "./ExecutionLifecyclePolicy.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as CommandReceipts from "./CommandReceiptStore.ts";
@@ -69,6 +73,14 @@ export class ExecutionRequestService extends Context.Service<
       commandId: CommandId,
       input: ExecutionRequestInput,
     ) => Effect.Effect<ExecutionResult, Failure>;
+    readonly renewLifecycle: (
+      commandId: CommandId,
+      input: ExecutionLifecycleRenewInput,
+    ) => Effect.Effect<ExecutionLifecycleState, Failure>;
+    readonly finishLifecycle: (
+      commandId: CommandId,
+      input: ExecutionLifecycleFinishInput,
+    ) => Effect.Effect<ExecutionLifecycleState, Failure>;
     readonly assertCaller: (
       messageId: MessageId,
       caller: { threadId: ThreadId; runId: RunId },
@@ -85,6 +97,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const usage = yield* UsageService.UsageService;
+  const lifecyclePolicy = yield* Effect.serviceOption(ExecutionLifecyclePolicy);
   const readCost = Effect.fn("executionRequest.readCost")(function* (
     threadId: ThreadId,
     run: OrchestrationV2Run,
@@ -376,6 +389,18 @@ const make = Effect.gen(function* () {
     if (existing) {
       if (existing.message.text !== input.prompt)
         return yield* new ExecutionConflictError({ commandId });
+      if (Option.isSome(lifecyclePolicy) && input.lifecycle !== undefined) {
+        yield* lifecyclePolicy.value
+          .recordStart({
+            commandId,
+            projectId: input.target.projectId,
+            threadId: input.threadId,
+            lifecycle: input.lifecycle,
+          })
+          .pipe(
+            Effect.mapError((cause) => new ExecutionOperationError({ operation: "start", cause })),
+          );
+      }
       return existing.execution;
     }
     if (input.target.threadId) {
@@ -416,7 +441,7 @@ const make = Effect.gen(function* () {
           modelSelection: input.target.modelSelection,
           runtimeMode: input.target.runtimeMode,
           interactionMode: input.target.interactionMode,
-          workspaceStrategy: input.target.workspaceStrategy,
+          workspaceStrategy: input.target.workspaceStrategy ?? { type: "root" },
           ...(input.foreground === true ? {} : { automationOrigin: "external" as const }),
           ...(input.externalAttention === true ? { externalAttention: true } : {}),
           initialMessage: { messageId: input.messageId, text: input.prompt, attachments: [] },
@@ -431,11 +456,51 @@ const make = Effect.gen(function* () {
     if (!accepted) return yield* new ExecutionNotFoundError({ commandId });
     if (accepted.message.text !== input.prompt)
       return yield* new ExecutionConflictError({ commandId });
+    if (Option.isSome(lifecyclePolicy) && input.lifecycle !== undefined) {
+      yield* lifecyclePolicy.value
+        .recordStart({
+          commandId,
+          projectId: input.target.projectId,
+          threadId: input.threadId,
+          lifecycle: input.lifecycle,
+        })
+        .pipe(
+          Effect.mapError((cause) => new ExecutionOperationError({ operation: "start", cause })),
+        );
+    }
     return accepted.execution;
+  });
+  const mapLifecycleErrors = (commandId: CommandId) => ({
+    ExecutionLifecycleNotFoundError: () => Effect.fail(new ExecutionNotFoundError({ commandId })),
+    ExecutionLifecycleConflictError: () => Effect.fail(new ExecutionConflictError({ commandId })),
+    ExecutionLifecycleStorageError: (cause: unknown) =>
+      Effect.fail(new ExecutionOperationError({ operation: "start", cause })),
+  });
+  const renewLifecycle: ExecutionRequestService["Service"]["renewLifecycle"] = Effect.fn(
+    "executionRequest.renewLifecycle",
+  )(function* (commandId, input) {
+    if (Option.isNone(lifecyclePolicy)) {
+      return yield* new ExecutionNotFoundError({ commandId });
+    }
+    return yield* lifecyclePolicy.value
+      .renew(commandId, input)
+      .pipe(Effect.catchTags(mapLifecycleErrors(commandId)));
+  });
+  const finishLifecycle: ExecutionRequestService["Service"]["finishLifecycle"] = Effect.fn(
+    "executionRequest.finishLifecycle",
+  )(function* (commandId, input) {
+    if (Option.isNone(lifecyclePolicy)) {
+      return yield* new ExecutionNotFoundError({ commandId });
+    }
+    return yield* lifecyclePolicy.value
+      .finish(commandId, input)
+      .pipe(Effect.catchTags(mapLifecycleErrors(commandId)));
   });
   return ExecutionRequestService.of({
     get,
     start,
+    renewLifecycle,
+    finishLifecycle,
     assertCaller: Effect.fn("executionRequest.assertCaller")(function* (messageId, caller) {
       const records = yield* threads
         .getThreadRecords(caller.threadId, ["messages"])
@@ -454,6 +519,7 @@ const make = Effect.gen(function* () {
       const catalog = yield* providers.getProviders;
       return {
         environmentId: yield* environment.getEnvironmentId,
+        ...(Option.isSome(lifecyclePolicy) ? { executionLifecycle: true } : {}),
         projects: inventory.projects.map((project) => ({
           id: project.id,
           title: project.title,

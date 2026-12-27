@@ -1,3 +1,4 @@
+import { ExecutionLifecycle } from "./executionRequest.ts";
 import { PaiEmailItem, PaiPublishEmailInput } from "./pai.ts";
 import * as Schema from "effect/Schema";
 import {
@@ -21,7 +22,7 @@ export const MationRequestId = TrimmedNonEmptyString.check(
 export const MationExecutionTarget = Schema.Struct({
   projectId: ProjectId,
   threadId: Schema.NullOr(ThreadId),
-  workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -29,11 +30,24 @@ export const MationExecutionTarget = Schema.Struct({
 export type MationExecutionTarget = typeof MationExecutionTarget.Type;
 export const MationExecutionInput = Schema.Struct({
   foreground: Schema.optional(Schema.Boolean),
+  lifecycle: Schema.optional(ExecutionLifecycle),
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
   target: MationExecutionTarget,
 });
 export type MationExecutionInput = typeof MationExecutionInput.Type;
+export const MationExecutionLifecycleRenewInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: Schema.optionalKey(ThreadId),
+  leaseUntil: IsoDateTime,
+});
+export type MationExecutionLifecycleRenewInput = typeof MationExecutionLifecycleRenewInput.Type;
+export const MationExecutionLifecycleFinishInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: Schema.optionalKey(ThreadId),
+  settle: Schema.optional(Schema.Boolean),
+});
+export type MationExecutionLifecycleFinishInput = typeof MationExecutionLifecycleFinishInput.Type;
 export const MationExecutionQuery = Schema.Struct({
   projectId: ProjectId,
   threadId: Schema.optionalKey(ThreadId),

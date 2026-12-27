@@ -3,8 +3,10 @@ import type { OrchestrationV2ThreadShell, ServerSettings } from "@t3tools/contra
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as ChatExpiryReservations from "../mation/ChatExpiryReservations.ts";
+import { ExecutionLifecyclePolicy } from "../orchestration-v2/ExecutionLifecyclePolicy.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
@@ -32,6 +34,7 @@ export const make = Effect.fn("AutomaticChatExpiry.make")(function* (options: {
   const expiry = yield* ChatExpiryReservations.ChatExpiryReservations;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const terminals = yield* TerminalManager.TerminalManager;
+  const lifecyclePolicy = yield* Effect.serviceOption(ExecutionLifecyclePolicy);
 
   let automaticChatExpiryCursor: ProjectionStore.AutomaticChatExpiryCursor | undefined;
 
@@ -46,13 +49,23 @@ export const make = Effect.fn("AutomaticChatExpiry.make")(function* (options: {
       [...(liveTerminals.get(threadId)?.values() ?? [])].some(
         (terminal) => terminal.status === "starting" || terminal.status === "running",
       );
+    const activeLeaseThreadIds = Option.isSome(lifecyclePolicy)
+      ? yield* lifecyclePolicy.value
+          .listActiveManagedLeaseThreadIds(now)
+          .pipe(Effect.orElseSucceed(() => new Set<ThreadId>()))
+      : new Set<ThreadId>();
     const completeReservation = Effect.fn("StorageCleanup.completeChatExpiry")(
       function* (threadId: ThreadId, token: string) {
         const thread = yield* projections.findThread(threadId);
         const settings = yield* settingsService.getSettings;
         const days = settings.storageCleanup.automaticChatsAfterDays;
         let deleted = thread === null || thread.deletedAt !== null;
-        if (!deleted && days != null && !hasLiveTerminal(threadId)) {
+        if (
+          !deleted &&
+          days != null &&
+          !hasLiveTerminal(threadId) &&
+          !activeLeaseThreadIds.has(threadId)
+        ) {
           const shell = yield* projections.getThreadShell(threadId);
           if (shell !== null && !options.heldForLimitRecovery(shell, now, settings)) {
             const commandId = CommandId.make(`automatic-chat-retention:${yield* random.uuidV4()}`);
@@ -93,6 +106,7 @@ export const make = Effect.fn("AutomaticChatExpiry.make")(function* (options: {
       ...pending.map(({ threadId }) => threadId),
       ...tasks.flatMap(({ threadId }) => (threadId === null ? [] : [threadId])),
       ...[...liveTerminals.keys()].map((id) => ThreadId.make(id)).filter(hasLiveTerminal),
+      ...activeLeaseThreadIds,
     ];
     const { threadIds: candidates, nextCursor } = yield* projections.listExpiredAutomaticChats(
       DateTime.makeUnsafe(now - days * DAY_MS),

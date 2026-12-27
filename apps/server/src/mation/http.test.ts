@@ -52,6 +52,30 @@ it("Mation frontend requests and generic executions enforce the destination envi
               branch: null,
             } as const;
           }),
+        renewLifecycle: (commandId, input) =>
+          Effect.sync(() => {
+            forwarded.push(`RENEW ${commandId} ${input.threadId}`);
+            return {
+              commandId,
+              threadId: input.threadId,
+              mode: "managed" as const,
+              leaseUntil: input.leaseUntil,
+              finishedAt: null,
+              settleOnFinish: true,
+            };
+          }),
+        finishLifecycle: (commandId, input) =>
+          Effect.sync(() => {
+            forwarded.push(`FINISH ${commandId} ${input.threadId}`);
+            return {
+              commandId,
+              threadId: input.threadId,
+              mode: "managed" as const,
+              leaseUntil: null,
+              finishedAt: "2026-12-27T10:00:00.000Z",
+              settleOnFinish: input.settle !== false,
+            };
+          }),
       }),
     ),
     Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -121,11 +145,11 @@ it("Mation frontend requests and generic executions enforce the destination envi
             target: {
               projectId: "project",
               threadId: null,
-              workspaceStrategy: { type: "root" },
               modelSelection: { instanceId: "codex", model: "test" },
               runtimeMode: "auto",
               interactionMode: "default",
             },
+            lifecycle: { mode: "settle-on-complete" },
           }),
         }),
       );
@@ -133,6 +157,37 @@ it("Mation frontend requests and generic executions enforce the destination envi
     expect((await executionRequest("operator")).status).toBe(200);
     expect((await executionRequest("invalid")).status).toBe(401);
     expect(forwarded.at(-1)).toBe("PUT caller:submission message");
+    const renewRequest = (token: string) =>
+      handler(
+        new Request("http://t3.test/api/executions/caller%3Asubmission/lifecycle/renew", {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            projectId: "project",
+            threadId: "thread",
+            leaseUntil: "2026-12-27T10:30:00.000Z",
+          }),
+        }),
+      );
+    expect((await renewRequest("reader")).status).toBe(403);
+    expect((await renewRequest("operator")).status).toBe(200);
+    expect((await renewRequest("invalid")).status).toBe(401);
+    expect(forwarded.at(-1)).toBe("RENEW caller:submission thread");
+    const finishRequest = (token: string) =>
+      handler(
+        new Request("http://t3.test/api/executions/caller%3Asubmission/lifecycle/finish", {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            projectId: "project",
+            threadId: "thread",
+          }),
+        }),
+      );
+    expect((await finishRequest("reader")).status).toBe(403);
+    expect((await finishRequest("operator")).status).toBe(200);
+    expect((await finishRequest("invalid")).status).toBe(401);
+    expect(forwarded.at(-1)).toBe("FINISH caller:submission thread");
     const lookup =
       "http://t3.test/api/executions/caller%3Amissing?projectId=project&threadId=thread&messageId=message";
     expect(

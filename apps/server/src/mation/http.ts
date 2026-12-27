@@ -75,6 +75,26 @@ export const layer = HttpApiBuilder.group(
             .start(args.params.requestId, args.payload)
             .pipe(Effect.catchTags(failure));
         }),
+      )
+      .handle(
+        "renewExecution",
+        Effect.fn("environment.mation.renewExecution")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          return yield* service
+            .renewLifecycle(args.params.requestId, args.payload)
+            .pipe(Effect.catchTags(failure));
+        }),
+      )
+      .handle(
+        "finishExecution",
+        Effect.fn("environment.mation.finishExecution")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          return yield* service
+            .finishLifecycle(args.params.requestId, args.payload)
+            .pipe(Effect.catchTags(failure));
+        }),
       );
   }),
 );

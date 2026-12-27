@@ -10,6 +10,7 @@ import AutomaticChatExpiryLookup from "./BetterT3Migrations/006_AutomaticChatExp
 import RefinementNamespace from "./BetterT3Migrations/007_RefinementNamespace.ts";
 import DropBetterT3Workflows from "./BetterT3Migrations/008_DropBetterT3Workflows.ts";
 import AutomaticChatLookup from "./BetterT3Migrations/009_AutomaticChatLookup.ts";
+import ExecutionLifecycle from "./BetterT3Migrations/010_ExecutionLifecycle.ts";
 
 export const BETTERT3_MIGRATIONS_TABLE = "bettert3_sql_migrations";
 
@@ -23,6 +24,7 @@ const entries = [
   [7, "RefinementNamespace", RefinementNamespace],
   [8, "DropBetterT3Workflows", DropBetterT3Workflows],
   [9, "AutomaticChatLookup", AutomaticChatLookup],
+  [10, "ExecutionLifecycle", ExecutionLifecycle],
 ] as const;
 
 export const betterT3MigrationManifest = entries.map(([id, name]) => [id, name] as const);

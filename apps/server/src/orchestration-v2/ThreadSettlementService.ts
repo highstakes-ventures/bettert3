@@ -43,6 +43,12 @@ import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import {
+  ExecutionLifecyclePolicy,
+  isManagedLifecycleHeld,
+  shouldSettleImmediatelyByLifecycle,
+  type ThreadExecutionLifecycleState,
+} from "./ExecutionLifecyclePolicy.ts";
 import { makeForegroundWorkTracker } from "./foregroundWork.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
@@ -265,11 +271,14 @@ export const isSnoozed = ProjectionStore.isSnoozed;
 export function isAutomaticThreadReadyToSettle(
   thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">,
   nowMs: number,
+  lifecycle?: ThreadExecutionLifecycleState,
 ): boolean {
   if (!isAutoSettlementCandidate(thread, nowMs)) return false;
   if (!isBackgroundAutomaticThread(thread)) return false;
   if (isSnoozed(thread, nowMs)) return false;
   if (thread.latestRunId === null || thread.status === "idle") return false;
+  if (isManagedLifecycleHeld(lifecycle, nowMs)) return false;
+  if (shouldSettleImmediatelyByLifecycle(lifecycle)) return true;
   const activityAtMs = threadActivityAtMs(thread);
   const snoozedUntilMs = toMillis(thread.snoozedUntil);
   const timerWakeAtMs = snoozedUntilMs !== null && snoozedUntilMs <= nowMs ? snoozedUntilMs : null;
@@ -402,6 +411,7 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const lifecyclePolicy = yield* Effect.serviceOption(ExecutionLifecyclePolicy);
   // A shell merge or close sends no event, and the branch lookup caches an open pull request for
   // a minute, so these threads' next lookup reads the host fresh.
   const shellClosedThreads = new Set<ThreadId>();
@@ -448,14 +458,21 @@ export const make = Effect.gen(function* () {
     if (threads.length === 0) return;
     let projectShells = threadId === undefined ? yield* projectStore.listShells() : [];
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const lifecycleByThreadId = Option.isSome(lifecyclePolicy)
+      ? yield* lifecyclePolicy.value
+          .getStates(threads.map((thread) => thread.id))
+          .pipe(Effect.orElseSucceed(() => new Map<ThreadId, ThreadExecutionLifecycleState>()))
+      : new Map<ThreadId, ThreadExecutionLifecycleState>();
     const settlesWithoutTimer = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
-      settlesImmediately(thread) || isAutomaticThreadReadyToSettle(thread, nowMs);
+      settlesImmediately(thread) ||
+      isAutomaticThreadReadyToSettle(thread, nowMs, lifecycleByThreadId.get(thread.id));
     for (const [key, readAtMs] of quietOpenReadAt) {
       if (nowMs - readAtMs >= QUIET_SYNC_INTERVAL_MS) quietOpenReadAt.delete(key);
     }
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
+        !isManagedLifecycleHeld(lifecycleByThreadId.get(thread.id), nowMs) &&
         (generalSettlementConfigured || settlesWithoutTimer(thread)) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
@@ -1188,6 +1205,16 @@ export const make = Effect.gen(function* () {
         ),
       ),
     );
+    if (Option.isSome(lifecyclePolicy)) {
+      const wakeups = yield* lifecyclePolicy.value.subscribeWakeups;
+      yield* forkParked(
+        Stream.runForEach(wakeups, enqueueThread).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Execution lifecycle wakeup stream failed", { cause }),
+          ),
+        ),
+      );
+    }
   });
 
   return {

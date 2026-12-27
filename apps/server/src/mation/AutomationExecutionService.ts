@@ -5,9 +5,12 @@ import {
   CommandId,
   MessageId,
   ThreadId,
+  type ExecutionLifecycleState,
   type RunId,
   type MationExecution,
   type MationExecutionInput,
+  type MationExecutionLifecycleFinishInput,
+  type MationExecutionLifecycleRenewInput,
   type MationExecutionQuery,
   type MationProjects,
 } from "@t3tools/contracts";
@@ -64,6 +67,14 @@ export class AutomationExecutionService extends Context.Service<
       requestId: string,
       input: MationExecutionInput,
     ) => Effect.Effect<MationExecution, Failure>;
+    readonly renewLifecycle: (
+      requestId: string,
+      input: MationExecutionLifecycleRenewInput,
+    ) => Effect.Effect<ExecutionLifecycleState, Failure>;
+    readonly finishLifecycle: (
+      requestId: string,
+      input: MationExecutionLifecycleFinishInput,
+    ) => Effect.Effect<ExecutionLifecycleState, Failure>;
     readonly assertCaller: (
       requestId: string,
       caller: { threadId: ThreadId; runId: RunId },
@@ -126,6 +137,28 @@ const make = Effect.gen(function* () {
       .start(CommandId.make(`mation:${requestId}`), {
         ...input,
         ...lookup(requestId, input.target),
+      })
+      .pipe(Effect.catchTags(failures(requestId)));
+  const renewLifecycle: AutomationExecutionService["Service"]["renewLifecycle"] = (
+    requestId,
+    input,
+  ) =>
+    execution
+      .renewLifecycle(CommandId.make(`mation:${requestId}`), {
+        projectId: input.projectId,
+        threadId: input.threadId ?? ThreadId.make(`mation-${requestId}`),
+        leaseUntil: input.leaseUntil,
+      })
+      .pipe(Effect.catchTags(failures(requestId)));
+  const finishLifecycle: AutomationExecutionService["Service"]["finishLifecycle"] = (
+    requestId,
+    input,
+  ) =>
+    execution
+      .finishLifecycle(CommandId.make(`mation:${requestId}`), {
+        projectId: input.projectId,
+        threadId: input.threadId ?? ThreadId.make(`mation-${requestId}`),
+        ...(input.settle === undefined ? {} : { settle: input.settle }),
       })
       .pipe(Effect.catchTags(failures(requestId)));
   const proxy = Effect.fn("mation.proxy")(function* (
@@ -229,6 +262,8 @@ const make = Effect.gen(function* () {
     frontendRequest,
     get,
     start,
+    renewLifecycle,
+    finishLifecycle,
     proxy,
     projects: execution.capabilities.pipe(
       Effect.mapError((cause) => new MationOperationError({ operation: "read", cause })),

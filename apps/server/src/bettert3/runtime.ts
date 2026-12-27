@@ -2,6 +2,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as AutomaticExecutionLifecycleService from "./AutomaticExecutionLifecycleService.ts";
 import * as Marketing from "../marketing/MarketingService.ts";
 import * as FactoryService from "../factory/FactoryService.ts";
 import * as AutomationExecutionService from "../mation/AutomationExecutionService.ts";
@@ -104,9 +105,11 @@ export const makeBetterT3Services = <
   const layerThreadLifecycleProvided = ThreadLifecycleService.layer.pipe(
     Layer.provide(deps.layerThreadManagement),
   );
+  const layerExecutionLifecycle = AutomaticExecutionLifecycleService.layer;
   const layerExecutionRequestsProvided = ExecutionRequestService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        layerExecutionLifecycle,
         deps.layerThreadLaunch,
         deps.layerThreadManagement,
         deps.layerCommandReceiptStore,
@@ -140,6 +143,7 @@ export const makeBetterT3Services = <
     Layer.provide(layerMationProvided),
   );
   const layerProduction = Layer.mergeAll(
+    layerExecutionLifecycle,
     layerThreadLifecycleProvided,
     layerExecutionRequestsProvided,
     layerMationProvided,

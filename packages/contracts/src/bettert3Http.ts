@@ -7,6 +7,9 @@ import { TodoFrontendPage, TodoFrontendRequest, TodoFrontendResponse } from "./t
 import { FactoryFleetResponse } from "./factory.ts";
 import {
   ExecutionCapabilities,
+  ExecutionLifecycleFinishInput,
+  ExecutionLifecycleRenewInput,
+  ExecutionLifecycleState,
   ExecutionLookup,
   ExecutionRequestInput,
   ExecutionRequestParams,
@@ -19,6 +22,8 @@ import {
   MationFrontendResponse,
   MationExecution,
   MationExecutionInput,
+  MationExecutionLifecycleFinishInput,
+  MationExecutionLifecycleRenewInput,
   MationExecutionQuery,
   MationProjects,
   MationRequestId,
@@ -58,6 +63,24 @@ class EnvironmentExecutionsHttpApi extends HttpApiGroup.make("executions")
       params: ExecutionRequestParams,
       payload: ExecutionRequestInput,
       success: ExecutionResult,
+      error: EnvironmentOrchestrationThreadHistoryErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("renewLifecycle", "/api/executions/:commandId/lifecycle/renew", {
+      headers: OptionalBearerHeaders,
+      params: ExecutionRequestParams,
+      payload: ExecutionLifecycleRenewInput,
+      success: ExecutionLifecycleState,
+      error: EnvironmentOrchestrationThreadHistoryErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("finishLifecycle", "/api/executions/:commandId/lifecycle/finish", {
+      headers: OptionalBearerHeaders,
+      params: ExecutionRequestParams,
+      payload: ExecutionLifecycleFinishInput,
+      success: ExecutionLifecycleState,
       error: EnvironmentOrchestrationThreadHistoryErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
@@ -121,6 +144,24 @@ class EnvironmentMationHttpApi extends HttpApiGroup.make("mation")
       params: Schema.Struct({ requestId: MationRequestId }),
       payload: MationExecutionInput,
       success: MationExecution,
+      error: EnvironmentOrchestrationThreadHistoryErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("renewExecution", "/api/mation/executions/:requestId/lifecycle/renew", {
+      headers: OptionalBearerHeaders,
+      params: Schema.Struct({ requestId: MationRequestId }),
+      payload: MationExecutionLifecycleRenewInput,
+      success: ExecutionLifecycleState,
+      error: EnvironmentOrchestrationThreadHistoryErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("finishExecution", "/api/mation/executions/:requestId/lifecycle/finish", {
+      headers: OptionalBearerHeaders,
+      params: Schema.Struct({ requestId: MationRequestId }),
+      payload: MationExecutionLifecycleFinishInput,
+      success: ExecutionLifecycleState,
       error: EnvironmentOrchestrationThreadHistoryErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
