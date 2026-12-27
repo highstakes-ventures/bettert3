@@ -13,6 +13,8 @@ import {
   AssetWorkspacePathValidationError,
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
+  FACTORY_SCREENSHOT_ASSET,
+  parseFactoryScreenshotPath,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   NativeAppIconReference,
@@ -208,6 +210,12 @@ const AssetClaimsSchema = Schema.Union([
     repository: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
   }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal(FACTORY_SCREENSHOT_ASSET),
+    path: Schema.String,
+    expiresAt: Schema.Number,
+  }),
 ]);
 type AssetClaims = typeof AssetClaimsSchema.Type;
 
@@ -236,6 +244,11 @@ export type ResolvedAsset =
       readonly url: string;
       readonly cwd: string;
       readonly repository?: string;
+      readonly expiresAt: number;
+    }
+  | {
+      readonly kind: "factory-screenshot";
+      readonly path: string;
       readonly expiresAt: number;
     };
 
@@ -964,6 +977,20 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = media.fileName;
       break;
     }
+    case FACTORY_SCREENSHOT_ASSET: {
+      const screenshot = parseFactoryScreenshotPath(input.resource.path);
+      if (screenshot === null) {
+        return yield* new AssetSourceControlMediaUrlValidationError({});
+      }
+      claims = {
+        version: 1,
+        kind: FACTORY_SCREENSHOT_ASSET,
+        path: screenshot.path,
+        expiresAt,
+      };
+      fileName = screenshot.fileName;
+      break;
+    }
   }
 
   if (claims.kind === "project-favicon" || claims.kind === "project-favicon-external") {
@@ -1087,6 +1114,14 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   if (claims.kind === SOURCE_CONTROL_MEDIA_ASSET) {
     const { version: _version, ...media } = claims;
     return { ...media, kind: "source-control-media" } satisfies ResolvedAsset;
+  }
+
+  if (claims.kind === FACTORY_SCREENSHOT_ASSET) {
+    return {
+      kind: "factory-screenshot",
+      path: claims.path,
+      expiresAt: claims.expiresAt,
+    } satisfies ResolvedAsset;
   }
 
   if (claims.kind === "tool-output-image") {

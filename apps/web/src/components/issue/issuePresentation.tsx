@@ -3,7 +3,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { CircleCheckIcon, CircleDotIcon, CircleSlashIcon, TicketIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
-import { JiraIcon, LinearIcon, type Icon } from "~/components/Icons";
+import { FactoryIcon, JiraIcon, LinearIcon, type Icon } from "~/components/Icons";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -13,6 +13,7 @@ export const IssueGlyph = { issue: CircleDotIcon } as const;
 
 /** Name and mark per standalone tracker kind; one missing here falls back to its kind and a ticket. */
 const STANDALONE_TRACKERS: Partial<Record<string, { providerName: string; Icon: Icon }>> = {
+  factory: { providerName: "Factory", Icon: FactoryIcon },
   linear: { providerName: "Linear", Icon: LinearIcon },
   jira: { providerName: "Jira", Icon: JiraIcon },
 };

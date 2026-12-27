@@ -243,11 +243,18 @@ export function promptLinkAppPath(
     if (url.host === "new" && (url.pathname === "" || url.pathname === "/")) {
       return `/new${url.search}`;
     }
+    if (url.host === "issues" && (url.pathname === "" || url.pathname === "/")) {
+      return `/issues${url.search}`;
+    }
+    if (url.host === "pull-requests" && (url.pathname === "" || url.pathname === "/")) {
+      return `/pull-requests${url.search}`;
+    }
     const thread = url.host === "threads" ? THREAD_PATH.exec(url.pathname) : null;
     return thread ? `/${thread[1]}/${thread[2]}${url.search}` : null;
   }
   if (url.origin !== parseUrl(hostedAppUrl)?.origin) return null;
   if (url.pathname === "/new" || url.pathname === "/new/") return `/new${url.search}`;
+  if (url.pathname === "/issues" || url.pathname === "/issues/") return `/issues${url.search}`;
   // The web app's own thread route is a link only with a prompt, so reloading a tab never asks.
   const thread = url.pathname.startsWith("/threads/")
     ? THREAD_PATH.exec(url.pathname.slice("/threads".length))

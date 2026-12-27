@@ -1,6 +1,9 @@
 import {
+  FACTORY_ISSUE_TRACKER_KIND,
   IssueTrackerKind,
   issueTrackerBindingScopes,
+  mayContainFactoryIssueLink,
+  parseFactoryIssueUrl,
   type IssueRef,
   type IssueTrackerConnectionList,
   type RepositoryIdentity,
@@ -63,8 +66,12 @@ function parseIssueLink(
 
 function parseStandaloneIssueLink(url: string) {
   try {
-    const link = parseLinearIssueUrl(new URL(url));
-    return link === null ? null : { tracker: LINEAR_KIND, link };
+    const parsedUrl = new URL(url);
+    const linear = parseLinearIssueUrl(parsedUrl);
+    if (linear !== null) return { tracker: LINEAR_KIND, link: linear };
+    const factory = parseFactoryIssueUrl(parsedUrl);
+    if (factory !== null) return { tracker: FACTORY_ISSUE_TRACKER_KIND, link: factory };
+    return null;
   } catch {
     return null;
   }
@@ -82,7 +89,7 @@ const LINEAR_LINK_HINT_PATTERN = new RegExp(
 
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
-  return LINEAR_LINK_HINT_PATTERN.test(text);
+  return LINEAR_LINK_HINT_PATTERN.test(text) || mayContainFactoryIssueLink(text);
 }
 
 /**
@@ -124,17 +131,35 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
     issueTrackerBindingScopes(candidate.binding).find((key) => key.toLowerCase() === scope);
   const own = preferFirst(onTracker.filter((candidate) => boundScope(candidate) !== undefined));
   const lender = own ?? preferFirst(onTracker);
-  if (lender === undefined) return null;
-  return {
-    project: lender.project,
-    ref: {
-      projectId: lender.project.id,
-      tracker: lender.binding.tracker,
-      host: link.host,
-      scope: (own && boundScope(own)) ?? link.scope,
-      key: link.key,
-    },
-  };
+  if (lender !== undefined) {
+    return {
+      project: lender.project,
+      ref: {
+        projectId: lender.project.id,
+        tracker: lender.binding.tracker,
+        host: link.host,
+        scope: (own && boundScope(own)) ?? link.scope,
+        key: link.key,
+      },
+    };
+  }
+  if (tracker === FACTORY_ISSUE_TRACKER_KIND) {
+    const fallbackProject =
+      projects.find((project) => project.id === preferredProjectId) ?? projects[0];
+    if (fallbackProject !== undefined) {
+      return {
+        project: fallbackProject,
+        ref: {
+          projectId: fallbackProject.id,
+          tracker,
+          host: link.host,
+          scope: link.scope,
+          key: link.key,
+        },
+      };
+    }
+  }
+  return null;
 }
 
 /**

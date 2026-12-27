@@ -21,6 +21,8 @@ import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
+  FACTORY_SCREENSHOT_ASSET,
+  parseFactoryScreenshotUrl,
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@t3tools/contracts";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
@@ -2094,16 +2096,42 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     const kind = mediaKind ?? "image";
     const directUri = imageSource._tag === "Direct" ? imageSource.uri : null;
+    const directResolvedUri =
+      directUri === null ? null : resolveProtocolRelativeMediaUrl(directUri);
+    const factoryScreenshot =
+      directResolvedUri === null ? null : parseFactoryScreenshotUrl(directResolvedUri);
+    if (environmentId !== null && directResolvedUri !== null && factoryScreenshot !== null) {
+      return (
+        <ChatMarkdownAssetImage
+          environmentId={environmentId}
+          resource={{
+            _tag: FACTORY_SCREENSHOT_ASSET,
+            path: factoryScreenshot.path,
+          }}
+          alt={altText}
+          kind={kind}
+          copyMarkdown={copyMarkdown}
+          standalone={standalone}
+          className={className}
+          style={authoredSizeStyle}
+          imageProps={imageProps}
+          srcFragment={markdownImageSourceFragment(classifiedSrc)}
+          originalUrl={directResolvedUri}
+          framed={false}
+          fallbackSrc={directResolvedUri}
+          onImageExpand={imageExpand}
+        />
+      );
+    }
     const hostMediaUrl =
-      directUri === null
+      directResolvedUri === null
         ? null
-        : (sourceControlClients.mediaUrl(resolveProtocolRelativeMediaUrl(directUri))?.fetchUrl ??
-          null);
+        : (sourceControlClients.mediaUrl(directResolvedUri)?.fetchUrl ?? null);
     if (
       sourceControlMedia &&
       cwd !== undefined &&
       environmentId !== null &&
-      directUri !== null &&
+      directResolvedUri !== null &&
       hostMediaUrl !== null
     ) {
       return (
@@ -2123,7 +2151,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           style={authoredSizeStyle}
           imageProps={imageProps}
           srcFragment={markdownImageSourceFragment(classifiedSrc)}
-          originalUrl={resolveProtocolRelativeMediaUrl(directUri)}
+          originalUrl={directResolvedUri}
           framed={false}
           fallbackSrc={hostMediaUrl}
           onImageExpand={imageExpand}

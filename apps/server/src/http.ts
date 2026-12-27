@@ -62,6 +62,7 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
+import { factoryScreenshotResponse } from "./factory/factoryMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
@@ -900,6 +901,9 @@ export const layerAssetRoute = HttpRouter.add(
           }),
         ),
       );
+    }
+    if (asset.kind === "factory-screenshot") {
+      return yield* factoryScreenshotResponse(asset);
     }
     return yield* assetFileResponse(
       { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },

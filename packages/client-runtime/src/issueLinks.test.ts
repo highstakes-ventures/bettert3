@@ -111,6 +111,51 @@ describe("resolveIssueLinkTarget", () => {
     ]).toEqual(["p2", "p1"]);
   });
 
+  it("resolves Factory ticket URLs when Factory is connected and falls back when unavailable", () => {
+    const connectedFactory = {
+      trackers: [
+        {
+          tracker: IssueTrackerKind.make("factory"),
+          displayName: "Factory",
+          host: "factory.localhost",
+          scopeNoun: "queue",
+          credential: { label: "Factory API URL", helpUrl: null },
+          connected: true,
+          account: "local-dev",
+          detail: null,
+          workspace: "factory",
+          scopes: [{ key: "factory", name: "Factory" }],
+        },
+      ],
+      bindings: {},
+    };
+    const resolved = resolveIssueLinkTarget({
+      url: "http://factory.localhost:4380/tickets?ticket=FAC-123",
+      projects,
+      preferredProjectId: "p2",
+      trackers: connectedFactory,
+    });
+    expect(resolved?.ref).toEqual({
+      projectId: "p2",
+      tracker: "factory",
+      host: "factory.localhost",
+      scope: "factory",
+      key: "FAC-123",
+    });
+
+    const disconnectedFactory = {
+      trackers: [{ ...connectedFactory.trackers[0]!, connected: false, account: null }],
+      bindings: {},
+    };
+    expect(
+      resolveIssueLinkTarget({
+        url: "http://factory.localhost:4380/tickets?ticket=FAC-123",
+        projects,
+        trackers: disconnectedFactory,
+      }),
+    ).toBeNull();
+  });
+
   it.each([
     "https://github.com.evil.example/acme/web/issues/7",
     "https://github.com/acme/web/pull/7",
@@ -122,6 +167,8 @@ describe("resolveIssueLinkTarget", () => {
 describe("mayContainStandaloneIssueLink", () => {
   it.each([
     ["[issue](https://linear.app/acme/issue/WEB-17)", true],
+    ["[ticket](http://factory.localhost:4380/tickets?ticket=FAC-123)", true],
+    ["[ticket](http://127.0.0.1:4380/tickets?ticket=FAC-123)", true],
     ["[issue](https://github.com/acme/web/issues/7)", false],
   ])("classifies %s as %s", (text, expected) => {
     expect(mayContainStandaloneIssueLink(text)).toBe(expected);

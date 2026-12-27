@@ -122,9 +122,23 @@ export function usePullRequestScope(
           scopedEnvironmentId,
         });
   const linkedProjectId = resolveProjectScope(search.selectedProjectId, projects, projectsKnown);
+  const publicHostFallbackProject =
+    selectedHost !== undefined &&
+    sourceControlClients.definitions.some(
+      (definition) => definition.publicHost === selectedHost.toLowerCase(),
+    )
+      ? (projects.find(
+          (project) =>
+            project.repositoryIdentity != null &&
+            sourceControlClients.changeRequestHost(
+              project.repositoryIdentity,
+              project.repositoryIdentity.provider,
+            ) === selectedHost.toLowerCase(),
+        ) ?? projects[0])
+      : undefined;
   const selectedProject =
     linkedProjectId === undefined && search.repository !== undefined
-      ? projectForRepository
+      ? (projectForRepository ?? publicHostFallbackProject)
       : findScopedProject(projects, selectedEnvironmentId, linkedProjectId ?? scopedProjectId);
   const queryEnvironmentIds = resolveQueryEnvironmentIds(
     environmentIds,

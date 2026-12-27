@@ -18,6 +18,7 @@ const ASSET_PATH_MAX_LENGTH = 4096;
  * it first, and servers and clients of different releases must keep understanding each other.
  */
 export const SOURCE_CONTROL_MEDIA_ASSET = "github-media" as const;
+export const FACTORY_SCREENSHOT_ASSET = "factory-screenshot" as const;
 
 export const NativeAppIconReference = Schema.Union([
   ToolActivityNativeAppReference,
@@ -77,6 +78,9 @@ export const AssetResource = Schema.Union([
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     url: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
     repository: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(512))),
+  }),
+  Schema.TaggedStruct(FACTORY_SCREENSHOT_ASSET, {
+    path: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   }),
 ]);
 export type AssetResource = typeof AssetResource.Type;

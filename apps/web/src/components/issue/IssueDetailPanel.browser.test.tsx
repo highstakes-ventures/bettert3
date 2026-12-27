@@ -274,4 +274,46 @@ describe("IssueDetailPanel", () => {
       .element(page.getByRole("link", { name: "Open on GitHub" }))
       .toHaveAttribute("href", "https://github.com/owner/repo/issues/404#issuecomment-1");
   });
+
+  it("opens a Factory ticket's linked GitHub PR against github.com instead of factory.localhost", async () => {
+    setComments([]);
+    const prevLinks = detail.linkedPullRequests;
+    const onSelectPullRequest = vi.fn();
+    (detail as { linkedPullRequests: IssueDetail["linkedPullRequests"] }).linkedPullRequests = [
+      {
+        repository: "recuut/platform",
+        number: 1787,
+        title: "PR #1787",
+        url: "https://github.com/recuut/platform/pull/1787",
+        state: "open",
+        isDraft: false,
+        closesIssue: true,
+      },
+    ];
+    try {
+      await using _screen = await render(
+        <IssueDetailPanel
+          environmentId={"env-1" as never}
+          reference={{
+            ...reference,
+            tracker: "factory" as never,
+            host: "factory.localhost",
+            scope: "factory",
+            key: "FAC-1007",
+          }}
+          onSelectPullRequest={onSelectPullRequest}
+        />,
+      );
+      await page.getByRole("button", { name: /PR #1787/ }).click();
+      expect(onSelectPullRequest).toHaveBeenCalledWith({
+        projectId: reference.projectId,
+        host: "github.com",
+        repository: "recuut/platform",
+        number: 1787,
+      });
+    } finally {
+      (detail as { linkedPullRequests: IssueDetail["linkedPullRequests"] }).linkedPullRequests =
+        prevLinks;
+    }
+  });
 });

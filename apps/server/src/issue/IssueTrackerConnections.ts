@@ -12,6 +12,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
+  FACTORY_ISSUE_TRACKER_KIND,
   IssueTrackerAccountId,
   IssueTrackerConnectionError,
   IssueTrackerKind,
@@ -155,7 +156,19 @@ const make = Effect.gen(function* () {
       Effect.mapError(secretFailure(api.kind, "The stored credential could not be read.")),
       Effect.flatMap((stored) =>
         Option.isNone(stored)
-          ? Effect.succeed(disconnected(api, accountId))
+          ? accountId === null && api.kind === FACTORY_ISSUE_TRACKER_KIND
+            ? api.probeCredential({ token: "", fields: {} }).pipe(
+                Effect.map((probe): IssueTrackerConnection => ({
+                  ...api.standalone,
+                  connected: true,
+                  account: probe.account,
+                  detail: null,
+                  ...(probe.workspace === undefined ? {} : { workspace: probe.workspace }),
+                  scopes: probe.scopes,
+                })),
+                Effect.orElseSucceed(() => disconnected(api, accountId)),
+              )
+            : Effect.succeed(disconnected(api, accountId))
           : status(api, accountId, decodeIssueTrackerCredential(stored.value)),
       ),
     );

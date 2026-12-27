@@ -1,5 +1,111 @@
 import * as Schema from "effect/Schema";
 
+import { IssueTrackerKind } from "./issue.ts";
+
+export const FACTORY_ISSUE_TRACKER_KIND = IssueTrackerKind.make("factory");
+export const FACTORY_ISSUE_HOST = "factory.localhost";
+export const FACTORY_ISSUE_WORKSPACE = "factory";
+export const FACTORY_ISSUE_DEFAULT_SCOPE = "factory";
+export const DEFAULT_FACTORY_DASHBOARD_URL = "http://factory.localhost:4380";
+
+const FACTORY_IDENTIFIER_RE = /^([A-Za-z][A-Za-z0-9]*)-([1-9]\d*)$/;
+const FACTORY_API_TICKET_PATH_RE = /^\/api\/v1\/tickets\/([^/]+)\/?$/;
+const FACTORY_SCREENSHOT_PATH_RE = /^\/api\/v1\/ticket-screenshots\/([a-f0-9-]+\.png)$/i;
+const FACTORY_LINK_HINT_RE =
+  /(?:factory\.localhost(?::\d*)?|(?:127\.0\.0\.1|localhost|\[::1\]):4380)\/(?:[^\s"'<>]*[?&]ticket=|api\/v1\/tickets\/)/i;
+
+function isFactoryUrlHost(url: URL): boolean {
+  const hostname = url.hostname.toLowerCase();
+  if (hostname === FACTORY_ISSUE_HOST) return true;
+  if (
+    (hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]") &&
+    url.port === "4380"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeFactoryTicketKey(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 128 || /[\s/\\?#]/.test(trimmed)) return null;
+  const standard = FACTORY_IDENTIFIER_RE.exec(trimmed);
+  return standard ? `${standard[1]!.toUpperCase()}-${standard[2]!}` : trimmed;
+}
+
+export function parseFactoryIssueUrl(url: URL): {
+  readonly host: string;
+  readonly workspace: string;
+  readonly scope: string;
+  readonly key: string;
+} | null {
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (!isFactoryUrlHost(url)) return null;
+  const queryRef = url.searchParams.get("ticket");
+  const pathMatch = queryRef === null ? FACTORY_API_TICKET_PATH_RE.exec(url.pathname) : null;
+  const rawRef =
+    queryRef !== null
+      ? queryRef
+      : pathMatch?.[1] !== undefined
+        ? (() => {
+            try {
+              return decodeURIComponent(pathMatch[1]);
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  if (rawRef === null) return null;
+  const key = normalizeFactoryTicketKey(rawRef);
+  if (key === null) return null;
+  return {
+    host: FACTORY_ISSUE_HOST,
+    workspace: FACTORY_ISSUE_WORKSPACE,
+    scope: FACTORY_ISSUE_DEFAULT_SCOPE,
+    key,
+  };
+}
+
+export function formatFactoryIssueUrl(
+  key: string,
+  dashboardUrl: string = DEFAULT_FACTORY_DASHBOARD_URL,
+): string {
+  const base = dashboardUrl.trim().replace(/\/+$/, "") || DEFAULT_FACTORY_DASHBOARD_URL;
+  return `${base}/tickets?ticket=${encodeURIComponent(key.trim())}`;
+}
+
+export function mayContainFactoryIssueLink(text: string): boolean {
+  return FACTORY_LINK_HINT_RE.test(text);
+}
+
+export function parseFactoryScreenshotPath(
+  raw: string,
+): { readonly path: string; readonly fileName: string } | null {
+  const trimmed = raw.trim();
+  const match = FACTORY_SCREENSHOT_PATH_RE.exec(trimmed);
+  if (!match?.[1]) return null;
+  const fileName = match[1].toLowerCase();
+  return {
+    path: `/api/v1/ticket-screenshots/${fileName}`,
+    fileName,
+  };
+}
+
+export function parseFactoryScreenshotUrl(
+  raw: string,
+): { readonly path: string; readonly fileName: string } | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username || url.password || url.search) return null;
+  if (!isFactoryUrlHost(url)) return null;
+  return parseFactoryScreenshotPath(url.pathname);
+}
+
 export const FactoryMachineStatus = Schema.Literals(["online", "offline", "draining"]);
 export type FactoryMachineStatus = typeof FactoryMachineStatus.Type;
 

@@ -4,7 +4,11 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import { IssueTrackerKind, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  FACTORY_ISSUE_TRACKER_KIND,
+  IssueTrackerKind,
+  SourceControlProviderKind,
+} from "@t3tools/contracts";
 import {
   isStandaloneIssueTracker,
   type IssueTrackerApi,
@@ -39,6 +43,7 @@ export function fromTrackers(
 
 /** Trackers that are not a git host's own. Each signs requests with a credential from Settings. */
 const STANDALONE_TRACKERS = new Map([
+  [FACTORY_ISSUE_TRACKER_KIND, () => import("../factory/FactoryIssueTracker.ts")],
   [IssueTrackerKind.make("linear"), () => import("@t3tools/issue-tracker-linear/server/driver")],
   [IssueTrackerKind.make("jira"), () => import("@t3tools/issue-tracker-jira/server/driver")],
 ]);

@@ -11,6 +11,8 @@ import * as Hash from "effect/Hash";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import {
+  FACTORY_ISSUE_DEFAULT_SCOPE,
+  FACTORY_ISSUE_TRACKER_KIND,
   IssueOperationError,
   IssueTrackerKind,
   IssueUnavailableError,
@@ -253,6 +255,30 @@ const make = Effect.gen(function* () {
     capacity: DETAIL_CACHE_CAPACITY,
     timeToLive: (exit) => (Exit.isSuccess(exit) ? DETAIL_CACHE_TTL : Duration.zero),
   });
+  const factoryAvailability = yield* Cache.makeWith(
+    (_key: "factory") =>
+      registry.get(FACTORY_ISSUE_TRACKER_KIND).pipe(
+        Effect.flatMap((api) =>
+          api !== null && isStandaloneIssueTracker(api)
+            ? api.probeCredential({ token: "", fields: {} }).pipe(
+                Effect.as(api),
+                Effect.orElseSucceed(() => null),
+              )
+            : Effect.succeed(null),
+        ),
+      ),
+    {
+      capacity: 1,
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value !== null ? Duration.seconds(60) : Duration.seconds(5),
+    },
+  );
+  const pickAutoFactoryProject = (
+    shells: ReadonlyArray<OrchestrationProjectShell>,
+  ): OrchestrationProjectShell | undefined =>
+    shells.find((project) => /factory/i.test(project.title)) ??
+    shells.find((project) => /platform/i.test(project.title)) ??
+    shells[0];
   /** After a write, the next read must see it. */
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
     Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
@@ -328,7 +354,7 @@ const make = Effect.gen(function* () {
                 }),
             ),
           );
-          return yield* Effect.forEach(
+          const resolved = yield* Effect.forEach(
             shells,
             (project) =>
               resolveProjectTracker(project, bound.get(project.id)).pipe(
@@ -338,6 +364,25 @@ const make = Effect.gen(function* () {
               ),
             { concurrency: SCOPE_CONCURRENCY },
           );
+          const hasFactoryBinding = [...bound.values()].some(
+            (binding) => binding.tracker === FACTORY_ISSUE_TRACKER_KIND,
+          );
+          if (filter.projectId === undefined && !hasFactoryBinding) {
+            const factoryApi = yield* Cache.get(factoryAvailability, "factory");
+            const autoProject = factoryApi === null ? undefined : pickAutoFactoryProject(shells);
+            if (factoryApi !== null && autoProject !== undefined) {
+              resolved.unshift([
+                {
+                  project: autoProject,
+                  tracker: FACTORY_ISSUE_TRACKER_KIND,
+                  host: factoryApi.standalone.host,
+                  scope: FACTORY_ISSUE_DEFAULT_SCOPE,
+                  accountId: null,
+                },
+              ]);
+            }
+          }
+          return resolved;
         }),
       ),
       Effect.flatMap(

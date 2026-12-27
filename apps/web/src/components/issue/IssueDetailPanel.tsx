@@ -14,6 +14,7 @@ import {
   noIssuePicks,
 } from "@t3tools/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@t3tools/client-runtime/pull-request-selection";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
@@ -563,12 +564,20 @@ export function IssueDetailPanel({
   const currentState = issueStatePresentation(detail.state);
 
   const host = reference.host === undefined ? {} : { host: reference.host };
+  // Only a git host's tracker shares its host with the change request it links; standalone
+  // trackers like Factory or Linear link pull requests hosted on a git forge (e.g. github.com).
+  const pullRequestHostFor = (targetUrl: string): string | undefined => {
+    const parsedHost = sourceControlClients.parseChangeRequestUrl(targetUrl)?.link.host;
+    if (parsedHost !== undefined) return parsedHost;
+    return sourceControlClients.find(reference.tracker) !== undefined ? reference.host : undefined;
+  };
   const openEventSource = (source: IssueEventReference) => {
     if (source.kind === "pull-request") {
       if (!onSelectPullRequest) return false;
+      const pullRequestHost = pullRequestHostFor(source.url);
       onSelectPullRequest({
         projectId: reference.projectId,
-        ...host,
+        ...(pullRequestHost === undefined ? {} : { host: pullRequestHost }),
         repository: source.repository,
         number: source.number,
       });
@@ -962,24 +971,27 @@ export function IssueDetailPanel({
             title={gt`Linked pull requests`}
           >
             <div className="flex flex-col gap-1">
-              {detail.linkedPullRequests.map((link) => (
-                <LinkedPullRequestRow
-                  key={`${link.repository}#${link.number}`}
-                  link={link}
-                  scope={detail.scope}
-                  onSelect={
-                    onSelectPullRequest
-                      ? () =>
-                          onSelectPullRequest({
-                            projectId: reference.projectId,
-                            ...(reference.host === undefined ? {} : { host: reference.host }),
-                            repository: link.repository,
-                            number: link.number,
-                          })
-                      : null
-                  }
-                />
-              ))}
+              {detail.linkedPullRequests.map((link) => {
+                const pullRequestHost = pullRequestHostFor(link.url);
+                return (
+                  <LinkedPullRequestRow
+                    key={`${link.repository}#${link.number}`}
+                    link={link}
+                    scope={detail.scope}
+                    onSelect={
+                      onSelectPullRequest
+                        ? () =>
+                            onSelectPullRequest({
+                              projectId: reference.projectId,
+                              ...(pullRequestHost === undefined ? {} : { host: pullRequestHost }),
+                              repository: link.repository,
+                              number: link.number,
+                            })
+                        : null
+                    }
+                  />
+                );
+              })}
             </div>
           </PullRequestSection>
         ) : null}

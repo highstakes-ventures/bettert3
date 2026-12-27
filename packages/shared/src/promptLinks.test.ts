@@ -148,6 +148,14 @@ describe("link round trips", () => {
 
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("t3code://new?prompt=hi")).toBe("/new?prompt=hi");
+    expect(promptLinkAppPath("t3code-dev://issues?tracker=factory&scope=factory&key=FAC-123")).toBe(
+      "/issues?tracker=factory&scope=factory&key=FAC-123",
+    );
+    expect(
+      promptLinkAppPath(
+        "t3code-dev://pull-requests?repository=recuut%2Fplatform&number=1787&selectedHost=github.com",
+      ),
+    ).toBe("/pull-requests?repository=recuut%2Fplatform&number=1787&selectedHost=github.com");
     expect(promptLinkAppPath("t3code-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
     expect(promptLinkAppPath("https://app.t3.codes/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",

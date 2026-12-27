@@ -13,16 +13,19 @@ import {
 import { issueTrackerDetailText } from "@t3tools/client-runtime/state/issue-trackers";
 import { issueEntryKey } from "@t3tools/client-runtime/state/issues";
 import { leftOutEnvironmentIds } from "@t3tools/client-runtime/state/workspace";
-import type {
-  EnvironmentId,
-  IssueInvolvement,
-  IssueListCursors,
-  IssueListInput,
-  IssueListSort,
-  IssueListState,
-  IssueTrackerKind,
-  IssueTrackerSummary,
-  ProjectId,
+import {
+  FACTORY_ISSUE_DEFAULT_SCOPE,
+  FACTORY_ISSUE_HOST,
+  FACTORY_ISSUE_TRACKER_KIND,
+  type EnvironmentId,
+  type IssueInvolvement,
+  type IssueListCursors,
+  type IssueListInput,
+  type IssueListSort,
+  type IssueListState,
+  type IssueTrackerKind,
+  type IssueTrackerSummary,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -493,6 +496,28 @@ export function IssuesPage() {
     });
   };
 
+  const resolvedUrlEnvironmentId =
+    search.selectedEnvironmentId ?? capableEnvironments[0]?.environmentId;
+  const resolvedUrlScope =
+    search.scope ??
+    (search.tracker === FACTORY_ISSUE_TRACKER_KIND ? FACTORY_ISSUE_DEFAULT_SCOPE : undefined);
+  const resolvedUrlHost =
+    search.selectedHost ??
+    (search.tracker === FACTORY_ISSUE_TRACKER_KIND ? FACTORY_ISSUE_HOST : undefined);
+  const resolvedUrlProjectId =
+    search.selectedProjectId ??
+    (search.tracker && resolvedUrlScope && search.key && resolvedUrlEnvironmentId
+      ? (groups
+          .flatMap((group) => group.rows)
+          .find(
+            (row) =>
+              row.environmentId === resolvedUrlEnvironmentId &&
+              row.tracker === search.tracker &&
+              row.key.toLowerCase() === search.key!.toLowerCase(),
+          )?.projectId ??
+        projects.find((project) => project.environmentId === resolvedUrlEnvironmentId)?.id)
+      : undefined);
+
   // A link into the page names an issue before any row was pressed.
   const urlNamedIssueRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the URL-linked issue into the right panel store, hiding it when history clears the selection
@@ -500,7 +525,7 @@ export function IssuesPage() {
     const wasNamed = urlNamedIssueRef.current;
     urlNamedIssueRef.current = false;
     if (rightPanelRef === null) return;
-    if (!search.tracker || !search.scope || !search.key || !search.selectedProjectId) {
+    if (!search.tracker || !resolvedUrlScope || !search.key || !resolvedUrlProjectId) {
       // Back past the first selection: hide the issue, keeping its tab and any open pull request.
       const store = useRightPanelStore.getState();
       const active = selectActiveRightPanelSurface(store.byThreadKey, rightPanelRef);
@@ -509,23 +534,23 @@ export function IssuesPage() {
     }
     urlNamedIssueRef.current = true;
     useRightPanelStore.getState().openIssue(rightPanelRef, {
-      ...(search.selectedEnvironmentId === undefined
+      ...(resolvedUrlEnvironmentId === undefined
         ? {}
-        : { environmentId: search.selectedEnvironmentId }),
-      projectId: search.selectedProjectId,
-      ...(search.selectedHost === undefined ? {} : { host: search.selectedHost }),
+        : { environmentId: resolvedUrlEnvironmentId }),
+      projectId: resolvedUrlProjectId,
+      ...(resolvedUrlHost === undefined ? {} : { host: resolvedUrlHost }),
       tracker: search.tracker,
-      scope: search.scope,
+      scope: resolvedUrlScope,
       key: search.key,
     });
   }, [
     rightPanelRef,
     search.tracker,
-    search.scope,
+    resolvedUrlScope,
     search.key,
-    search.selectedProjectId,
-    search.selectedHost,
-    search.selectedEnvironmentId,
+    resolvedUrlProjectId,
+    resolvedUrlHost,
+    resolvedUrlEnvironmentId,
   ]);
 
   const closeSurfaces = (surfaces: readonly RightPanelSurface[]) => {

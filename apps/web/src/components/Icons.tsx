@@ -140,6 +140,14 @@ export const JiraIcon: Icon = (props) => (
   </svg>
 );
 
+export const FactoryIcon: Icon = (props) => (
+  <svg {...props} viewBox="0 0 24 24" fill="none">
+    <path d="M4.5 3.75H19.5L16.7 7.65H4.5V3.75Z" fill="currentColor" />
+    <path d="M4.5 10.05H15.5L12.7 13.95H4.5V10.05Z" fill="currentColor" fillOpacity="0.78" />
+    <path d="M4.5 16.35H9.1V20.25H4.5V16.35Z" fill="currentColor" fillOpacity="0.56" />
+  </svg>
+);
+
 export const CursorIcon: Icon = ({ className, ...props }) => (
   <svg
     {...props}
