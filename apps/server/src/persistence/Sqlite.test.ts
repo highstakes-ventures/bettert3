@@ -1,17 +1,23 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
+import {
+  DATABASE_MIGRATIONS_FINISHED_MESSAGE,
+  DATABASE_MIGRATIONS_STARTED_MESSAGE,
+} from "@t3tools/shared/databaseMigrationLog";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
+import { betterT3MigrationManifest } from "./BetterT3Migrations.ts";
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 
@@ -77,6 +83,66 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
       ),
     ).toBe(true);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "runs pending BetterT3 custom migrations when upstream schema is already at BUILD_MIGRATION_HEAD",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-bettert3-upgrade-" });
+      const dbPath = path.join(tempDir, "state.sqlite");
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA journal_mode = WAL;`;
+        yield* runMigrations();
+        yield* sql`DROP INDEX orchestration_v2_projection_threads_automatic_idx`;
+        yield* sql`DROP TABLE bettert3_execution_lifecycles`;
+        yield* sql`DELETE FROM bettert3_sql_migrations WHERE migration_id >= 9`;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+
+      const logMessages: Array<string> = [];
+      const logger = Logger.make((options) => {
+        logMessages.push(String(options.message));
+      });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const customRows = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+          SELECT migration_id, name FROM bettert3_sql_migrations ORDER BY migration_id
+        `;
+        assert.deepStrictEqual(
+          customRows.map((row) => [row.migration_id, row.name] as const),
+          betterT3MigrationManifest,
+        );
+        assert.deepStrictEqual(
+          yield* sql`
+            SELECT name FROM sqlite_schema
+            WHERE type = 'index' AND name = 'orchestration_v2_projection_threads_automatic_idx'
+          `,
+          [{ name: "orchestration_v2_projection_threads_automatic_idx" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`
+            SELECT name FROM sqlite_schema
+            WHERE type = 'table' AND name = 'bettert3_execution_lifecycles'
+          `,
+          [{ name: "bettert3_execution_lifecycles" }],
+        );
+      }).pipe(
+        Effect.provide(
+          SqlitePersistence.layerFromPath(dbPath).pipe(
+            Layer.provide(NodeServices.layer),
+            Layer.provide(Logger.layer([logger], { mergeWithExisting: false })),
+          ),
+        ),
+      );
+
+      assert.include(logMessages, DATABASE_MIGRATIONS_STARTED_MESSAGE);
+      assert.include(logMessages, DATABASE_MIGRATIONS_FINISHED_MESSAGE);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 const ownT3Home = Effect.fn(function* () {

@@ -561,6 +561,7 @@ const makeMigrationLoader = (throughId?: number): Migrator.Loader<never> =>
 const FIRST_V2_MIGRATION_ID = 55;
 const manifestNames = new Map<number, string>(migrationManifest);
 export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
+const BETTERT3_MIGRATION_HEAD = Math.max(0, ...betterT3MigrationManifest.map(([id]) => id));
 type MigrationRow = { readonly id: number; readonly name: string };
 
 // A track switch is safe only when this build knows the recorded V2 history. Older
@@ -603,10 +604,17 @@ export function checkMigrationHistory(
 
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
   const sql = yield* SqlClient.SqlClient;
-  const tables = yield* sql`
-    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+  const tables = yield* sql<{ readonly name: string }>`
+    SELECT name FROM sqlite_master WHERE type = 'table'
+      AND name IN ('effect_sql_migrations', ${BETTERT3_MIGRATIONS_TABLE})
   `;
-  if (tables.length === 0) return { latest: 0, preview: false };
+  if (!tables.some((row) => row.name === "effect_sql_migrations")) {
+    return {
+      latest: 0,
+      preview: false,
+      hasPendingCustomMigrations: betterT3MigrationManifest.length > 0,
+    };
+  }
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -623,7 +631,16 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
-  return { latest: result.latest, preview: result.preview };
+  const customRecorded = tables.some((row) => row.name === BETTERT3_MIGRATIONS_TABLE)
+    ? yield* sql<{ readonly id: number }>`
+        SELECT migration_id AS id FROM ${sql(BETTERT3_MIGRATIONS_TABLE)} ORDER BY migration_id
+      `
+    : [];
+  const latestCustom = customRecorded.at(-1)?.id ?? 0;
+  const hasPendingCustomMigrations =
+    latestCustom < BETTERT3_MIGRATION_HEAD ||
+    customRecorded.length < betterT3MigrationManifest.length;
+  return { latest: result.latest, preview: result.preview, hasPendingCustomMigrations };
 });
 
 export const isDatabaseBusy = (cause: unknown) =>
@@ -662,9 +679,17 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   if (includesV2) yield* reconcileBetterT3MigrationHistory(migrationManifest);
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const {
+    latest: latestRecordedId,
+    preview,
+    hasPendingCustomMigrations,
+  } = yield* checkMigrations(toMigrationInclusive);
   // The desktop waits past its readiness budget until the finished line follows this one.
-  if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
+  if (
+    preview ||
+    latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD) ||
+    (toMigrationInclusive === undefined && hasPendingCustomMigrations)
+  ) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
   const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
@@ -675,6 +700,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
+  const executedCustomMigrations: Array<readonly [id: number, name: string]> = [];
   const runCustomMigrations = Effect.fn("runBetterT3Migrations")(function* () {
     const sql = yield* SqlClient.SqlClient;
     const ledger =
@@ -684,7 +710,9 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
         ? []
         : yield* sql`SELECT migration_id FROM ${sql(BETTERT3_MIGRATIONS_TABLE)}`;
     if (recorded.length === betterT3MigrationManifest.length) return;
-    yield* run({ loader: betterT3MigrationLoader, table: BETTERT3_MIGRATIONS_TABLE });
+    executedCustomMigrations.push(
+      ...(yield* run({ loader: betterT3MigrationLoader, table: BETTERT3_MIGRATIONS_TABLE })),
+    );
   });
   yield* Effect.gen(function* () {
     const prefetch =
@@ -717,7 +745,10 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
   if (toMigrationInclusive === undefined) yield* runCustomMigrations();
-  const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
+  const migrations = [
+    ...executedMigrations.map(([id, name]) => `${id}_${name}`),
+    ...executedCustomMigrations.map(([id, name]) => `bettert3:${id}_${name}`),
+  ];
   yield* migrations.length === 0
     ? Effect.logDebug("Database schema is current")
     : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));

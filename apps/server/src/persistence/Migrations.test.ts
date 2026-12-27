@@ -19,6 +19,7 @@ import {
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
+import { betterT3MigrationManifest } from "./BetterT3Migrations.ts";
 import ProjectSections from "./BetterT3Migrations/001_ProjectSections.ts";
 import Workflows from "./BetterT3Migrations/002_Workflows.ts";
 import WorkflowThreadLookup from "./BetterT3Migrations/003_WorkflowThreadLookup.ts";
@@ -130,16 +131,7 @@ describe("runMigrations", () => {
         assert.deepStrictEqual(applied, expected);
         assert.deepStrictEqual(
           yield* sql`SELECT migration_id, name FROM bettert3_sql_migrations ORDER BY migration_id`,
-          [
-            { migration_id: 1, name: "ProjectSections" },
-            { migration_id: 2, name: "Workflows" },
-            { migration_id: 3, name: "WorkflowThreadLookup" },
-            { migration_id: 4, name: "EmailReviewLookup" },
-            { migration_id: 5, name: "EmailReviewInlineOutput" },
-            { migration_id: 6, name: "AutomaticChatExpiryLookup" },
-            { migration_id: 7, name: "RefinementNamespace" },
-            { migration_id: 8, name: "DropBetterT3Workflows" },
-          ],
+          betterT3MigrationManifest.map(([migration_id, name]) => ({ migration_id, name })),
         );
         assert.deepStrictEqual(
           yield* sql`SELECT DISTINCT created_at FROM bettert3_sql_migrations WHERE migration_id <= 4`,
@@ -171,16 +163,7 @@ describe("runMigrations", () => {
         assert.deepStrictEqual(yield* history, migrationManifest);
         assert.deepStrictEqual(
           yield* sql`SELECT migration_id, name FROM bettert3_sql_migrations ORDER BY migration_id`,
-          [
-            { migration_id: 1, name: "ProjectSections" },
-            { migration_id: 2, name: "Workflows" },
-            { migration_id: 3, name: "WorkflowThreadLookup" },
-            { migration_id: 4, name: "EmailReviewLookup" },
-            { migration_id: 5, name: "EmailReviewInlineOutput" },
-            { migration_id: 6, name: "AutomaticChatExpiryLookup" },
-            { migration_id: 7, name: "RefinementNamespace" },
-            { migration_id: 8, name: "DropBetterT3Workflows" },
-          ],
+          betterT3MigrationManifest.map(([migration_id, name]) => ({ migration_id, name })),
         );
         assert.deepStrictEqual(yield* runMigrations(), []);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
