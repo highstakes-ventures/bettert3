@@ -14037,29 +14037,8 @@
   ],
   "58be89b53188dea6": "Dadurch wird der Gesprächsverlauf dieses Threads dauerhaft gelöscht.",
   "2713f967f437f01d": "Thread konnte nicht gelöscht werden",
-  "2a75a0477e58f02c": [
-    "Projekte: ",
-    [
-      "projects"
-    ]
-  ],
-  "055d31a92a3431ab": [
-    [
-      "projects"
-    ],
-    " · ",
-    [
-      "environments"
-    ]
-  ],
   "985e9f1dac7c604e": "Projekte durchsuchen",
   "c5411f9b4e5753a8": "Projekte durchsuchen...",
-  "a39800db88f2d5c6": [
-    "Projekteinstellungen für ",
-    [
-      "project"
-    ]
-  ],
   "67869bdb794465ef": "Suchergebnisse für Threads",
   "234faf7d865dd9e7": "Thread-Nachrichten konnten nicht durchsucht werden",
   "783b07af89f80cc1": "Keine Threads gefunden",
@@ -35736,6 +35715,17 @@
   "1a6b9a352e22522d": "Gruppe reaktivieren",
   "4f6d4b853f5e7adc": "Gruppe zurückstellen",
   "67f766e89d72d0c8": "Gruppierung aufheben",
+  "337126fae92d9c2c": [
+    "New thread in ",
+    [
+      "project"
+    ],
+    " (",
+    [
+      "shortcut"
+    ],
+    ")"
+  ],
   "fff4e0dabbb7668d": "Neuer Thread in Gruppe",
   "3054a3b9fe618eeb": [
     "In Gruppe ",
@@ -37163,7 +37153,6 @@
       }
     ]
   ],
-  "6595ad358d877e28": "Umgebungen filtern",
   "05df841368f3c7ec": "Einige Umgebungen konnten keine Nutzung melden",
   "d66fb5526257009b": "Wird gescannt…",
   "9e0cde6ba449c59f": "Bereit",
@@ -39780,6 +39769,13 @@
   "1d6ba7a887a47f1f": "Sieh dir diesen Auslöser in Mation an oder bitte deinen Agenten, ihn zu ändern.",
   "f9c69b7de01d1496": "Mation öffnen",
   "0dcdaaec508bd6d2": "Mation",
+  "675ace56292fd9f2": "Filter by project",
+  "2a161e1b67211c08": [
+    [
+      "project"
+    ],
+    " (click to show all)"
+  ],
   "12931284c1939ba9": [
     "Snooze ",
     {

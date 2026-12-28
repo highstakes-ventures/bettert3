@@ -129,9 +129,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
-  projectGroupsSpanEnvironments,
   resolveSidebarProjectScope,
-  filterSidebarProjectScopeKeysByEnvironment,
   resolveSidebarProjectScopeKey,
   getSidebarProjectSettingsKey,
   type SidebarProjectSnapshot,
@@ -276,7 +274,11 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import { SidebarProjectScopeBar } from "../bettert3/sidebar/SidebarProjectScopeBar";
+import {
+  collectLiveSidebarProjectKeys,
+  selectSidebarProjectFilterGroups,
+} from "../bettert3/sidebar/sidebarProjectFilter";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -821,7 +823,6 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
     ),
   );
   return {
-    environments,
     projects,
     serverConfigs,
     projectGroups,
@@ -888,7 +889,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
   const excludedEnvironmentIds = new Set(excludedIds);
   const {
-    environments,
     projects,
     serverConfigs,
     projectGroups,
@@ -1155,22 +1155,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
-  const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
-    const keys = filterSidebarProjectScopeKeysByEnvironment({
-      groups: projectGroups,
-      environmentIds: environments.map((environment) => environment.environmentId),
-      keys: persistedProjectScopeKeys,
-      settings: projectGroupingSettings,
-      excludedEnvironmentIds: next,
-    });
-    clearSelection();
-    setSearchHighlightKey(null);
-    scrollSidebarToTop(sidebarContentRef.current);
-    useUiStateStore.setState({
-      sidebarExcludedEnvironmentIds: [...next],
-      sidebarProjectScopeKeys: [...keys],
-    });
-  });
   const toggleProjectScopeKey = useStableCallback((key: string) =>
     setProjectScopeKeys(
       projectScopeKeys.includes(key)
@@ -1203,7 +1187,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const departRouteThread = (threadKey: string) => setDepartingThreadKey(threadKey);
   const stayOnRouteThread = (threadKey: string) =>
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
-  const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
@@ -3580,15 +3563,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopeGroups.length,
     projectGroups.length,
   );
+  const liveProjectKeys = collectLiveSidebarProjectKeys({
+    threads,
+    delegatedUnderParent,
+    todoThreadKeys: betterT3.threadsInput.partition.todoThreadKeys,
+    routeDraftProjectKey: routeDraftThread
+      ? `${routeDraftThread.environmentId}:${routeDraftThread.projectId}`
+      : null,
+  });
+  const filterProjectGroups = selectSidebarProjectFilterGroups({
+    scopeGroups,
+    liveProjectKeys,
+    selectedScopeKeys: projectScopeKeys,
+  });
+  const scopedProjectName =
+    scopedProjectGroups.length === 1 ? scopedProjectGroups[0]!.displayName : null;
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
-      shiftKey: event?.shiftKey ?? false,
+      shiftKey: false,
       scopedProjectGroups:
-        hasEnvironmentFilter && scopeGroups.length === 1
-          ? scopeGroups
-          : boringSidebarEnabled
-            ? []
-            : scopedProjectGroups,
+        hasEnvironmentFilter && scopeGroups.length === 1 ? scopeGroups : scopedProjectGroups,
       viewed,
     });
     if (scopedProjectRef) {
@@ -3654,22 +3648,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           >
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
+              scopedProjectName={scopedProjectName}
               projectScope={
-                <SidebarProjectScopeMenu
-                  environments={environments}
-                  excludedEnvironmentIds={excludedEnvironmentIds}
-                  onChangeEnvironmentFilter={changeEnvironmentFilter}
-                  scopeGroups={scopeGroups}
-                  scopedProjectGroups={scopedProjectGroups}
+                <SidebarProjectScopeBar
+                  groups={filterProjectGroups}
                   projectScopeKeys={projectScopeKeys}
-                  showProjectEnvironments={showProjectEnvironments}
-                  primaryEnvironmentId={primaryEnvironmentId}
-                  environmentMachineById={environmentMachineById}
-                  keybindings={keybindings}
                   onSetProjectScopeKeys={setProjectScopeKeys}
                   onToggleProjectScopeKey={toggleProjectScopeKey}
-                  onOpenProjectSettings={openProjectSettings}
-                  onOpenAddProject={openAddProjectCommandPalette}
+                  onProjectContextMenu={handleProjectFolderContextMenu}
                 />
               }
               onNewProject={openAddProjectCommandPalette}
@@ -3677,7 +3663,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               newThreadDisabled={projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
-              showNewThreadInProjectHint={!canReuseCurrentProject}
+              showNewThreadInProjectHint={!canReuseCurrentProject && scopedProjectName === null}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={changeThreadSearch}

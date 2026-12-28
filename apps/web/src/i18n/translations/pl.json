@@ -18318,29 +18318,8 @@
   ],
   "58be89b53188dea6": "To trwale czyści historię konwersacji tego wątku.",
   "2713f967f437f01d": "Nie udało się usunąć wątku",
-  "2a75a0477e58f02c": [
-    "Projekty: ",
-    [
-      "projects"
-    ]
-  ],
-  "055d31a92a3431ab": [
-    [
-      "projects"
-    ],
-    " · ",
-    [
-      "environments"
-    ]
-  ],
   "985e9f1dac7c604e": "Szukaj projektów",
   "c5411f9b4e5753a8": "Szukaj projektów...",
-  "a39800db88f2d5c6": [
-    "Ustawienia projektu dla ",
-    [
-      "project"
-    ]
-  ],
   "67869bdb794465ef": "Wyniki wyszukiwania wątków",
   "234faf7d865dd9e7": "Nie udało się przeszukać wiadomości wątków",
   "783b07af89f80cc1": "Nie znaleziono wątków",
@@ -42495,6 +42474,17 @@
   "1a6b9a352e22522d": "Wybudź grupę",
   "4f6d4b853f5e7adc": "Odłóż grupę",
   "67f766e89d72d0c8": "Rozgrupuj wątki",
+  "337126fae92d9c2c": [
+    "New thread in ",
+    [
+      "project"
+    ],
+    " (",
+    [
+      "shortcut"
+    ],
+    ")"
+  ],
   "fff4e0dabbb7668d": "Nowy wątek w grupie",
   "3054a3b9fe618eeb": [
     "W grupie ",
@@ -44365,7 +44355,6 @@
       }
     ]
   ],
-  "6595ad358d877e28": "Filtruj środowiska",
   "05df841368f3c7ec": "Niektóre środowiska nie mogły raportować użycia",
   "d66fb5526257009b": "Skanowanie…",
   "9e0cde6ba449c59f": "Gotowe",
@@ -47288,6 +47277,13 @@
   "1d6ba7a887a47f1f": "Use Mation to view this trigger or ask your agent to change it.",
   "f9c69b7de01d1496": "Open Mation",
   "0dcdaaec508bd6d2": "Mation",
+  "675ace56292fd9f2": "Filter by project",
+  "2a161e1b67211c08": [
+    [
+      "project"
+    ],
+    " (click to show all)"
+  ],
   "12931284c1939ba9": [
     "Snooze ",
     {

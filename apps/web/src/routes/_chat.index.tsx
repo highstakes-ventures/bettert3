@@ -14,8 +14,13 @@ import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { resolveActiveSidebarScopedProjectRef } from "../bettert3/sidebar/sidebarProjectFilter";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { useClientSettings } from "../hooks/useSettings";
+import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
+import { useUiStateStore } from "../uiStateStore";
 import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
@@ -46,6 +51,9 @@ function ChatIndexRouteView() {
 function IndexDraftLanding() {
   const projects = useProjects();
   const threads = useVisibleThreadShells();
+  const sidebarProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
+  const projectGroups = useSidebarProjectGroups();
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const primary = usePrimaryEnvironment();
   const primaryHasSnapshot = useEnvironmentShellHasSnapshot(primary?.environmentId ?? null);
@@ -81,8 +89,25 @@ function IndexDraftLanding() {
       connected.includes(project.environmentId) ||
       (starting && project.environmentId === primary?.environmentId),
   );
+  const scopedProjectRef = resolveActiveSidebarScopedProjectRef({
+    groups: projectGroups,
+    sidebarProjectScopeKeys,
+    settings: groupingSettings,
+    viewed: null,
+  });
+  const scopedProject =
+    scopedProjectRef === null
+      ? null
+      : (projects.find(
+          (project) =>
+            project.environmentId === scopedProjectRef.environmentId &&
+            project.id === scopedProjectRef.projectId &&
+            project.archivedAt == null,
+        ) ?? null);
   const mostRecentProject =
-    waitingForPrimary && !timedOut ? null : (availableProject ?? recentProjects[0] ?? null);
+    waitingForPrimary && !timedOut
+      ? null
+      : (scopedProject ?? availableProject ?? recentProjects[0] ?? null);
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index

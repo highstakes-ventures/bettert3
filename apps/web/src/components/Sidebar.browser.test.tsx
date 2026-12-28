@@ -50,7 +50,6 @@ import {
   useQuietThreadShells,
   useServerConfigs,
 } from "../state/entities";
-import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -169,7 +168,7 @@ describe("sidebar header new thread", () => {
   });
 });
 
-it("hides and restores an environment's threads and drafts from the project picker", async () => {
+it("hides and restores another project's threads and drafts from the project icon bar", async () => {
   using stack = new DisposableStack();
   const style = document.createElement("style");
   style.textContent = appCss;
@@ -209,13 +208,11 @@ it("hides and restores an environment's threads and drafts from the project pick
   const remoteThread = screen.getByText("Thread 1").first();
   await expect.element(draft).toBeInTheDocument();
   await expect.element(remoteThread).toBeInTheDocument();
-  await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
-  await page.getByRole("button", { name: "All environments" }).click();
-  await page.getByRole("checkbox", { name: "Studio" }).click();
+  await screen.getByRole("button", { name: "web", exact: true }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   await expect.element(remoteThread).not.toBeInTheDocument();
   await expect.element(draft).not.toBeInTheDocument();
-  await page.getByRole("checkbox", { name: "All environments" }).click();
+  await screen.getByRole("button", { name: "web", exact: true }).click();
   await expect.element(remoteThread).toBeInTheDocument();
   await expect.element(draft).toBeInTheDocument();
 });
@@ -364,7 +361,7 @@ describe("sidebar render isolation", () => {
     expect(jumpLabelsSince(beforeRelease)).toEqual([]);
   });
 
-  it("virtualizes a large projects menu, isolates thread rows, and defers offscreen and flyby favicons", async () => {
+  it("renders priority and live project filter icons in order, filters chats on click, and defaults new thread to the selected project", async () => {
     using stack = new DisposableStack();
     const style = document.createElement("style");
     style.textContent = appCss;
@@ -379,14 +376,23 @@ describe("sidebar render isolation", () => {
     useUiStateStore.getState().setSidebarProjectScopeKeys([]);
     stack.defer(() => useUiStateStore.getState().setSidebarProjectScopeKeys(previousScopeKeys));
 
-    const projects = Array.from({ length: 120 }, (_, index) =>
-      project(`project-${String(index).padStart(3, "0")}`),
-    );
-    const threads = Array.from({ length: 4 }, (_, index) => threadShell(projects[0]!.id, index));
+    const projects = [
+      project("last-lantern"),
+      project("bettert3"),
+      project("dormant"),
+      project("factory.localhost"),
+      project("platform"),
+    ];
+    const threads = [
+      { ...threadShell(projects[0]!.id, 0), title: "Lantern chat" },
+      { ...threadShell(projects[1]!.id, 1), title: "BetterT3 chat" },
+      { ...threadShell(projects[4]!.id, 2), title: "Platform chat" },
+    ];
     const routeThreadRef: ScopedThreadRef = {
-      environmentId: projects[0]!.environmentId,
-      threadId: threads[0]!.id,
+      environmentId: projects[1]!.environmentId,
+      threadId: threads[1]!.id,
     };
+    const startThread = vi.fn().mockResolvedValue(null);
 
     vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
     vi.mocked(useProjects).mockReturnValue(projects);
@@ -394,17 +400,16 @@ describe("sidebar render isolation", () => {
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
-      activeThread: null,
+      activeThread: threads[1]!,
       defaultProjectRef: {
-        environmentId: projects[0]!.environmentId,
-        projectId: projects[0]!.id,
+        environmentId: projects[1]!.environmentId,
+        projectId: projects[1]!.id,
       },
       defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn().mockResolvedValue(null),
+      handleNewThread: startThread,
       routeDraftId: null,
       routeThreadRef,
     });
-    vi.mocked(projectFaviconUrlAtom).mockClear();
     stack.defer(() => {
       vi.mocked(useNowMinute).mockReset();
       vi.mocked(useProjects).mockReset();
@@ -420,110 +425,38 @@ describe("sidebar render isolation", () => {
         </div>
       </SidebarProvider>,
     );
-    await expect.element(screen.getByText("Thread 3").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Platform chat").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Lantern chat").first()).toBeInTheDocument();
 
-    const requestedMenuProjectCwds = () =>
-      new Set(
-        vi
-          .mocked(projectFaviconUrlAtom)
-          .mock.calls.map(([target]) => target.cwd)
-          .filter((cwd) => cwd !== projects[0]!.workspaceRoot),
-      );
-    expect(requestedMenuProjectCwds().size).toBe(0);
-
-    const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
-    const beforeOpen = rowRenders();
-    await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
-    const searchInput = page.getByPlaceholder("Search projects...");
-    await expect.element(searchInput).toBeVisible();
-
-    await vi.waitFor(() => {
-      const items = document.querySelectorAll('[data-slot="combobox-item"]');
-      expect(items.length).toBeGreaterThan(0);
-      expect(items.length).toBeLessThan(35);
-      expect(requestedMenuProjectCwds().size).toBeGreaterThan(0);
-    });
-    expect(rowRenders() - beforeOpen, "opening Projects menu re-rendered thread rows").toBe(0);
-
-    const mountedOnOpen = document.querySelectorAll('[data-slot="combobox-item"]');
-    expect(mountedOnOpen[0]?.getAttribute("aria-setsize")).toBe("122");
-    expect(requestedMenuProjectCwds().size).toBeLessThan(mountedOnOpen.length);
-
-    // Highlight an early option via keyboard before manually scrolling far away;
-    // aria-activedescendant must keep resolving to that same mounted option.
-    const searchInputEl = searchInput.element() as HTMLInputElement;
-    await userEvent.keyboard("{ArrowDown}");
-    let activeIdBeforeScroll = "";
-    await vi.waitFor(() => {
-      const activeId = searchInputEl.getAttribute("aria-activedescendant");
-      expect(activeId).toBeTruthy();
-      const activeOption = document.getElementById(activeId!);
-      expect(activeOption?.textContent).toContain("project-000");
-      activeIdBeforeScroll = activeId!;
-    });
-
-    // Jumping past middle rows settles on the destination without fetching skipped rows.
-    const listRoot = document.querySelector<HTMLElement>('[data-slot="combobox-list"]')!;
-    const scrollEl = Array.from(listRoot.querySelectorAll<HTMLElement>("*")).find(
-      (element) => element.scrollHeight > element.clientHeight,
-    )!;
-    await act(() => {
-      scrollEl.scrollTop = 960;
-      scrollEl.dispatchEvent(new Event("scroll"));
-      scrollEl.scrollTop = 2560;
-      scrollEl.dispatchEvent(new Event("scroll"));
-    });
-
-    await vi.waitFor(() => {
-      const hasDeepLoaded = Array.from(requestedMenuProjectCwds()).some((cwd) => {
-        const match = /^\/projects\/project-(\d+)$/.exec(cwd);
-        return match !== null && Number(match[1]) >= 65;
-      });
-      expect(hasDeepLoaded).toBe(true);
-    });
-    expect(requestedMenuProjectCwds().has("/projects/project-030")).toBe(false);
-    expect(searchInputEl.getAttribute("aria-activedescendant")).toBe(activeIdBeforeScroll);
-    const activeOptionAfterScroll = document.getElementById(activeIdBeforeScroll);
-    expect(activeOptionAfterScroll).not.toBeNull();
-    expect(activeOptionAfterScroll?.textContent).toContain("project-000");
-    // Only the active row stays pinned offscreen; neighboring top rows still unmount.
-    expect(
-      Array.from(document.querySelectorAll('[data-slot="combobox-item"]')).some((item) =>
-        item.textContent?.includes("project-002"),
-      ),
-    ).toBe(false);
-
-    // Search stays isolated from thread rows, commits via Enter, and deep reopen skips row 0..5.
-    const beforeSearch = rowRenders();
-    await userEvent.type(searchInput, "project-095");
-    await expect.element(page.getByText("project-095")).toBeVisible();
-    expect(rowRenders() - beforeSearch, "searching projects re-rendered thread rows").toBe(0);
-    await userEvent.keyboard("{Enter}");
-    await expect.element(searchInput).not.toBeInTheDocument();
-    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([
-      "local:/projects/project-095",
+    const toolbar = screen.getByRole("toolbar", { name: "Filter by project" });
+    await expect.element(toolbar).toBeVisible();
+    const filterButtons = Array.from(toolbar.element().querySelectorAll("button"));
+    expect(filterButtons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "platform",
+      "factory.localhost",
+      "bettert3",
+      "last-lantern",
     ]);
 
-    vi.mocked(projectFaviconUrlAtom).mockClear();
-    await userEvent.click(screen.getByRole("combobox", { name: "Projects: project-095" }));
-    const reopenedSearch = page.getByPlaceholder("Search projects...");
-    await expect.element(page.getByText("project-095")).toBeVisible();
-    await vi.waitFor(() => expect(requestedMenuProjectCwds().size).toBeGreaterThan(0));
-    expect(requestedMenuProjectCwds().has("/projects/project-002")).toBe(false);
+    // Clicking a project icon filters the list to only that project's chats.
+    await userEvent.click(screen.getByRole("button", { name: "platform", exact: true }));
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([
+      "local:/projects/platform",
+    ]);
+    await expect.element(screen.getByText("Platform chat").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Lantern chat")).not.toBeInTheDocument();
 
-    await userEvent.type(reopenedSearch, "project-001");
-    await expect.element(page.getByText("project-001")).toBeVisible();
-    await userEvent.clear(reopenedSearch);
-    await expect.element(page.getByText("project-095")).toBeVisible();
+    // Starting a new thread defaults to the selected project even while viewing another project's chat.
+    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }));
+    expect(startThread).toHaveBeenCalledWith({
+      environmentId: projects[4]!.environmentId,
+      projectId: projects[4]!.id,
+    });
 
-    await userEvent.keyboard("{ArrowDown}{Shift>}{Enter}{/Shift}");
-    await vi.waitFor(() =>
-      expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([
-        "local:/projects/project-095",
-        "local:/projects/project-096",
-      ]),
-    );
-    await expect.element(reopenedSearch).toBeVisible();
+    // Clicking the active project icon again clears the filter and restores all chats.
+    await userEvent.click(screen.getByRole("button", { name: "platform", exact: true }));
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+    await expect.element(screen.getByText("Lantern chat").first()).toBeInTheDocument();
   });
 
   it("only re-renders affected thread rows when switching threads", async () => {

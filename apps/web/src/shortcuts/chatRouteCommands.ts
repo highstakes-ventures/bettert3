@@ -27,10 +27,8 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import {
-  buildSidebarProjectSnapshots,
-  resolveSidebarProjectScopeKeys,
-} from "../sidebarProjectGrouping";
+import { resolveActiveSidebarScopedProjectRef } from "../bettert3/sidebar/sidebarProjectFilter";
+import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
@@ -125,8 +123,37 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     event.stopPropagation();
   };
 
+  const readScopedNewThreadProjectRef = () => {
+    const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } = useUiStateStore.getState();
+    const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
+    const groups = readProjectGroups(excludedEnvironmentIds);
+    const settings = getClientSettings();
+    const visibleGroups = pickableProjectGroups(groups);
+    const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
+    const { activeThread, activeDraftThread } = readThreadContext();
+    const viewed = activeThread ?? activeDraftThread;
+    if (hasEnvironmentFilter && visibleGroups.length === 1) {
+      return resolveScopedNewThreadProjectRef({
+        shiftKey: false,
+        scopedProjectGroups: visibleGroups,
+        viewed,
+      });
+    }
+    return resolveActiveSidebarScopedProjectRef({
+      groups,
+      sidebarProjectScopeKeys,
+      settings: selectProjectGroupingSettings(settings),
+      viewed,
+    });
+  };
+
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    const scopedProjectRef = readScopedNewThreadProjectRef();
+    if (scopedProjectRef) {
+      void handleNewThread(scopedProjectRef);
+      return;
+    }
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
@@ -155,34 +182,17 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
-        const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
-          useUiStateStore.getState();
-        const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
-        const groups = readProjectGroups(excludedEnvironmentIds);
-        const settings = getClientSettings();
-        const scopeKeys = resolveSidebarProjectScopeKeys({
-          groups,
-          keys: sidebarProjectScopeKeys,
-          settings: selectProjectGroupingSettings(settings),
-        });
-        const { activeThread, activeDraftThread } = readThreadContext();
-        const visibleGroups = pickableProjectGroups(groups);
-        const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
-        const scopedProjectRef = resolveScopedNewThreadProjectRef({
-          shiftKey: false,
-          scopedProjectGroups:
-            hasEnvironmentFilter && visibleGroups.length === 1
-              ? visibleGroups
-              : settings.boringSidebarEnabled
-                ? []
-                : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
-          viewed: activeThread ?? activeDraftThread,
-        });
+        const scopedProjectRef = readScopedNewThreadProjectRef();
         if (scopedProjectRef) {
           claim(event);
           void handleNewThread(scopedProjectRef);
           return;
         }
+        const { sidebarExcludedEnvironmentIds } = useUiStateStore.getState();
+        const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
+        const groups = readProjectGroups(excludedEnvironmentIds);
+        const visibleGroups = pickableProjectGroups(groups);
+        const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
         if (
           !shouldCreateNewThreadInCurrentProject(
             hasEnvironmentFilter,

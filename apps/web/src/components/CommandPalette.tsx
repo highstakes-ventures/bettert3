@@ -169,6 +169,8 @@ import {
 } from "../state/entities";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
+import { resolveActiveSidebarScopedProjectRef } from "~/bettert3/sidebar/sidebarProjectFilter";
+import { useUiStateStore } from "../uiStateStore";
 import {
   resolveThreadActionProjectRef,
   startNewThreadFromContext,
@@ -307,6 +309,7 @@ import type { ChatComposerHandle } from "./chat/ChatComposer";
 import {
   isPickableProjectMember,
   pickableProjectGroups,
+  selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -777,12 +780,22 @@ function OpenCommandPaletteDialog(props: {
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
   const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
   const projectGroups = useSortedProjectGroups(environmentLabelById);
-  const contextualProjectRef = resolveThreadActionProjectRef({
-    activeDraftThread,
-    activeThread: activeThread ?? undefined,
-    defaultProjectRef,
-    handleNewThread,
+  const sidebarProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const scopedProjectRef = resolveActiveSidebarScopedProjectRef({
+    groups: projectGroups,
+    sidebarProjectScopeKeys,
+    settings: projectGroupingSettings,
+    viewed: activeThread ?? activeDraftThread,
   });
+  const contextualProjectRef =
+    scopedProjectRef ??
+    resolveThreadActionProjectRef({
+      activeDraftThread,
+      activeThread: activeThread ?? undefined,
+      defaultProjectRef,
+      handleNewThread,
+    });
   const projectPickerEntries = buildSidebarProjectPickerEntries({
     groups: pickableProjectGroups(projectGroups),
     preferredProjectRef: contextualProjectRef,
@@ -1118,7 +1131,7 @@ function OpenCommandPaletteDialog(props: {
       const isScratch = (project: CommandPaletteProject) =>
         isScratchProject(project, scratchWorkspaceRootFor(project.environmentId));
       const currentEntry =
-        currentProjectId === null
+        scopedProjectRef === null && currentProjectId === null
           ? undefined
           : projectPickerEntries.find((entry) => entry.isPreferred);
       const projectItems = buildNewThreadInProjectItems({
@@ -1630,6 +1643,10 @@ function OpenCommandPaletteDialog(props: {
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         shortcutCommand: "chat.newLocal",
         run: async () => {
+          if (scopedProjectRef) {
+            await handleNewThread(scopedProjectRef);
+            return;
+          }
           await startNewThreadFromContext({
             activeDraftThread,
             activeThread: activeThread ?? undefined,
@@ -2469,9 +2486,7 @@ function OpenCommandPaletteDialog(props: {
         return;
       }
       const latestThread = getLatestThreadForProject(
-        filterBetterT3SearchableThreads(
-          filterSearchableThreads(readVisibleThreadShells()),
-        ).filter(
+        filterBetterT3SearchableThreads(filterSearchableThreads(readVisibleThreadShells())).filter(
           (thread) => thread.environmentId === existing.environmentId,
         ),
         existing.id,

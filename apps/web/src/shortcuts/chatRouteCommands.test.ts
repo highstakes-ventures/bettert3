@@ -113,6 +113,17 @@ describe("new thread commands", () => {
     expect(openPicker).not.toHaveBeenCalled();
     expect(handleNewThread).toHaveBeenCalledWith({ environmentId: "local", projectId: "idle" });
 
+    // Even in boring sidebar mode or via chat.newLocal, the active project filter wins.
+    _settings.mockReturnValue({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    start();
+    expect(handleNewThread).toHaveBeenLastCalledWith({ environmentId: "local", projectId: "idle" });
+    register.mock.calls[0]![0]["chat.newLocal"]!({
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    } as unknown as KeyboardEvent);
+    expect(handleNewThread).toHaveBeenLastCalledWith({ environmentId: "local", projectId: "idle" });
+    _settings.mockReturnValue(DEFAULT_CLIENT_SETTINGS);
+
     const remote = { ...project("remote"), environmentId: EnvironmentId.make("studio") };
     _projects.mockReturnValue([project("idle"), remote]);
     useUiStateStore.setState({
