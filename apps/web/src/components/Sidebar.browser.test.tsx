@@ -574,11 +574,13 @@ describe("sidebar render isolation", () => {
       projectId: projects[4]!.id,
     });
 
-    // Expanding search hides the project toolbar and shows only the active project chip so search can widen on click.
+    // Expanding search collapses unselected project icons and keeps only the active project icon so search can widen on click.
     const search = screen.getByRole("combobox", { name: "Search threads" });
     await search.click();
-    await expect.element(toolbar).not.toBeInTheDocument();
-    const activeChip = screen.getByRole("button", { name: "platform (click to show all)" });
+    await expect
+      .element(screen.getByRole("button", { name: "bettert3", exact: true }))
+      .not.toBeInTheDocument();
+    const activeChip = screen.getByRole("button", { name: "platform", exact: true });
     await expect.element(activeChip).toBeVisible();
     await userEvent.fill(search, "Lantern");
     await expect.element(screen.getByText("Lantern chat")).not.toBeInTheDocument();
@@ -588,7 +590,9 @@ describe("sidebar render isolation", () => {
     await expect.element(search).toHaveFocus();
     await expect.element(screen.getByText("Lantern chat").first()).toBeInTheDocument();
     await userEvent.keyboard("{Escape}{Escape}");
-    await expect.element(toolbar).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "bettert3", exact: true }))
+      .toBeVisible();
 
     // Clicking the active project icon again clears the filter and restores all chats.
     await userEvent.click(screen.getByRole("button", { name: "platform", exact: true }));

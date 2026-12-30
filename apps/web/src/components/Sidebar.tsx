@@ -279,10 +279,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import {
-  SidebarActiveProjectScopeChips,
-  SidebarProjectScopeBar,
-} from "../bettert3/sidebar/SidebarProjectScopeBar";
+import { SidebarProjectScopeBar } from "../bettert3/sidebar/SidebarProjectScopeBar";
 import {
   collectLiveSidebarProjectKeys,
   selectSidebarProjectFilterGroups,
@@ -3703,22 +3700,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               hasProjectScope={filterProjectGroups.length > 0}
+              hasActiveProjectScope={projectScopeKeys.length > 0}
               scopedProjectName={scopedProjectName}
               projectScope={
                 <SidebarProjectScopeBar
                   groups={filterProjectGroups}
                   projectScopeKeys={projectScopeKeys}
+                  activeOnly={searchFocused || isSearchingThreads}
                   onSetProjectScopeKeys={setProjectScopeKeys}
                   onToggleProjectScopeKey={toggleProjectScopeKey}
+                  onAfterActiveOnlyRemove={() => threadSearchInputRef.current?.focus()}
                   onProjectContextMenu={handleProjectFolderContextMenu}
-                />
-              }
-              activeProjectScope={
-                <SidebarActiveProjectScopeChips
-                  groups={filterProjectGroups}
-                  projectScopeKeys={projectScopeKeys}
-                  onToggleProjectScopeKey={toggleProjectScopeKey}
-                  onAfterRemove={() => threadSearchInputRef.current?.focus()}
                 />
               }
               onNewProject={openAddProjectCommandPalette}

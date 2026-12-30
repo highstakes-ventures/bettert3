@@ -24,8 +24,8 @@ import {
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   hasProjectScope: boolean;
+  hasActiveProjectScope: boolean;
   projectScope: ReactNode;
-  activeProjectScope?: ReactNode;
   scopedProjectName?: string | null | undefined;
   onNewProject: () => void;
   onNewThread: (event: ReactMouseEvent) => void;
@@ -49,8 +49,8 @@ export interface SidebarThreadHeaderProps {
 export function SidebarThreadHeader({
   hasProjects,
   hasProjectScope,
+  hasActiveProjectScope,
   projectScope,
-  activeProjectScope,
   scopedProjectName,
   onNewProject,
   onNewThread,
@@ -73,6 +73,7 @@ export function SidebarThreadHeader({
   const gt = useGT();
   const showProjectScope = hasProjects && hasProjectScope;
   const searchExpanded = isSearchFocused || isSearching || !showProjectScope;
+  const showScopeGap = showProjectScope && (!searchExpanded || hasActiveProjectScope);
   const newThreadLabel = scopedProjectName
     ? newThreadShortcutLabel
       ? gt`New thread in ${{ project: scopedProjectName }} (${{ shortcut: newThreadShortcutLabel }})`
@@ -83,64 +84,67 @@ export function SidebarThreadHeader({
 
   return (
     <div className="isolate flex items-center gap-1">
-      <SharedTooltipTrigger
-        label={gt`Search threads`}
-        disabled={searchExpanded}
-        render={
-          <div
-            onBlur={onSearchBlur}
-            className={cn(
-              "relative flex h-7 items-center rounded-md text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70",
-              searchExpanded
-                ? "min-w-0 flex-1 gap-1.5 py-1 pr-2 pl-1.5"
-                : "size-7 shrink-0 cursor-pointer justify-center",
-            )}
-          />
-        }
-      >
-        <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
-        <span
-          className={cn(
-            "flex min-w-0 items-center",
-            searchExpanded
-              ? "flex-1"
-              : "absolute inset-0 opacity-0 [&_[data-slot=input]]:size-full [&_[data-slot=input]]:cursor-pointer",
-          )}
+      <div className="flex min-w-0 flex-1 items-center">
+        <SharedTooltipTrigger
+          label={gt`Search threads`}
+          disabled={searchExpanded}
+          render={
+            <div
+              onBlur={onSearchBlur}
+              className={cn(
+                "relative flex h-7 min-w-0 basis-7 items-center overflow-hidden rounded-md py-1 pl-1.5 text-sm font-medium text-sidebar-muted-foreground transition-[flex-grow,background-color,color,box-shadow] duration-300 ease-drawer motion-reduce:transition-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70",
+                searchExpanded ? "grow gap-1.5 pr-2" : "grow-0 shrink-0 cursor-pointer pr-1.5",
+              )}
+            />
+          }
         >
-          <SidebarSearchInput
-            inputRef={searchInputRef}
-            query={searchQuery}
-            onQueryChange={onSearchQueryChange}
-            onFocus={onSearchFocus}
-            onKeyDown={onSearchKeyDown}
-            isSearching={isSearching}
-            resultKeys={searchResultKeys}
-            highlight={searchHighlight}
-          />
-        </span>
-        {searchExpanded && isSearching ? (
-          <Button
-            type="button"
-            size="icon-micro"
-            variant="ghost-muted"
-            className="shrink-0"
-            aria-label={gt`Clear thread search`}
-            onClick={() => {
-              onClearSearch();
-              searchInputRef.current?.focus();
-            }}
+          <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+          <span
+            className={cn(
+              "flex min-w-0 items-center transition-opacity duration-200 ease-out motion-reduce:transition-none",
+              searchExpanded
+                ? "flex-1 opacity-100"
+                : "absolute inset-0 opacity-0 [&_[data-slot=input]]:size-full [&_[data-slot=input]]:cursor-pointer",
+            )}
           >
-            <XIcon className="size-3" />
-          </Button>
+            <SidebarSearchInput
+              inputRef={searchInputRef}
+              query={searchQuery}
+              onQueryChange={onSearchQueryChange}
+              onFocus={onSearchFocus}
+              onKeyDown={onSearchKeyDown}
+              isSearching={isSearching}
+              resultKeys={searchResultKeys}
+              highlight={searchHighlight}
+            />
+          </span>
+          {searchExpanded && isSearching ? (
+            <Button
+              type="button"
+              size="icon-micro"
+              variant="ghost-muted"
+              className="shrink-0"
+              aria-label={gt`Clear thread search`}
+              onClick={() => {
+                onClearSearch();
+                searchInputRef.current?.focus();
+              }}
+            >
+              <XIcon className="size-3" />
+            </Button>
+          ) : null}
+        </SharedTooltipTrigger>
+        {showProjectScope ? (
+          <div
+            className={cn(
+              "flex min-w-0 shrink items-center transition-[margin] duration-300 ease-drawer motion-reduce:transition-none",
+              showScopeGap ? "ml-1" : "ml-0",
+            )}
+          >
+            {projectScope}
+          </div>
         ) : null}
-      </SharedTooltipTrigger>
-      {showProjectScope ? (
-        searchExpanded ? (
-          activeProjectScope
-        ) : (
-          <div className="flex min-w-0 flex-1 items-center">{projectScope}</div>
-        )
-      ) : null}
+      </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? (
           <SidebarHeaderIconButton label={gt`Add project`} onClick={onNewProject}>
