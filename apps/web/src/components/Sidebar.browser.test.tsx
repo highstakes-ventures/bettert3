@@ -574,7 +574,25 @@ describe("sidebar render isolation", () => {
       projectId: projects[4]!.id,
     });
 
+    // Expanding search hides the project toolbar and shows only the active project chip so search can widen on click.
+    const search = screen.getByRole("combobox", { name: "Search threads" });
+    await search.click();
+    await expect.element(toolbar).not.toBeInTheDocument();
+    const activeChip = screen.getByRole("button", { name: "platform (click to show all)" });
+    await expect.element(activeChip).toBeVisible();
+    await userEvent.fill(search, "Lantern");
+    await expect.element(screen.getByText("Lantern chat")).not.toBeInTheDocument();
+    await userEvent.click(activeChip);
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+    await expect.element(activeChip).not.toBeInTheDocument();
+    await expect.element(search).toHaveFocus();
+    await expect.element(screen.getByText("Lantern chat").first()).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}{Escape}");
+    await expect.element(toolbar).toBeVisible();
+
     // Clicking the active project icon again clears the filter and restores all chats.
+    await userEvent.click(screen.getByRole("button", { name: "platform", exact: true }));
+    await expect.element(screen.getByText("Lantern chat")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "platform", exact: true }));
     expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
     await expect.element(screen.getByText("Lantern chat").first()).toBeInTheDocument();
