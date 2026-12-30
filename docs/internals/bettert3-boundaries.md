@@ -25,6 +25,7 @@ Tests may compose real product implementations. `runtimeLayer.ts` is the service
 composition exception; transport toolkits remain adapters for their services.
 
 `bettert3Http` and `bettert3Rpc` compose the fork's API groups with T3's groups.
+Upstream provider recovery calls only `WorkflowStore.adoptStepTurn` to reattach a persisted workflow step after a restart. It does not schedule Mation runs.
 The core API declarations must not import the fork's groups: composition imports
 core authentication and authorization tags, so the reverse dependency creates a
 cycle. Keep endpoint names, scopes and stored field encodings stable when moving

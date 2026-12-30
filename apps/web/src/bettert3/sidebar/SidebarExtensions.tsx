@@ -1,14 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+import { environmentServerConfigsAtom } from "~/state/server";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useEffect, useState, type MouseEventHandler, type ReactNode, type RefObject } from "react";
 
@@ -99,7 +97,6 @@ export function useSidebarKeyboardSnooze(input: {
   routeThreadRef: ScopedThreadRef | null;
   routeThreadKey: string | null;
   readThreadShell: (threadRef: ScopedThreadRef) => EnvironmentThreadShell | null;
-  serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   snoozeNow: string;
   keybindings: ResolvedKeybindingsConfig;
   showJumpHints: boolean;
@@ -111,13 +108,18 @@ export function useSidebarKeyboardSnooze(input: {
     routeThreadRef?.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
+  const canSnoozeHere = useAtomValue(
+    environmentServerConfigsAtom,
+    (configs) =>
+      routeThreadRef !== null &&
+      configs.get(routeThreadRef.environmentId)?.environment.capabilities.threadSnooze === true,
+  );
   const snoozeRouteThread = routeThreadRef ? input.readThreadShell(routeThreadRef) : null;
   const canSnoozeRouteThread = Boolean(
     routeThreadRef &&
     snoozeRouteThread &&
     canOperateRouteThread &&
-    input.serverConfigs.get(routeThreadRef.environmentId)?.environment.capabilities.threadSnooze ===
-      true &&
+    canSnoozeHere &&
     canSnooze(snoozeRouteThread, { now: input.snoozeNow }),
   );
   if (

@@ -1,12 +1,14 @@
 import * as NodeOS from "node:os";
 
-import { FactoryFleetSnapshot, type FactoryFleetResponse } from "@t3tools/contracts";
+import { FactoryFleetSnapshot, type FactoryFleetResponse } from "@t3tools/contracts/factory";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 const DEFAULT_FACTORY_API_URL = "http://127.0.0.1:4380";
 const DEFAULT_FACTORY_DASHBOARD_URL = "http://factory.localhost:4380";

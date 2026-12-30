@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { Button } from "../components/ui/button";

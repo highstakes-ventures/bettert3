@@ -1,12 +1,13 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { requestEnvironmentTodo } from "@t3tools/client-runtime/state/todo";
 import { createEnvironmentQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg } from "gt-react";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentSummaries } from "./presentation";
@@ -54,7 +55,9 @@ export const todoList = createEnvironmentQueryAtomFamily(connectionAtomRuntime, 
       request: { path: "todos", method: "GET" },
     });
     if (!("status" in reply) || reply.status !== 200)
-      return yield* new TodoUnavailable({ message: mSource(msg("Could not load personal todos.")) });
+      return yield* new TodoUnavailable({
+        message: mSource(msg("Could not load personal todos.")),
+      });
     return yield* decodeList(reply.body);
   }),
   refreshIntervalMs: 30_000,

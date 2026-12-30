@@ -4,8 +4,8 @@ import {
   type AutomaticChatsEnvironmentFeed,
 } from "@t3tools/client-runtime/bettert3/automatic-chats";
 import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";

@@ -1,10 +1,7 @@
 import { act, render, fakeTimers } from "../../../test/render";
-import {
-  EnvironmentId,
-  ThreadId,
-  type CloudChatSummary,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type CloudChatSummary } from "@t3tools/contracts/cloudChats";
+import { type ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { ReactNode } from "react";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";

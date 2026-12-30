@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ThreadId, EnvironmentId, type PaiWidgetReference } from "@t3tools/contracts";
+import { ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type PaiWidgetReference } from "@t3tools/contracts/pai";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ScheduledTaskSchedule } from "@t3tools/contracts";
-import { Schema } from "effect";
+import { ScheduledTaskSchedule } from "@t3tools/contracts/scheduledTask";
+import * as Schema from "effect/Schema";
 
 import { DEFAULT_SCHEDULE, scheduleDraftForTask, scheduleFromDraft } from "./scheduledTaskForm.ts";
 
@@ -83,6 +83,25 @@ describe("scheduleDraftForTask", () => {
     expect(
       scheduleFromDraft({ ...draft, filters: [{ id: "f1", path: "", op: "exists", value: "" }] }),
     ).toBeNull();
+  });
+
+  it("keeps untouched legacy filter paths when editing other fields, but rejects submitting them", () => {
+    const draft = scheduleDraftForTask({
+      schedule: {
+        type: "webhook",
+        signature: null,
+        filters: [{ path: "body.action.", op: "exists" }],
+      },
+    });
+    expect(scheduleFromDraft(draft)).not.toHaveProperty("filters");
+    expect(scheduleFromDraft(draft, true)).toBeNull();
+    expect(
+      scheduleFromDraft({
+        ...draft,
+        filters: [...draft.filters, { id: "f2", path: "body.repo", op: "exists", value: "" }],
+      }),
+    ).toBeNull();
+    expect(scheduleFromDraft({ ...draft, filters: [] })).toMatchObject({ filters: [] });
   });
 });
 

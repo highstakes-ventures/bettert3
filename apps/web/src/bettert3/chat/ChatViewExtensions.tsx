@@ -1,17 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type {
-  CodexCloudDestination,
-  EnvironmentId,
-  ModelSelection,
-  OrchestrationV2ShellSnapshot,
-  ProviderInstanceId,
-  ScopedThreadRef,
-  ServerProvider,
-} from "@t3tools/contracts";
+import type { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { createModelSelection } from "@t3tools/shared/model";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useLayoutEffect, type RefObject } from "react";
 
 import {

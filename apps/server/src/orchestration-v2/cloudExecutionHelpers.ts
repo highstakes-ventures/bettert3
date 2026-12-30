@@ -1,5 +1,5 @@
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  CommandId,
   OrchestrationV2AppThread,
   OrchestrationV2Command,
   OrchestrationV2ProviderSession,
@@ -7,9 +7,8 @@ import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { isProviderNativeImageAttachment } from "@t3tools/provider-core/server/attachmentPrompt";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

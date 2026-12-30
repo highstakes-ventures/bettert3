@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode } from "react";
 import type { TimestampFormat } from "@t3tools/contracts/settings";

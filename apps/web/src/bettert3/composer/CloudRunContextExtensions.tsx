@@ -1,9 +1,6 @@
-import type {
-  CodexCloudDestination,
-  EnvironmentId,
-  EnvironmentMachineKind,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { CloudIcon, ScaleIcon } from "lucide-react";
 import type { ReactNode } from "react";

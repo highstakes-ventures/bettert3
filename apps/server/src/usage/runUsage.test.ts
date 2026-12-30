@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProviderInstanceId, type TurnTokenUsage } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 import { parseRateTable, createOverrideRateTable } from "./usagePricing.ts";
 import { priceRunUsage, type RunUsage } from "./runUsage.ts";
 

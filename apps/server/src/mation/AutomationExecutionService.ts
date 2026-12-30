@@ -1,23 +1,28 @@
 import {
   MationFrontendRequest,
-  EnvironmentId,
   MationFrontendResponse,
-  CommandId,
-  MessageId,
-  ThreadId,
-  type ExecutionLifecycleState,
-  type RunId,
   type MationExecution,
   type MationExecutionInput,
   type MationExecutionLifecycleFinishInput,
   type MationExecutionLifecycleRenewInput,
   type MationExecutionQuery,
   type MationProjects,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/mation";
+import {
+  EnvironmentId,
+  CommandId,
+  MessageId,
+  ThreadId,
+  type RunId,
+} from "@t3tools/contracts/baseSchemas";
+import { type ExecutionLifecycleState } from "@t3tools/contracts/executionRequest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest, type HttpMethod } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpMethod from "effect/http/HttpMethod";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

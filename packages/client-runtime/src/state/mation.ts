@@ -1,9 +1,9 @@
-import type { MationFrontendRequest } from "@t3tools/contracts";
+import type { MationFrontendRequest } from "@t3tools/contracts/mation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { HttpClient } from "effect/http";
-import { Atom } from "effect/reactivity";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as Atom from "effect/reactivity/Atom";
 import { createEnvironmentCommand } from "./runtime.ts";
 import type { PreparedConnection } from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";

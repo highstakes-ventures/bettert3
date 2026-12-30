@@ -1,10 +1,16 @@
-import { TodoFrontendPage, TodoFrontendResponse, TodoFrontendRequest } from "@t3tools/contracts";
+import {
+  TodoFrontendPage,
+  TodoFrontendResponse,
+  TodoFrontendRequest,
+} from "@t3tools/contracts/todo";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export class TodoOperationError extends Schema.TaggedError<TodoOperationError>()(

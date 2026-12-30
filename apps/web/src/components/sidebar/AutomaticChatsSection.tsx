@@ -5,9 +5,9 @@ import { Link, useParams } from "@tanstack/react-router";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   scheduledTaskKeepsThreadWaiting,
-  type CloudChatSummary,
   type ScheduledTask,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
+import { type CloudChatSummary } from "@t3tools/contracts/cloudChats";
 import {
   CheckCheckIcon,
   CircleHelpIcon,
@@ -37,7 +37,7 @@ import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ThreadShell } from "../../types";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useUiStateStore } from "../../uiStateStore";
 import { ProjectMonogram } from "../ProjectMonogram";
 import { executionLocationLabel, ThreadExecutionIcon } from "../ThreadExecutionIcon";
@@ -195,7 +195,7 @@ function AutomaticRowContent({
       AUTOMATIC_STATUS_MESSAGES["No status"],
   );
   const identity = projectName ? deriveProjectIdentity(projectName) : null;
-  const relativeTime = formatRelativeTimeLabel(updatedAt);
+  const relativeTime = formatRelativeTimeLabel(updatedAt, m);
   const timeLabel = relativeTime === "just now" ? "now" : relativeTime.replace(/ ago$/, "");
   return (
     <>

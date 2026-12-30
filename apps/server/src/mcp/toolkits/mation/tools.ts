@@ -1,10 +1,10 @@
 import * as Execution from "../../../mation/AutomationExecutionService.ts";
-import {
-  MationPublishEmailInput,
-  OrchestratorMcpFailure,
-  PaiPublishEmailResult,
-} from "@t3tools/contracts";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import { MationPublishEmailInput } from "@t3tools/contracts/mation";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { PaiPublishEmailResult } from "@t3tools/contracts/pai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as Pai from "../../../pai/PaiService.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Invocation from "../../McpInvocationContext.ts";

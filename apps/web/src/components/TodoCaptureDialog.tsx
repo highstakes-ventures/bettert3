@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { MessageSquareTextIcon } from "lucide-react";
 import { randomUUID } from "~/lib/utils";
 import { resolveShortcutCommand } from "~/keybindings";

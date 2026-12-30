@@ -20,7 +20,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
@@ -42,7 +42,6 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
-  threadGroupDestinations,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -55,14 +54,15 @@ import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-searc
 import {
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ScheduledTaskId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   adjacentGroupMembers,
   placePinnedGroups,
+  threadGroupDestinations,
 } from "@t3tools/client-runtime/state/thread-groups";
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
@@ -82,7 +82,7 @@ function sidebarPartition(
     todoThreadKeys,
     primaryEnvironmentId: localEnvironmentId,
     delegatedUnderParent: new Set(),
-    serverConfigs: new Map(),
+    serverConfigs: new Set(),
     connectedEnvironmentIds: [],
     optimisticDrop: null,
     workingShelfEnabled: true,
@@ -425,16 +425,23 @@ describe("searchSidebarThreads", () => {
   ];
   const now = Date.parse("2026-10-23T00:00:00.000Z");
   const contentKeys = (...ids: ReadonlyArray<string>) =>
-    new Set(
-      ids.map((id) =>
-        threadSearchMatchKey({ environmentId: localEnvironmentId, threadId: ThreadId.make(id) }),
+    new Map(
+      ids.map(
+        (id) =>
+          [
+            threadSearchMatchKey({
+              environmentId: localEnvironmentId,
+              threadId: ThreadId.make(id),
+            }),
+            {},
+          ] as const,
       ),
     );
 
   it("ranks word matches by recent use, then lists message matches once", () => {
     expect(searchSidebarThreads(threads, "work", contentKeys("thread-1", "thread-2"), now)).toEqual(
       {
-        titleMatches: [threads[0], threads[2], threads[3]],
+        results: [threads[0], threads[2], threads[3], threads[1]],
         contentMatches: [threads[1]],
       },
     );
@@ -1259,25 +1266,7 @@ describe("Working shelf (beta)", () => {
     describe("reordering with cached offline configuration", () => {
       const onlineEnvironmentId = EnvironmentId.make("online");
       const offlineEnvironmentId = EnvironmentId.make("offline");
-      const capabilities = {
-        repositoryIdentity: true,
-        threadPinning: true,
-        threadPinReorder: true,
-        threadActiveReorder: true,
-      };
-      const config = (environmentId: EnvironmentId) => ({
-        environment: {
-          environmentId,
-          label: environmentId,
-          platform: { os: "linux" as const, arch: "x64" as const },
-          serverVersion: "0.1.1",
-          capabilities,
-        },
-      });
-      const serverConfigs = new Map([
-        [onlineEnvironmentId, config(onlineEnvironmentId)],
-        [offlineEnvironmentId, config(offlineEnvironmentId)],
-      ]);
+      const serverConfigs = new Set([onlineEnvironmentId, offlineEnvironmentId]);
       const thread = (
         id: string,
         environmentId = onlineEnvironmentId,
@@ -1410,7 +1399,7 @@ describe("resolveSidebarRouteReveal", () => {
         delegatedUnderParent: new Set(),
         findThread,
       }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: true });
+    ).toEqual({ pendingKey: hiddenKey, hiddenThread: hidden });
   });
 });
 

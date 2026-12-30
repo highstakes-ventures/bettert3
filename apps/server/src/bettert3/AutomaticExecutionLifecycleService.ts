@@ -1,10 +1,9 @@
+import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  ThreadId,
   type ExecutionLifecycleFinishInput,
   type ExecutionLifecycleRenewInput,
   type ExecutionLifecycleState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/executionRequest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

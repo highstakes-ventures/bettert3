@@ -1,6 +1,6 @@
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
-import { isListedThreadLineage } from "@t3tools/contracts";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { isAutomaticThread } from "@t3tools/shared/threadAttention";
 import type { SidebarThreadSummary } from "~/types";
 

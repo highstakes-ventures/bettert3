@@ -1,5 +1,5 @@
 import * as NodeWS from "ws";
-import type { CodexCloudDestination } from "@t3tools/contracts";
+import type { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexError from "effect-codex-app-server/errors";
 import * as Cause from "effect/Cause";

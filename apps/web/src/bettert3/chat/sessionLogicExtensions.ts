@@ -1,4 +1,5 @@
-import type { OrchestrationV2TurnItem, RunId } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { paiWidgetFromToolItem } from "@t3tools/shared/toolOutput";
 
 import type { TimelineEntry } from "~/session-logic";

@@ -1,4 +1,4 @@
-import type { CloudChatSummary } from "@t3tools/contracts";
+import type { CloudChatSummary } from "@t3tools/contracts/cloudChats";
 
 export function cloudChatVisitKey(environmentId: string, accountId: string, threadId: string) {
   return JSON.stringify(["cloud", environmentId, accountId, threadId]);

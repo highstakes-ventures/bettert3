@@ -1,4 +1,5 @@
-import type { CodexCloudDestination, EnvironmentMachineKind } from "@t3tools/contracts";
+import type { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { mSource, msg } from "gt-react";
 import { CircleHelpIcon, CloudIcon, type LucideProps } from "lucide-react";
 import type { MessageResolver } from "../i18n/messages";

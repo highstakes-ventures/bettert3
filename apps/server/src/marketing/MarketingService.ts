@@ -7,14 +7,8 @@ import {
 } from "@highstakes/marketing/contracts";
 import { linkedInPublisher } from "@highstakes/marketing/linkedin";
 import { verifiedReleases } from "@highstakes/marketing/releases";
-import {
-  CommandId,
-  MessageId,
-  ProjectId,
-  ThreadId,
-  RunId,
-  type MarketingReleaseCollectionRequest,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import { type MarketingReleaseCollectionRequest } from "@t3tools/contracts/marketing";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as NodeBuffer from "node:buffer";
@@ -356,7 +350,7 @@ const make = Effect.gen(function* () {
             modelSelection: input.target.modelSelection,
             runtimeMode: input.target.runtimeMode,
             interactionMode: "default",
-            workspaceStrategy: input.target.workspaceStrategy,
+            workspaceStrategy: input.target.workspaceStrategy ?? { type: "root" },
             initialMessage: {
               messageId: MessageId.make(message.id),
               text: message.text,

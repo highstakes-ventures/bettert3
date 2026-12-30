@@ -1,9 +1,6 @@
-import {
-  CodexCloudDestination,
-  EnvironmentId,
-  ProjectId,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+import { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedProjectRef } from "@t3tools/contracts/environment";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import * as Schema from "effect/Schema";
 import type { DraftSessionState } from "./composerDraftStore";

@@ -1,12 +1,10 @@
+import type { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  CommandId,
   ExecutionLifecycle,
   ExecutionLifecycleFinishInput,
   ExecutionLifecycleRenewInput,
   ExecutionLifecycleState,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/executionRequest";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

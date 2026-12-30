@@ -16,41 +16,43 @@ export function CollapsibleSectionHeader({
   accessory,
   ...buttonProps
 }: Omit<ComponentProps<"button">, "className" | "style" | "aria-expanded"> & {
-  expanded: boolean;
+  expanded?: boolean | undefined;
   tone?: keyof typeof tones;
   variant?: "default" | "panel";
   accessory?: ReactNode;
 }) {
-  return (
-    <div
-      className={cn(
-        "relative flex h-8 w-full items-center gap-2 rounded-md text-left text-xs font-medium",
-        variant === "panel" ? "ps-2 pe-2.5" : "px-2",
-        tones[tone].label,
-      )}
-    >
-      <button
-        {...buttonProps}
-        type="button"
-        aria-expanded={expanded}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/70"
-      >
-        <span className="shrink-0">{children}</span>
-        <span aria-hidden className={cn("h-px min-w-2 flex-1", tones[tone].line)} />
-      </button>
-      {accessory ? (
-        <span className="pointer-events-none relative inline-flex shrink-0 items-center gap-2">
-          {accessory}
-        </span>
-      ) : null}
-      <ChevronDownIcon
+  const className = cn(
+    "flex h-8 w-full items-center gap-2 rounded-md text-left text-xs font-medium",
+    expanded !== undefined
+      ? "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      : "select-none",
+    variant === "panel" ? "ps-2 pe-2.5" : "px-2",
+    tones[tone].label,
+  );
+  const content = (
+    <>
+      <span className="min-w-0 truncate">{children}</span>
+      <span
         aria-hidden
-        className={cn(
-          "pointer-events-none relative size-3 shrink-0 transition-transform",
-          !expanded && "rotate-180",
-        )}
+        // A header with a trailing count drops its rule so it doesn't read as a leader.
+        className={cn("h-px min-w-2 flex-1", tones[tone].line, accessory && "invisible")}
       />
-    </div>
+      {accessory}
+      {expanded !== undefined ? (
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-3 shrink-0 transition-transform", !expanded && "-rotate-90")}
+        />
+      ) : null}
+    </>
+  );
+  if (expanded === undefined) {
+    return <div className={className}>{content}</div>;
+  }
+  return (
+    <button {...buttonProps} type="button" aria-expanded={expanded} className={className}>
+      {content}
+    </button>
   );
 }
 

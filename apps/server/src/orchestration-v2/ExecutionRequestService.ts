@@ -3,6 +3,8 @@ import {
   type MessageId,
   type RunId,
   type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   type ExecutionCapabilities,
   type ExecutionLifecycleFinishInput,
   type ExecutionLifecycleRenewInput,
@@ -10,7 +12,7 @@ import {
   type ExecutionLookup,
   type ExecutionRequestInput,
   type ExecutionResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/executionRequest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,12 +30,12 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import type { RunUsage } from "../usage/runUsage.ts";
+import type { ExecutionCost } from "@t3tools/contracts/executionRequest";
 import type {
-  ExecutionCost,
   OrchestrationV2Run,
   OrchestrationV2Subagent,
-  ProviderTurnId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderTurnId } from "@t3tools/contracts/baseSchemas";
 
 export class ExecutionOperationError extends Schema.TaggedError<ExecutionOperationError>()(
   "ExecutionOperationError",

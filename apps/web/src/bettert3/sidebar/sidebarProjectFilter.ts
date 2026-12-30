@@ -4,7 +4,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { threadListVisibility } from "@t3tools/client-runtime/state/thread-list-policy";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   pickableProjectGroups,
   type ProjectGroupingSettings,

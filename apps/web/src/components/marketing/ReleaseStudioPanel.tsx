@@ -1,12 +1,12 @@
 import { T, useGT } from "gt-react";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useEffect, useRef, useState } from "react";
 import { ReleaseStudio } from "@highstakes/marketing/studio";
 import type { HumanCommand } from "@highstakes/marketing/contracts";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { marketingEnvironment } from "~/state/marketing";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";

@@ -1,10 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  FactoryMachineStatus,
-  OrchestrationV2ThreadHandoff,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { FactoryMachineStatus } from "@t3tools/contracts/factory";
+import type { OrchestrationV2ThreadHandoff } from "@t3tools/contracts/orchestrationV2";
 import { Plural, T, useGT, Var } from "gt-react";
 import { AlertTriangleIcon, ArrowRightIcon, ArrowUpRightIcon } from "lucide-react";
 

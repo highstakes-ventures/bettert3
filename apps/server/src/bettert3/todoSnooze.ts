@@ -1,4 +1,4 @@
-import { CommandId, EnvironmentId, IsoDateTime, ThreadId } from "@t3tools/contracts";
+import { CommandId, EnvironmentId, IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

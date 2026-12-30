@@ -2,25 +2,20 @@ import { T, msg, useGT, useMessages } from "gt-react";
 import { newThreadId, randomUUID } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { CommandId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import {
-  AuthOrchestrationOperateScope,
-  CommandId,
-  DEFAULT_MODEL,
-  MessageId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  ProviderInstanceId,
   isProviderSendTurnSupportedImageMimeType,
-} from "@t3tools/contracts";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ResolvedKeybindingsConfig,
-  RuntimeMode,
-  ThreadId,
-  UploadChatAttachment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { useParams } from "@tanstack/react-router";
 import { type ClipboardEvent, type DragEvent, useEffect, useRef, useState } from "react";
 import { ImagePlusIcon, TicketPlusIcon, XIcon } from "lucide-react";

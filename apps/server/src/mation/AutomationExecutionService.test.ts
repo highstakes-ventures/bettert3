@@ -2,13 +2,13 @@ import { it, expect } from "@effect/vitest";
 import {
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
-  MationExecutionInput,
   MessageId,
   RunId,
   ThreadId,
-  type OrchestrationV2ServerCommand,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { MationExecutionInput } from "@t3tools/contracts/mation";
+import { type OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
 import { isAutomaticThread } from "@t3tools/shared/threadAttention";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -16,7 +16,7 @@ import * as Layer from "effect/Layer";
 
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Usage from "../usage/UsageService.ts";
 import * as ExecutionRequests from "../orchestration-v2/ExecutionRequestService.ts";
 import * as Events from "../orchestration-v2/EventStore.ts";

@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import { expect, it, vi, beforeEach } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";

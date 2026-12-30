@@ -1,9 +1,11 @@
 import "../../index.css";
 import { RegistryContext } from "@effect/atom-react";
-import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { StudioResponse } from "@highstakes/marketing/contracts";
 const state = vi.hoisted(() => ({ request: vi.fn(), read: vi.fn() }));
 vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => state.request }));

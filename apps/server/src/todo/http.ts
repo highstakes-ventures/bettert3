@@ -1,8 +1,5 @@
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  BetterT3HttpApi,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { BetterT3HttpApi } from "@t3tools/contracts/bettert3Http";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { failEnvironmentInternal, requireEnvironmentScope } from "../auth/http.ts";

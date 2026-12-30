@@ -1,5 +1,6 @@
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { ProjectId, ThreadId, ScheduledTaskId, ProviderInstanceId } from "@t3tools/contracts";
+import { ProjectId, ThreadId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HostProcess from "@t3tools/shared/HostProcess";

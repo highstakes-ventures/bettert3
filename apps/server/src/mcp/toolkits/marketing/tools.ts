@@ -1,5 +1,8 @@
-import { MarketingAgentCommand, OrchestratorMcpFailure } from "@t3tools/contracts";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import { MarketingAgentCommand } from "@t3tools/contracts/marketing";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as Schema from "effect/Schema";
 import * as Marketing from "../../../marketing/MarketingService.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";

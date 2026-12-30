@@ -1,14 +1,16 @@
 import {
   AutomaticChatsError,
-  isListedThreadLineage,
-  ThreadId,
   type AutomaticChatsChangeEvent,
   type AutomaticChatsListInput,
   type AutomaticChatsListResult,
+} from "@t3tools/contracts/bettert3AutomaticChats";
+import {
+  isListedThreadLineage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadShellSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { hasAutomaticOrigin, isBackgroundAutomaticThread } from "@t3tools/shared/threadAttention";
 import * as DateTime from "effect/DateTime";
@@ -102,6 +104,7 @@ export function makeAutomaticChatsService<EShell, EStream, ESeq>(deps: {
   const automaticOriginWhere = sql`
     t.deleted_at IS NULL
     AND t.archived_at IS NULL
+    AND json_valid(t.payload_json)
     AND (
       json_extract(t.payload_json, '$.automationOrigin') IN ('t3', 'external')
       OR (

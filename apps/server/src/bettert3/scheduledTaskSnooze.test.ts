@@ -1,13 +1,10 @@
+import { IsoDateTime, ProjectId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  IsoDateTime,
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
-  ThreadId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ServerCommand,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { it, expect } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

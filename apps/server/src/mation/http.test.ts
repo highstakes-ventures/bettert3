@@ -1,19 +1,13 @@
-import { NodeHttpPlatform } from "@effect/platform-node";
+import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, expect } from "@effect/vitest";
-import {
-  AuthSessionId,
-  CommandId,
-  EnvironmentId,
-  RunId,
-  BetterT3HttpApi,
-  ExecutionHttpApi,
-} from "@t3tools/contracts";
+import { AuthSessionId, CommandId, EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
+import { BetterT3HttpApi, ExecutionHttpApi } from "@t3tools/contracts/bettert3Http";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { HttpRouter } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
 import * as Etag from "effect/http/Etag";
 import * as Auth from "../auth/EnvironmentAuth.ts";
 import * as AuthHttp from "../auth/http.ts";

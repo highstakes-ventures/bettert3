@@ -3,19 +3,16 @@ import {
   type AcceptedModelSelection,
   type AcceptedModelSelectionEvidence,
 } from "@t3tools/client-runtime/handoff";
-import {
-  CodexCloudDestination,
-  MessageId,
-  ModelSelection,
-  type ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ProviderOptionSelection } from "@t3tools/contracts/model";
+import { type ScopedProjectRef, type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import type { DeepMutable } from "effect/Types";
+import type * as Types from "effect/Types";
 
 import type {
   ComposerThreadDraftState,
@@ -123,10 +120,11 @@ export function hydrateDraftThreadExtensions(persistedDraftThread: {
 
 export function pickPersistedAcceptedModelSelection(draft: {
   readonly acceptedModelSelection?: AcceptedModelSelection | undefined;
-}): { acceptedModelSelection?: DeepMutable<AcceptedModelSelection> } {
+}): { acceptedModelSelection?: Types.DeepMutable<AcceptedModelSelection> } {
   return draft.acceptedModelSelection
     ? {
-        acceptedModelSelection: draft.acceptedModelSelection as DeepMutable<AcceptedModelSelection>,
+        acceptedModelSelection:
+          draft.acceptedModelSelection as Types.DeepMutable<AcceptedModelSelection>,
       }
     : {};
 }

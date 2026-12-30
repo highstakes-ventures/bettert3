@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScheduledTask, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { useGT } from "gt-react";
 import { CalendarClockIcon, CalendarOffIcon, CircleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";

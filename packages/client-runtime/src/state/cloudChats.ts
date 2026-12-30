@@ -1,6 +1,6 @@
-import { BETTERT3_WS_METHODS } from "@t3tools/contracts";
+import { BETTERT3_WS_METHODS } from "@t3tools/contracts/bettert3Rpc";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 
 export function createCloudChatAtoms<R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) {

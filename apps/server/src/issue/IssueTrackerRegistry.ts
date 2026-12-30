@@ -4,11 +4,9 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import {
-  FACTORY_ISSUE_TRACKER_KIND,
-  IssueTrackerKind,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+import { FACTORY_ISSUE_TRACKER_KIND } from "@t3tools/contracts/factory";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
   isStandaloneIssueTracker,
   type IssueTrackerApi,

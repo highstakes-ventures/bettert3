@@ -1,4 +1,4 @@
-import { BetterT3HttpApi, ExecutionHttpApi } from "@t3tools/contracts";
+import { BetterT3HttpApi, ExecutionHttpApi } from "@t3tools/contracts/bettert3Http";
 import * as Layer from "effect/Layer";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 

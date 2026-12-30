@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type FactoryFleetSnapshot,
-  type FactoryMachineSummary,
-  type OrchestrationV2ThreadHandoff,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type FactoryFleetSnapshot, type FactoryMachineSummary } from "@t3tools/contracts/factory";
+import { type OrchestrationV2ThreadHandoff } from "@t3tools/contracts/orchestrationV2";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

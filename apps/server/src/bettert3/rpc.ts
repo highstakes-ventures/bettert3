@@ -1,4 +1,4 @@
-import { BETTERT3_WS_METHODS, BetterT3RpcGroup } from "@t3tools/contracts";
+import { BETTERT3_WS_METHODS, BetterT3RpcGroup } from "@t3tools/contracts/bettert3Rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -1,9 +1,11 @@
 import { requestEnvironmentFactoryOverview } from "@t3tools/client-runtime/state/factory";
 import { createEnvironmentQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, FactoryFleetResponse } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { FactoryFleetResponse } from "@t3tools/contracts/factory";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentSummaries } from "./presentation";

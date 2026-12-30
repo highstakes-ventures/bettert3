@@ -1,5 +1,7 @@
-import type { ExecutionCost, ModelSelection, TurnTokenUsage } from "@t3tools/contracts";
-import { priceUsage, type RateTable } from "./usagePricing.ts";
+import type { ExecutionCost } from "@t3tools/contracts/executionRequest";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
+import { priceUsageWithCacheSavings, type RateTable } from "./usagePricing.ts";
 
 export interface RunUsage {
   readonly complete: boolean;
@@ -44,7 +46,7 @@ export function priceRunUsage(
       (option) => option.id === "fastMode" && option.value === true,
     );
     const model = aliases.get(sample.selection.model) ?? sample.selection.model;
-    const result = priceUsage(
+    const result = priceUsageWithCacheSavings(
       rates,
       {
         model,

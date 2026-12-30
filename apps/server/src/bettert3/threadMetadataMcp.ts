@@ -1,10 +1,9 @@
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  CommandId,
   OrchestrationV2AppThread,
   OrchestrationV2Command,
-  ThreadId,
-  ThreadMetadataMcpUpdateInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadMetadataMcpUpdateInput } from "@t3tools/contracts/threadMetadataMcp";
 import * as Effect from "effect/Effect";
 
 import * as McpInvocation from "../mcp/McpInvocationContext.ts";

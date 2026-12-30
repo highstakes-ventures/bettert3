@@ -1,5 +1,5 @@
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
-import type { ContextMenuSource } from "@t3tools/contracts";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useGT } from "gt-react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 

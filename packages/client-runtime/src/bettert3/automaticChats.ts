@@ -1,10 +1,8 @@
-import {
-  BETTERT3_WS_METHODS,
-  type AutomaticChatsListResult,
-  type EnvironmentId,
-  type OrchestrationV2ThreadFamily,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { BETTERT3_WS_METHODS } from "@t3tools/contracts/bettert3Rpc";
+import { type AutomaticChatsListResult } from "@t3tools/contracts/bettert3AutomaticChats";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ThreadFamily } from "@t3tools/contracts/orchestrationV2";
+import * as Atom from "effect/reactivity/Atom";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { scopeThreadShell, type EnvironmentThreadShell } from "../state/models.ts";

@@ -1,5 +1,5 @@
 import { act, render } from "../test/render";
-import type { CloudChatListResult } from "@t3tools/contracts";
+import type { CloudChatListResult } from "@t3tools/contracts/cloudChats";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({

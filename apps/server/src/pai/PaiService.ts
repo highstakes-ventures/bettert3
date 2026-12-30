@@ -5,12 +5,11 @@ import {
   PaiEmailItem,
   PaiPublishEmailInput,
   PaiEmailWorkflow,
-  MationRunRef,
-  MationExecutionTarget,
   type PaiWidgetRequest,
-  type OrchestrationV2ThreadShell,
   type TodoPreparationInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pai";
+import { MationRunRef, MationExecutionTarget } from "@t3tools/contracts/mation";
+import { type OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,4 +1,4 @@
-import { BETTERT3_WS_METHODS } from "@t3tools/contracts";
+import { BETTERT3_WS_METHODS } from "@t3tools/contracts/bettert3Rpc";
 
 export const RPC_AGGREGATES = {
   [BETTERT3_WS_METHODS.automaticChatsList]: "orchestration",

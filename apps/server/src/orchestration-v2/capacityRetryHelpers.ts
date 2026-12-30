@@ -1,6 +1,11 @@
 import {
   CommandId,
   type EventId,
+  type RunAttemptId,
+  type RunId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -11,10 +16,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
-  type RunAttemptId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   isProviderCapacityFailure,
   makeProviderRetryTurnItem,

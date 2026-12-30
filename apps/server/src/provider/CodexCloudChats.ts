@@ -1,17 +1,19 @@
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { ProviderInstanceId, type CodexCloudDestination } from "@t3tools/contracts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type CodexCloudDestination } from "@t3tools/contracts/cloudChats";
 import type * as CodexClient from "effect-codex-app-server/client";
 import type * as Scope from "effect/Scope";
 import * as CodexCloudTransport from "./CodexCloudTransport.ts";
 import * as NodeWS from "ws";
 import {
   CloudChatError,
-  CodexSettings,
-  resolveProviderInstanceEnabled,
   type CloudChatReadInput,
   type CloudChatReadResult,
   type CloudChatSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/cloudChats";
+import { CodexSettings, resolveProviderInstanceEnabled } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as Context from "effect/Context";

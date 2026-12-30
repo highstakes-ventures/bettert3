@@ -1,13 +1,16 @@
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   isThreadWorking,
   type createInboxReturnTracker,
 } from "@t3tools/client-runtime/state/thread-inbox";
-import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
+import {
+  createMemoizedSettledThreadSorter,
+  partitionThreadList,
+} from "@t3tools/client-runtime/state/thread-list";
 import { threadListVisibility } from "@t3tools/client-runtime/state/thread-list-policy";
-import type { EnvironmentId, ThreadGroup } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 
 import {
   applySidebarThreadDrop,
@@ -34,7 +37,7 @@ interface BetterT3SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
-  readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
+  readonly serverConfigs: ReadonlySet<EnvironmentId>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: BetterT3SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
@@ -49,6 +52,7 @@ function threadShellKey(thread: Pick<EnvironmentThreadShell, "environmentId" | "
 export function createBetterT3SidebarPartitioner(
   inboxReturns: ReturnType<typeof createInboxReturnTracker>,
 ) {
+  const sortSettled = createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
   return (input: BetterT3SidebarThreadPartitionInput) => {
     const now = new Date().toISOString();
     const observation = inboxReturns.observe(input.workingShelfEnabled ? input.threads : null);
@@ -56,6 +60,7 @@ export function createBetterT3SidebarPartitioner(
     const partition = partitionThreadList({
       threads: input.threads,
       now,
+      sortSettled,
       scopedProjectKeys: input.scopedProjectKeys,
       delegatedUnderParent: input.delegatedUnderParent,
       visibility: (thread) =>

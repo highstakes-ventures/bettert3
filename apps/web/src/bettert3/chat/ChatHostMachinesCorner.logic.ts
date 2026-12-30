@@ -1,12 +1,11 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
-  EnvironmentMachineKind,
   FactoryActiveRun,
   FactoryMachineStatus,
   FactoryMachineSummary,
-  OrchestrationV2ThreadHandoff,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
+import type { OrchestrationV2ThreadHandoff } from "@t3tools/contracts/orchestrationV2";
 
 import type { PreviewMiniPlayerFrame } from "~/components/preview/previewMiniPlayerLayout";
 import type { FactoryFleetState } from "~/state/factory";

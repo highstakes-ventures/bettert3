@@ -1,14 +1,12 @@
 import { paiWidgetFromToolItem } from "@t3tools/shared/toolOutput";
+import { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
+import { ScheduledTaskId, ThreadId, type ProviderThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CodexCloudDestination,
-  ScheduledTaskId,
-  ThreadId,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
-  type ProviderThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -51,6 +49,7 @@ export function backgroundAutomaticThreadIdsSql(sql: SqlClient.SqlClient) {
       INDEXED BY orchestration_v2_projection_threads_automatic_idx
     WHERE auto_t.deleted_at IS NULL
       AND auto_t.archived_at IS NULL
+      AND json_valid(auto_t.payload_json)
       AND (
         json_extract(auto_t.payload_json, '$.automationOrigin') IN ('t3', 'external')
         OR (
@@ -298,18 +297,11 @@ export function makeSqlFragments(
               ) AS scheduled_task_id,
 `,
     timingColumns: sql`
-              (
-                SELECT CASE
-                  WHEN MAX(instr(duration_run.run_id, 'cloud-run:' || t.thread_id || ':') = 1) = 1 THEN NULL
-                  ELSE COALESCE(SUM(CASE
-                    WHEN duration_run.status NOT IN ('preparing', 'starting', 'running', 'waiting')
-                    THEN MAX(0, CAST(ROUND(
-                      (julianday(duration_run.completed_at) - julianday(json_extract(duration_run.payload_json, '$.startedAt'))) * 86400000
-                    ) AS INTEGER)) ELSE 0 END), 0)
-                END
-                FROM orchestration_v2_projection_runs duration_run
-                WHERE duration_run.thread_id = t.thread_id
-              ) AS completed_run_duration_ms,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM bettert3_thread_time WHERE thread_id = t.thread_id AND imported > 0
+              ) THEN NULL ELSE COALESCE((
+                SELECT completed_ms FROM bettert3_thread_time WHERE thread_id = t.thread_id
+              ), 0) END AS completed_run_duration_ms,
               (
                 SELECT json_extract(r.payload_json, '$.startedAt')
                 FROM orchestration_v2_projection_runs r

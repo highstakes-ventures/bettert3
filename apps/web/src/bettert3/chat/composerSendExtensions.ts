@@ -1,7 +1,9 @@
 import type { AcceptedModelSelection } from "@t3tools/client-runtime/handoff";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
-import type { CodexCloudDestination, MessageId, ModelSelection } from "@t3tools/contracts";
+import type { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { msg } from "gt-react";
 
 import { useComposerDraftStore, type ComposerThreadTarget } from "~/composerDraftStore";

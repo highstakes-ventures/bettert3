@@ -1,7 +1,10 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServerResponse } from "effect/http";
-import { FACTORY_ISSUE_TRACKER_KIND, parseFactoryScreenshotPath } from "@t3tools/contracts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import { FACTORY_ISSUE_TRACKER_KIND, parseFactoryScreenshotPath } from "@t3tools/contracts/factory";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { IssueTrackerCredential } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";

@@ -4,15 +4,17 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -231,6 +233,7 @@ it.effect(
           INDEXED BY orchestration_v2_projection_threads_automatic_idx
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
+          AND json_valid(t.payload_json)
           AND (
             json_extract(t.payload_json, '$.automationOrigin') IN ('t3', 'external')
             OR (

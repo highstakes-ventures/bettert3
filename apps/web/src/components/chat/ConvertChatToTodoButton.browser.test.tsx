@@ -2,10 +2,11 @@ import "../../index.css";
 import { RegistryContext } from "@effect/atom-react";
 import { page } from "vite-plus/test/browser";
 import { TodoCaptureDialog } from "../TodoCaptureDialog";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 

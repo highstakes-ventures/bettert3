@@ -1,10 +1,8 @@
+import { CommandId, IsoDateTime, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  IsoDateTime,
   type ScheduledTask,
   scheduledTaskKeepsThreadWaiting,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

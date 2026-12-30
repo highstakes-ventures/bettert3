@@ -1,11 +1,8 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
-import type {
-  CodexCloudDestination,
-  EnvironmentId,
-  EnvironmentMachineKind,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { T, useGT, Var } from "gt-react";
 import { ClockIcon } from "lucide-react";

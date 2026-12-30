@@ -1,10 +1,6 @@
-import {
-  ProviderDriverKind,
-  type ChatAttachment,
-  type ProviderInstanceId,
-  type ProviderSessionId,
-  type ProviderTurnId,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { type ProviderSessionId, type ProviderTurnId } from "@t3tools/contracts/baseSchemas";
 import type * as CodexClient from "effect-codex-app-server/client";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 import { isProviderNativeImageAttachment } from "@t3tools/provider-core/server/attachmentPrompt";
@@ -65,7 +61,7 @@ export function makeResolveCodexRuntimePolicy<E>(deps: {
   readonly path: Path.Path;
   readonly decodeTurnSandboxPolicy: (
     sandboxPolicy: unknown,
-  ) => Effect.Effect<CodexSchema.V2TurnStartParams__SandboxPolicy | null | undefined, E>;
+  ) => Effect.Effect<CodexSchema.V2SandboxPolicy | null | undefined, E>;
 }) {
   // Codex rejects symlinked sandbox roots, including aliases inherited by old tasks.
   // Resolve missing writable directories through their nearest existing parent.
