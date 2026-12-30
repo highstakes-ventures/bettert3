@@ -1,4 +1,4 @@
-import { isAutomaticThread } from "@t3tools/shared/threadAttention";
+import { isBackgroundAutomaticThread } from "@t3tools/shared/threadAttention";
 import { mSource, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -1304,7 +1304,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         if (
           thread.archivedAt !== null ||
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
-          isAutomaticThread(thread) ||
+          isBackgroundAutomaticThread(thread) ||
           (hidden.size > 0 && hidden.has(threadKey({ environmentId, threadId: thread.id }))) ||
           (liveDestinationCopies.size > 0 &&
             liveDestinationCopies.has(threadKey({ environmentId, threadId: thread.id })))

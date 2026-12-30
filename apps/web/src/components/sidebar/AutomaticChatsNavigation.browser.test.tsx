@@ -16,8 +16,12 @@ const state = vi.hoisted(() => ({
   threads: [] as EnvironmentThreadShell[],
   open: vi.fn(),
 }));
+vi.mock("../../bettert3/sidebar/useAutomaticChatsFeed", () => ({
+  useAutomaticChatsFeed: () => [],
+}));
 vi.mock("../../state/entities", () => ({
   useThreadShells: () => state.threads,
+  useVisibleThreadShells: () => state.threads,
   readEnvironmentSupportsVisitedTracking: () => false,
   useProject: () => null,
   waitForThreadShell: () => Promise.resolve(true),

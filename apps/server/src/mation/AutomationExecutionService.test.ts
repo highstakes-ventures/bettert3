@@ -9,7 +9,7 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { MationExecutionInput } from "@t3tools/contracts/mation";
 import { type OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
-import { isAutomaticThread } from "@t3tools/shared/threadAttention";
+import { isBackgroundAutomaticThread } from "@t3tools/shared/threadAttention";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -85,7 +85,7 @@ it.effect(
           yield* service.start("00000000-0000-4000-8000-000000000001", input).pipe(Effect.exit);
           const record = launched as Launch.ThreadLaunchInput | undefined;
           expect(record).toBeDefined();
-          expect(isAutomaticThread(record!)).toBe(foreground !== true);
+          expect(isBackgroundAutomaticThread(record!)).toBe(foreground !== true);
           expect(record!.createdBy).toBe(foreground ? "user" : "system");
           expect(record!.threadId).toBe("mation-00000000-0000-4000-8000-000000000001");
           expect(record!.initialMessage?.text).toBe("Read the Sentry alert");

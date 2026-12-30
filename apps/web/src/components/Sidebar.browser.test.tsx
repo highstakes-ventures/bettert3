@@ -1960,7 +1960,10 @@ describe("sidebar thread hover card", () => {
     const activeProject = project("active");
     const machineName = "حاسوب المكتب الرئيسي في الطابق الثاني";
     vi.mocked(useProjects).mockReturnValue([activeProject]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(activeProject.id, 0)]);
+    const local = threadShell(activeProject.id, 0);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      { ...local, source: { ...local.source, executionDestination: null } },
+    ]);
     vi.mocked(useEnvironmentIdentities).mockReturnValue([
       { environmentId: activeProject.environmentId, label: machineName },
     ]);

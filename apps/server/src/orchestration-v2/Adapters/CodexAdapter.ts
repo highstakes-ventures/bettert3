@@ -8192,8 +8192,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ) {
                 failure = { ...failure, class: "transport_error" };
               }
-              // The watchdog may be publishing before Codex acknowledges the interrupt.
-              if (input.stalled) failure = { ...failure, retryable: false };
               const failureItemId = codexFailureItemId(input.context);
               const matchesNotification =
                 previousFailure &&
@@ -8204,6 +8202,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const httpStatus =
                 codexErrorHttpStatus(input.failureErrorInfo) ??
                 (matchesNotification ? codexErrorHttpStatus(previousFailure.errorInfo) : null);
+              // The watchdog may be publishing before Codex acknowledges the interrupt.
+              if (input.stalled) failure = { ...failure, retryable: false };
               return {
                 type: "turn.terminal",
                 driver: CODEX_PROVIDER,

@@ -178,7 +178,7 @@ function SidebarSearchInput({
   );
 }
 
-export function SidebarHeaderIconButton({
+function SidebarHeaderIconButton({
   label,
   tooltip = label,
   className,

@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AtomRegistry, AsyncResult } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../test/render";
 
@@ -28,7 +29,7 @@ import { Route } from "./routes/todo";
 
 const TodoPage = Route.options.component!;
 await TodoPage.preload?.();
-type PageReply = ReturnType<typeof AsyncResult.success<{ status: number; body: string }>>;
+type PageReply = { status: number; body: string };
 
 function setup() {
   state.environmentId = "home";
@@ -36,7 +37,9 @@ function setup() {
   const pending: Array<(reply: PageReply) => void> = [];
   state.run
     .mockReset()
-    .mockImplementation(() => new Promise<PageReply>((resolve) => pending.push(resolve)));
+    .mockImplementation(() =>
+      Effect.promise(() => new Promise<PageReply>((resolve) => pending.push(resolve))),
+    );
   const registry = AtomRegistry.make();
   return {
     registry,
@@ -47,14 +50,12 @@ function setup() {
     ),
     reply: (index: number, html: string) =>
       act(async () =>
-        pending[index]!(
-          AsyncResult.success({
-            status: 200,
-            body: JSON.stringify({ html }),
-          }),
-        ),
+        pending[index]!({
+          status: 200,
+          body: JSON.stringify({ html }),
+        }),
       ),
-    fail: () => act(async () => pending[0]!(AsyncResult.success({ status: 503, body: "" }))),
+    fail: () => act(async () => pending[0]!({ status: 503, body: "" })),
     [Symbol.dispose]: () => registry.dispose(),
   };
 }

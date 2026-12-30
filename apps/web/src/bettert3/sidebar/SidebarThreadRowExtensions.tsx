@@ -1,3 +1,4 @@
+import { textDirection } from "~/textDirection";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import type { CodexCloudDestination } from "@t3tools/contracts/cloudChats";
@@ -45,6 +46,12 @@ export function SidebarThreadExecutionLocationRow(props: {
   environmentLabel: string | null;
 }) {
   const gt = useGT();
+  const label =
+    props.destination === undefined
+      ? gt`Execution location unknown`
+      : props.destination === null
+        ? (props.environmentLabel ?? executionLocationLabel(null))
+        : executionLocationLabel(props.destination);
   return (
     <div className="flex min-w-0 items-center gap-2">
       <ThreadExecutionIcon
@@ -52,12 +59,8 @@ export function SidebarThreadExecutionLocationRow(props: {
         machine={props.machine}
         className="size-3 shrink-0 stroke-muted-foreground"
       />
-      <div className="min-w-0 truncate text-foreground/75">
-        {props.destination === undefined
-          ? gt`Execution location unknown`
-          : props.destination === null
-            ? (props.environmentLabel ?? executionLocationLabel(null))
-            : executionLocationLabel(props.destination)}
+      <div className="min-w-0 truncate text-foreground/75" dir={textDirection(label)}>
+        {label}
       </div>
     </div>
   );

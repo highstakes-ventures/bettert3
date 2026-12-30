@@ -1589,6 +1589,11 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         .pipe(Effect.exit);
       assert.equal(Exit.isFailure(steered), scenario.rejected);
       assert.equal((yield* turn.awaitTerminal()).status, scenario.end);
+      if (scenario.rejected)
+        yield* harness.awaitEventOf(
+          "steer.updated",
+          (event) => event.messageId === steerMessageId && event.status !== "pending",
+        );
       if (scenario.recorded) {
         const suggestion = yield* harness.awaitEventOf("prompt_suggestion.updated");
         assert.equal(suggestion.runId, turn.runId);

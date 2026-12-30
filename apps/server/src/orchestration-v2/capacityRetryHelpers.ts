@@ -22,7 +22,7 @@ import {
   makeProviderRetryTurnItem,
 } from "@t3tools/provider-core/server/failure";
 import { t3AutomaticChatContext } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { isAutomaticThread } from "@t3tools/shared/threadAttention";
+import { isBackgroundAutomaticThread } from "@t3tools/shared/threadAttention";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -108,10 +108,10 @@ export const resolveAutomaticChatNote = Effect.fn(
       ? {}
       : { scheduledTaskId: input.message.scheduledTaskId }),
   };
-  const attentionShell = isAutomaticThread(automaticSource)
+  const attentionShell = isBackgroundAutomaticThread(automaticSource)
     ? yield* input.getThreadShell(input.thread.id)
     : null;
-  return isAutomaticThread({ ...automaticSource, ...attentionShell })
+  return isBackgroundAutomaticThread({ ...automaticSource, ...attentionShell })
     ? t3AutomaticChatContext(input.thread.id)
     : "";
 });

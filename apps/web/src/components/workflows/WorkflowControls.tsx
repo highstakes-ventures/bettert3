@@ -268,7 +268,7 @@ function WorkflowControls(
     setPreparingImageIds((current) => [...current, ...pendingIds]);
     const prepared: TicketImageAttachment[] = [];
     let firstError: string | null = limitWarning;
-    try {
+    const prepare = async () => {
       for (const { id, file } of pendingEntries) {
         const result = await prepareImageForAttachment(
           file,
@@ -304,12 +304,13 @@ function WorkflowControls(
         setIntakeAttempt(null);
       }
       setImageError(firstError);
-    } finally {
+    };
+    await prepare().finally(() => {
       if (intakeGenerationRef.current === generation) {
         const pendingIdSet = new Set(pendingIds);
         setPreparingImageIds((current) => current.filter((id) => !pendingIdSet.has(id)));
       }
-    }
+    });
   }
   function removeImage(imageId: string) {
     setImages((current) => current.filter((image) => image.id !== imageId));

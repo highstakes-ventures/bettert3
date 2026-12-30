@@ -27,6 +27,7 @@ vi.mock("~/state/entities", () => ({
     state.projects.find((project) => project.id === ref.projectId) ?? null,
   readThreadShells: () => [],
   useProjects: () => state.projects,
+  readProjects: () => state.projects,
   useThreadShells: () => [],
   useVisibleThreadShells: () => [],
 }));
@@ -88,7 +89,7 @@ vi.mock("~/lib/t3ProjectFileDefaults", () => ({
 vi.mock("~/state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
-  useAtomValue: () => ({}),
+  useAtomValue: () => [],
 }));
 
 vi.mock("~/hooks/useProjectGroupUpdate", () => ({

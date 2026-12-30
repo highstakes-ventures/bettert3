@@ -40,6 +40,3 @@ export function threadNeedsUserAttention(thread: ThreadAttentionSource): boolean
 export function isBackgroundAutomaticThread(thread: ThreadAttentionSource): boolean {
   return !threadNeedsUserAttention(thread) && hasAutomaticOrigin(thread);
 }
-
-/** Compatibility alias for `isBackgroundAutomaticThread`. */
-export const isAutomaticThread = isBackgroundAutomaticThread;

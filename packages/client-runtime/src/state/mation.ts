@@ -14,7 +14,7 @@ import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 
 type MationInput = { type: "page" } | { type: "request"; request: MationFrontendRequest };
-export const fetchEnvironmentMation = Effect.fn("clientRuntime.state.fetchEnvironmentMation")(
+const fetchEnvironmentMation = Effect.fn("clientRuntime.state.fetchEnvironmentMation")(
   function* (input: {
     prepared: PreparedConnection;
     signer: Option.Option<Signer.ManagedRelayDpopSigner["Service"]>;

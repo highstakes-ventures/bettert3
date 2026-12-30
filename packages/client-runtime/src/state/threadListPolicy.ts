@@ -1,9 +1,9 @@
-import { isAutomaticThread } from "@t3tools/shared/threadAttention";
+import { isBackgroundAutomaticThread } from "@t3tools/shared/threadAttention";
 
 type ListThread = {
   readonly environmentId: string;
   readonly id: string;
-  readonly source?: Parameters<typeof isAutomaticThread>[0];
+  readonly source?: Parameters<typeof isBackgroundAutomaticThread>[0];
 };
 
 export function threadListVisibility(
@@ -13,6 +13,6 @@ export function threadListVisibility(
   } = {},
 ): "keep" | "hide" | "default" {
   if (context.todoThreadKeys?.has(`${thread.environmentId}:${thread.id}`)) return "keep";
-  if (isAutomaticThread(thread.source ?? {})) return "hide";
+  if (isBackgroundAutomaticThread(thread.source ?? {})) return "hide";
   return "default";
 }

@@ -16,7 +16,7 @@ import { threadFamilies } from "~/state/threads";
 const MAX_FEED_PAGE_LIMIT = 100;
 const MIN_FEED_PAGE_LIMIT = 25;
 
-export const automaticChats = createAutomaticChatAtoms(connectionAtomRuntime);
+const automaticChats = createAutomaticChatAtoms(connectionAtomRuntime);
 
 const feedCapableEnvironmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> => {
   const configs = get(environmentServerConfigsAtom);

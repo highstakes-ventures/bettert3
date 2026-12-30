@@ -460,6 +460,7 @@ export const olderSettledTitleCandidatesQuery = (
     ) AS fields,
     projects.title AS "projectTitle"
   FROM orchestration_v2_projection_threads AS threads
+    ${projectIds === null ? sql`INDEXED BY orchestration_v2_projection_threads_active_shell_idx` : sql``}
   INNER JOIN projection_projects AS projects
     ON projects.project_id = threads.project_id
   WHERE (CASE WHEN json_valid(threads.payload_json) THEN json_extract(threads.payload_json, '$.settledOverride') END) = 'settled'
@@ -509,9 +510,10 @@ export const messageHitsQuery = (
     : substringMissWithGlob;
   // Keep threads first so a project scope cannot turn the few-hit thread ID lookups
   // into a walk of the project's threads, even when the ID list is empty.
-  const visibleThreads = sql`
+  const visibleThreads = (scan: boolean) => sql`
     SELECT threads.thread_id, threads.project_id
     FROM orchestration_v2_projection_threads AS threads
+      ${scan && projectIds === null ? sql`INDEXED BY orchestration_v2_projection_threads_active_shell_idx` : sql``}
     CROSS JOIN projection_projects AS projects
       ON projects.project_id = threads.project_id
     WHERE ${searchableThreadCondition(sql, "threads")}
@@ -538,15 +540,15 @@ export const messageHitsQuery = (
     }
     eligible AS MATERIALIZED (${
       indexMatch === null
-        ? visibleThreads
+        ? visibleThreads(true)
         : sql`
           -- Check the hit count before opening the thread scan. In WHERE, SQLite can
           -- walk the entire active index just to reject each row on the same count.
           SELECT visible.*
           FROM (SELECT 1 WHERE (SELECT count(*) FROM few_hits) > ${HIT_THREAD_PROBE_LIMIT})
-          CROSS JOIN (${visibleThreads}) AS visible
+          CROSS JOIN (${visibleThreads(true)}) AS visible
           UNION ALL
-          ${visibleThreads}
+          ${visibleThreads(false)}
             AND threads.thread_id IN (
               SELECT messages.thread_id
               FROM few_hits

@@ -1,7 +1,7 @@
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
-import { isAutomaticThread } from "@t3tools/shared/threadAttention";
+import { isBackgroundAutomaticThread } from "@t3tools/shared/threadAttention";
 import type { SidebarThreadSummary } from "~/types";
 
 export function isSidebarHiddenThread(thread: Pick<SidebarThreadSummary, "lineage">): boolean {
@@ -11,7 +11,7 @@ export function isSidebarHiddenThread(thread: Pick<SidebarThreadSummary, "lineag
 export function isAutomaticSidebarThread(thread: {
   readonly source?: SidebarThreadSummary["source"];
 }): boolean {
-  return isAutomaticThread(thread.source ?? {});
+  return isBackgroundAutomaticThread(thread.source ?? {});
 }
 
 type SidebarThreadStatus =
