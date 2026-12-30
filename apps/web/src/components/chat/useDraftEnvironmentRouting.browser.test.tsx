@@ -379,6 +379,7 @@ it("sends a fresh draft when the picker fills its base during the wait", async (
   const { a, draftId, input, store } = fanoutSetup();
   store.clearDraftThread(draftId);
   store.setProjectDraftThreadId(scopeProjectRef(a, input.draftThread!.projectId), draftId, {
+    environmentSelection: "auto",
     envMode: "worktree",
   });
   const page = Atom.make<AsyncResult.AsyncResult<{ refs: VcsRef[] }>>(AsyncResult.initial());

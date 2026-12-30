@@ -6434,7 +6434,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 filter?.archiveWorkOnly
                   ? sql`AND run_id IN (
                       SELECT run_id FROM orchestration_v2_projection_runs
-                      WHERE thread_id = ${threadId} AND status IN ('queued', 'preparing')
+                      WHERE thread_id = ${threadId} AND status IN ('queued', 'preparing', 'starting')
                     ) AND status IN ('pending', 'running')`
                   : sql``
               }

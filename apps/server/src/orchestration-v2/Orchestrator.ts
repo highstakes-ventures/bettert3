@@ -7083,16 +7083,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.type === "thread.archive" && archive) {
       const emitEvent = emit(events, command);
       const runsToCancel = archive.runs.filter(
-        (run) => run.status === "queued" || run.status === "preparing",
+        (run) => run.status === "queued" || run.status === "preparing" || run.status === "starting",
       );
-      const activeRunIds = new Set(
-        archive.runs
-          .filter(
-            (run) =>
-              run.status === "queued" || run.status === "preparing" || run.status === "starting",
-          )
-          .map((run) => run.id),
-      );
+      const activeRunIds = new Set(runsToCancel.map((run) => run.id));
       const cancelledRuns = new Map<RunId, OrchestrationV2Run>();
       for (const run of runsToCancel) {
         const cancelled = {

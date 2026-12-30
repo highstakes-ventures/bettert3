@@ -42,8 +42,8 @@ describe("Codex orchestration context", () => {
         "orchestrator_capabilities",
         nativeSubagents ? "use your native tool" : "Use `delegate_task` for subagents",
         "target.options",
-        "Every new delegate review or re-check is a new `delegate_task`",
-        "never a `t3_thread_send`",
+        "Reviews and re-checks: a new `delegate_task` by default",
+        "User wants to keep working with a reviewer: `t3_thread_send`",
       ]) {
         NodeAssert.ok(orchestration.includes(contract), contract);
       }

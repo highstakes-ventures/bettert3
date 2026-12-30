@@ -50,8 +50,8 @@ export function useSyncThreadModelSelection(input: {
     (snapshot) => snapshot?.snapshotSequence ?? null,
   );
   const detailSequence = useEnvironmentThread(
-    input.routeThreadDetailRef?.environmentId ?? null,
-    input.routeThreadDetailRef?.threadId ?? null,
+    composerAcceptedModelSelection ? (input.routeThreadDetailRef?.environmentId ?? null) : null,
+    composerAcceptedModelSelection ? (input.routeThreadDetailRef?.threadId ?? null) : null,
   ).lastAppliedSequence;
   const syncThreadModelSelection = useComposerDraftStore((store) => store.syncThreadModelSelection);
   // The store reads the saved picker state inside syncThreadModelSelection.
@@ -65,7 +65,8 @@ export function useSyncThreadModelSelection(input: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles persistent composer choices with external shell and timeline subscriptions
   useLayoutEffect(() => {
     const { serverThread } = threadModelSelectionSync;
-    if (!serverThread) return;
+    // A queued edit has its own draft and must leave the thread's pending send alone.
+    if (!serverThread || typeof input.composerDraftTarget === "string") return;
     syncThreadModelSelection(
       scopeThreadRef(serverThread.environmentId, serverThread.id),
       serverThread.modelSelection,
@@ -78,6 +79,7 @@ export function useSyncThreadModelSelection(input: {
     );
   }, [
     threadModelSelectionSync,
+    input.composerDraftTarget,
     shellSequence,
     input.serverProjection,
     detailSequence,

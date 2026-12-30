@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock(import("~/state/server"), async () => {
   const { Atom } = await import("effect/reactivity");
   return {
+    serverEnvironment: { configValueAtom: Atom.make(null) },
     primaryServerKeybindingsAtom: Atom.make([
       {
         command: "thread.pin",
